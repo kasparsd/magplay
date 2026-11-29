@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import parseTorrent, { toTorrentFile } from 'parse-torrent'
 import WebTorrent from 'webtorrent'
 import { createTorrentEngine, DEFAULT_LIVE } from './engine.ts'
@@ -79,6 +81,32 @@ test('a torrent whose data is on disk loads without peers, reads byte ranges and
   assert.equal(restarted.stats().loaded, 0)
   const restored = await restarted.file(infoHash, 0)
   assert.deepEqual(await collect(restored.read(0, 9, AbortSignal.timeout(5000))), data.subarray(0, 10))
+})
+
+test('a long read lets go of the bytes it has already yielded', async t => {
+  const { dir, engine } = await setup(t)
+  const data = Buffer.alloc(32 * PIECE, 1)
+  const { bytes, infoHash } = await torrentFor('long.bin', data)
+  await fs.mkdir(path.join(dir, infoHash))
+  await fs.writeFile(path.join(dir, infoHash, 'long.bin'), data)
+  await engine.add(bytes)
+  const file = await engine.file(infoHash, 0)
+
+  setFlagsFromString('--expose-gc')
+  const gc = runInNewContext('gc') as () => void
+  const yielded: WeakRef<Uint8Array>[] = []
+  const reader = file.read(0, data.length - 1, AbortSignal.timeout(5000))
+  // Not for await: the read must still be open when the memory is checked
+  for (let i = 0; i < 24; i++) {
+    const result = await reader.next()
+    assert.ok(!result.done)
+    yielded.push(new WeakRef(result.value))
+  }
+  await new Promise(resolve => setImmediate(resolve)) // a WeakRef keeps its target until the current job ends
+  gc()
+  const held = yielded.filter(ref => ref.deref()).length
+  await reader.return(undefined)
+  assert.ok(held <= 4, `${held} of 24 yielded chunks are still held`)
 })
 
 test('saved file lists are available without data, peers or a free initialization slot', async t => {
