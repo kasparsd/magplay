@@ -70,4 +70,9 @@ export interface RecentTorrent {
   lastUsed: number
   /** Bytes on the server's disk. */
   onDisk: number
+  /** As on a search result, so a torrent is labelled the same wherever it is listed. */
+  badges: string[]
+  likelyDirect: boolean
+  playbackEffort: PlaybackEffort | null
+  warning: string | null
 }

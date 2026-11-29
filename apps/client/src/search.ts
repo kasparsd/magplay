@@ -5,7 +5,7 @@ import { api } from './lib/api.ts'
 import { createCache, sessionStore, takeLatest } from './lib/resource.ts'
 import { hasSources } from './lib/search-prompt.ts'
 import { onStatus } from './lib/status-menu.ts'
-import { $, el, fill, formatBytes, recall, releaseRow, remember, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
+import { $, el, fill, recall, releaseRow, remember, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
 import { urlState } from './lib/url-state.ts'
 import { urls } from './lib/urls.ts'
 
@@ -117,14 +117,12 @@ async function showRecent (): Promise<void> {
     ? [el('h2', { textContent: 'Recently opened' }), el('ul', {}, ...shown.map(t => {
         const last = recall(`last:${t.infoHash}`) as { label: string, at: number } | null
         const onServer = t.length ? Math.round((t.onDisk / t.length) * 100) : 0
-        const row = el('li', {},
-          el('div', { className: 'main' },
-            el('a', { className: 'title', href: urls.torrent(t.infoHash, { title: t.name }), textContent: t.name ?? t.infoHash }),
-            el('div', { className: 'meta' }, [
-              last && `last played ${last.label}, ${timeAgo(last.at)}`,
-              !last && `opened ${timeAgo(t.lastUsed)}`,
-              `${formatBytes(t.length)}, ${onServer}% on the server`,
-            ].filter(Boolean).join(' · '))))
+        const row = releaseRow({ ...t, name: t.name ?? t.infoHash, size: t.length }, urls.torrent(t.infoHash, { title: t.name }), {
+          note: [
+            last ? `last played ${last.label}, ${timeAgo(last.at)}` : `opened ${timeAgo(t.lastUsed)}`,
+            `${onServer}% on the server`,
+          ].join(' · '),
+        })
         row.append(el('button', { type: 'button', className: 'remove', textContent: '✕', title: 'Remove from this list (the files stay on the server)', ariaLabel: `Remove ${t.name} from this list`, onclick: () => { remove(t, row) } }))
         return row
       }))]

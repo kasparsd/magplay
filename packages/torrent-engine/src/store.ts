@@ -4,6 +4,8 @@ import type { Logger } from '@magplay/observability'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import parseTorrent from 'parse-torrent'
+import { badges, contentWarning, listFiles } from '@magplay/release-info'
+import type { PlaybackEffort } from '@magplay/release-info'
 
 export interface RecentTorrent {
   infoHash: string
@@ -14,6 +16,19 @@ export interface RecentTorrent {
   lastUsed: number
   /** Bytes on the server (torrent files are sparse). */
   onDisk: number
+  /** The same title badges and playback estimate a search result shows. */
+  badges: string[]
+  likelyDirect: boolean
+  playbackEffort: PlaybackEffort | null
+  /** From the saved file list when it has no video, else from the title. */
+  warning: string | null
+}
+
+/** What a search result would show for this torrent, judged from the title and the saved file list. */
+function labels (name: string | null, files: Array<{ name: string, path: string, length: number }> | undefined): Pick<RecentTorrent, 'badges' | 'likelyDirect' | 'playbackEffort' | 'warning'> {
+  const title = badges(name ?? '')
+  const warning = files?.length ? contentWarning(listFiles({ name: name ?? '', files })) : null
+  return warning ? { ...title, warning, likelyDirect: false, playbackEffort: null } : title
 }
 
 const INFO_HASH = /^[a-f0-9]{40}$/
@@ -35,7 +50,7 @@ export async function listCached (dir: string, limit: number, lastUsed: (infoHas
     const [meta, stat] = await Promise.all([fs.readFile(path.join(folder, 'meta.torrent')).catch(() => null), fs.stat(folder).catch(() => null)])
     if (!meta || !stat) return null
     const parsed = await parseTorrent(meta).catch(() => null)
-    return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder }
+    return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder, ...labels(parsed.name ?? null, parsed.files) }
   }))
   const list = entries.filter(e => e !== null).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, limit)
   // How much is on the server; the folder holds the data and the metadata file
