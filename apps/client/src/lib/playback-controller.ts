@@ -698,7 +698,7 @@ export class PlaybackController {
     } else if (decision.mode === 'browser-remux') {
       this.setPhase('playlist')
       try {
-        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail, ['server', 'external']) } })
+        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail, ['retry', 'server', 'external']) } })
         if (!current()) { started.dispose(); return }
         this.remux = started
       } catch (err) {

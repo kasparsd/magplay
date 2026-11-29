@@ -159,7 +159,9 @@ test('browser remux waits on the browser, unless its read of the file is blocked
   const decision = { mode: 'browser-remux' as const, reason: 'Audio', duration: 90, url: '/raw', audio: 0 }
   const model = explainPlayback(signals({ decision, status: status({ session: null }), remux: { ahead: 0, speed: 3, done: false } }))!
   assert.equal(model.key, 'repackaging')
-  assert.deepEqual(model.actions, ['server', 'external'])
+  assert.deepEqual(model.actions, ['external'], 'a normal start does not offer to turn conversion off')
+  const slow = explainPlayback(signals({ decision, status: status({ session: null }), remux: { ahead: 0, speed: 3, done: false }, waitingMs: 12000 }))!
+  assert.deepEqual(slow.actions, ['server', 'external'])
   assert.equal(model.wait, 'convert')
   assert.equal(explainPlayback(signals({ ...sized, decision, status: partial({ session: null }) }))?.wait, 'download')
 })

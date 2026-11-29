@@ -6,7 +6,7 @@ Status: phase 1 implemented; phases 2–5 open.
 
 Let the viewer's device do conversion work when it has more CPU than the server.
 The page already converts AC-3, E-AC-3 and DTS audio to AAC and repackages MKV when the server has no ffmpeg (`browser-remux`).
-Later phases widen what the browser can take over, using the same mode.
+Later phases widen what the browser can take over, using the same mode; they are one conditional row in [the roadmap](../roadmap.md).
 
 ## Phases
 
@@ -18,7 +18,6 @@ Later phases widen what the browser can take over, using the same mode.
 4. **Video the browser can't decode.** Software decode in WASM into the hardware `VideoEncoder`.
    Needs a secure context (HTTPS or `localhost`); a LAN `http://` address has no WebCodecs.
 5. **Helper device.** A strong tab converts segments for a weak one and uploads them to the shared HLS cache.
-   Phases 4 and 5 are not on the roadmap; add them there before starting.
 
 ## Phase 1 decisions
 

@@ -54,6 +54,8 @@ export interface PlaybackExplanation {
   facts: Array<[string, string]>
 }
 
+/** A browser repackage that has taken this long to produce anything offers the server instead. */
+const PREPARING_MS = 10_000
 /** Telemetry older than this says nothing about the present. */
 const STALE_MS = 6000
 /** Under this, in bytes per second, connected peers aren't sending. */
@@ -188,7 +190,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   }
   if (slow && ahead < 3 * rate) return result('slow', 'Conversion is too slow', converting, { ...waitingOn('convert', 'slow', { value: `${times(session.speed!)} real time` }), actions: ['external', 'release'] })
   if (decision.mode === 'browser-remux' && buffer < 1 && (remux?.ahead ?? 0) < 1 && !remux?.done) {
-    return result('repackaging', 'Repackaging in this browser', 'Preparing the file for playback', { ...waitingOn('convert', 'work'), actions: ['server', 'external'] })
+    return result('repackaging', 'Repackaging in this browser', 'Preparing the file for playback', { ...waitingOn('convert', 'work'), actions: waitingMs >= PREPARING_MS ? ['server', 'external'] : ['external'] })
   }
   if (decision.session && ahead < 1) {
     return result('conversion', decision.mode === 'transcode' ? 'Converting video' : 'Preparing the stream', 'Waiting for the next playable part', waitingOn('convert', 'work'))
