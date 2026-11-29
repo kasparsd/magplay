@@ -1,9 +1,11 @@
 // The panel over the video during a wait. Its nodes are updated in place, so a change of cause or a routine telemetry
 // update keeps focus, the Details disclosure and an open external-player menu.
 import { el, fill } from './ui.ts'
-import type { PlaybackAction, PlaybackExplanation, PlaybackStepId } from './playback-status.ts'
+import type { PlaybackAction, PlaybackExplanation, PlaybackStep, PlaybackStepId } from './playback-status.ts'
 
 const STEPS: Record<PlaybackStepId, string> = { download: 'Download', convert: 'Convert', browser: 'Browser' }
+/** The state in words, for those who can't see its sign and colour. */
+const STATES: Record<PlaybackStep['state'], string> = { ok: 'fine', work: 'working', slow: 'too slow', bad: 'failed', '': '' }
 
 export function playbackStatusView (root: HTMLElement, announcement: HTMLElement, action: (name: PlaybackAction) => Node | null): (model: PlaybackExplanation | null, elapsed: string) => void {
   let announced = ''
@@ -11,24 +13,22 @@ export function playbackStatusView (root: HTMLElement, announcement: HTMLElement
   let factsSignature = ''
   const heading = el('h2')
   const evidence = el('p', { className: 'playback-evidence' })
-  const fillBar = el('span')
-  const meter = el('div', { className: 'playback-progress', role: 'progressbar' }, fillBar)
-  meter.setAttribute('aria-valuemin', '0')
-  meter.setAttribute('aria-valuemax', '100')
-  const meterLabel = el('p', { className: 'playback-progress-label' })
   const chain = el('ol', { className: 'playback-chain', ariaLabel: 'Playback steps' })
   const steps = (Object.keys(STEPS) as PlaybackStepId[]).map(id => {
-    const value = el('span')
-    const item = el('li', {}, el('b', { textContent: STEPS[id] }), value)
+    const fillBar = el('span')
+    const bar = el('div', { className: 'playback-bar' }, fillBar)
+    const state = el('span', { className: 'sr-only' })
+    const value = el('span', { className: 'playback-value' })
+    const item = el('li', {}, bar, el('b', {}, STEPS[id], state), value)
     item.dataset.step = id
     chain.append(item)
-    return { id, item, value }
+    return { id, item, bar, fillBar, state, value }
   })
   const actions = el('div', { className: 'actions' })
   const clock = el('span', { className: 'playback-elapsed' })
   const facts = el('dl', { className: 'playback-facts' })
   const details = el('details', { className: 'playback-why' }, el('summary', { textContent: 'Details' }), facts)
-  fill(root, el('div', { className: 'playback-reason' }, heading, evidence, meter, meterLabel, chain,
+  fill(root, el('div', { className: 'playback-reason' }, heading, evidence, chain,
     el('div', { className: 'playback-footer' }, actions, clock, details)))
 
   return (model, elapsed) => {
@@ -36,32 +36,30 @@ export function playbackStatusView (root: HTMLElement, announcement: HTMLElement
     if (!model) { announced = ''; announcement.textContent = ''; return }
     root.className = `playback-status ${model.kind}${model.key === 'brief' ? ' brief' : ''}`
     root.dataset.reason = model.key
-    root.dataset.wait = model.steps.find(step => step.state === 'slow' || step.state === 'bad')?.id ?? 'unknown'
-    heading.textContent = model.title
-    evidence.textContent = model.evidence
-    evidence.hidden = !model.evidence
-    meter.hidden = meterLabel.hidden = !model.progress
-    if (model.progress) {
-      const percent = Math.floor(model.progress.value * 100)
-      meter.setAttribute('aria-valuenow', String(percent))
-      meter.setAttribute('aria-label', model.progress.label)
-      fillBar.style.width = `${percent}%`
-      meterLabel.textContent = model.progress.label
-    }
-    chain.hidden = !model.steps.length
-    chain.style.setProperty('--steps', String(model.steps.length))
+    root.dataset.wait = model.wait ?? 'unknown'
+    heading.textContent = heading.title = model.title
+    evidence.textContent = evidence.title = model.evidence
     for (const node of steps) {
       const step = model.steps.find(step => step.id === node.id)
-      node.item.hidden = !step
       if (!step) continue
       node.item.dataset.state = step.state
-      if (step.state === 'slow' || step.state === 'bad') node.item.setAttribute('aria-current', 'step')
+      if (step.id === model.wait) node.item.setAttribute('aria-current', 'step')
       else node.item.removeAttribute('aria-current')
-      node.value.textContent = step.value
+      node.state.textContent = STATES[step.state] && `, ${STATES[step.state]}`
+      node.value.textContent = node.value.title = step.value
+      // The bar is a progress bar only while something is measured; otherwise it just shows the state's colour
+      const percent = step.progress ? Math.floor(step.progress.value * 100) : null
+      node.fillBar.style.width = `${percent ?? 100}%`
+      if (step.progress) {
+        for (const [name, value] of Object.entries({ role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent), 'aria-label': step.progress.label })) node.bar.setAttribute(name, value)
+        node.bar.removeAttribute('aria-hidden')
+      } else {
+        for (const name of ['role', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-label']) node.bar.removeAttribute(name)
+        node.bar.setAttribute('aria-hidden', 'true')
+      }
     }
     clock.textContent = model.kind === 'waiting' ? elapsed : ''
     clock.title = clock.textContent
-    details.hidden = model.key === 'brief' || model.kind === 'warning'
     const nextActions = JSON.stringify(model.actions)
     if (actionSignature !== nextActions) {
       actionSignature = nextActions

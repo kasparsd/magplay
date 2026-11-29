@@ -23,11 +23,11 @@ async function reportStatus (page, state) {
     const body = await response.json()
     const name = state()
     if (body.loaded && body.session) {
-      const source = name === 'source' || name === 'peers'
+      const source = ['source', 'tail', 'peers'].includes(name)
       body.file.progress = source ? 0.14 : 1
       body.downloadSpeed = 1000_000
-      body.peers = name === 'source' ? [{ address: null, client: null, downloadSpeed: 1000_000, uploadSpeed: 0, downloaded: 0, uploaded: 0, share: 0.5, choking: false }] : []
-      body.wait = source ? { offset: 0, forMs: 3000, received: 4_200_000, total: 12_000_000, nearEnd: false } : null
+      body.peers = name === 'source' || name === 'tail' ? [{ address: null, client: null, downloadSpeed: 1000_000, uploadSpeed: 0, downloaded: 0, uploaded: 0, share: 0.5, choking: false }] : []
+      body.wait = source ? { offset: 0, forMs: 3000, received: 4_200_000, total: 12_000_000, nearEnd: name === 'tail' } : null
       body.session.readyUntil = name === 'browser' ? 42 : 0
       body.session.speed = name === 'browser' ? 2.1 : 0.6
       body.session.running = true
@@ -39,6 +39,14 @@ async function reportStatus (page, state) {
   })
 }
 const step = (page, id) => explanation(page).locator(`[data-step="${id}"]`)
+// Where each of the panel's lines sits, and whether any of them is cut short
+const lines = page => explanation(page).evaluate(root => {
+  const all = [...root.querySelectorAll('h2, .playback-evidence, .playback-bar, .playback-chain b, .playback-value, .playback-footer')]
+  return {
+    boxes: all.map(el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' ') }),
+    cut: all.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent),
+  }
+})
 
 test('cached HLS delivery wait names the browser, preserves Details and focus, and recovers', async ({ page, app }) => {
   const release = await holdPlaylists(page)
@@ -63,9 +71,9 @@ test('cached HLS delivery wait names the browser, preserves Details and focus, a
   } finally { release() }
 })
 
-for (const width of [1100, 375]) {
-  test(`a changing cause updates the panel in place at ${width}px`, async ({ page, app }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 })
+for (const [width, height] of [[1100, 900], [390, 844], [320, 640]]) {
+  test(`a changing cause fills the same panel without moving it at ${width}px`, async ({ page, app }, testInfo) => {
+    await page.setViewportSize({ width, height })
     const release = await holdPlaylists(page)
     let state = 'browser'
     await reportStatus(page, () => state)
@@ -76,16 +84,21 @@ for (const width of [1100, 375]) {
       await summary.click()
       await summary.click()
       await expect(summary).toBeFocused()
-      for (const [next, reason, culprit] of [['source', 'download', 'download'], ['peers', 'peers', 'download'], ['conversion', 'conversion', 'convert'], ['failed', 'conversion-error', 'convert'], ['browser', 'browser', 'browser']]) {
+      const first = (await lines(page)).boxes
+      for (const [next, reason, culprit] of [['source', 'download', 'download'], ['tail', 'tail', 'download'], ['peers', 'peers', 'download'], ['conversion', 'conversion', 'convert'], ['failed', 'conversion-error', 'convert'], ['browser', 'browser', 'browser']]) {
         state = next
         // The title of a blocked download depends on how its rate compares with what the video needs
         await expect(explanation(page)).toHaveAttribute('data-reason', new RegExp(`^${reason}(-slow)?$`))
         await expect(explanation(page)).toHaveAttribute('data-wait', culprit)
         await expect(summary).toBeFocused()
-        // Progress is drawn only where something is measured
+        // Every step keeps its bar; one is a progress bar only where something is measured
+        await expect(explanation(page).locator('.playback-bar')).toHaveCount(3)
         const bar = explanation(page).getByRole('progressbar')
-        if (next === 'source') await expect(bar).toHaveAccessibleName('Next 12 MB needed: 35% received')
-        else await expect(bar).toBeHidden()
+        if (next === 'source' || next === 'tail') await expect(bar).toHaveAccessibleName('Next 12 MB needed: 35% received')
+        else await expect(bar).toHaveCount(0)
+        const now = await lines(page)
+        expect(now.boxes, next).toEqual(first)
+        expect(now.cut, next).toEqual([])
         expect(await explanation(page).locator('.playback-reason').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         await page.screenshot({ path: testInfo.outputPath(`wait-${next}-${width}.png`) })
       }
@@ -108,8 +121,14 @@ test('short landscape waits keep recovery and details reachable in fullscreen', 
     await explanation(page).locator('.playback-why summary').click()
     await expect(explanation(page).locator('.playback-facts')).toContainText('File on the server')
     await explanation(page).locator('.playback-why summary').click()
-    await explanation(page).getByRole('button', { name: 'Open in player', exact: true }).click()
+    await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
     await expect(explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })).toBeVisible()
+    // The menu is on top and inside the video, not cut off by the panel
+    expect(await explanation(page).locator('.playback-external .menu-items').evaluate(list => {
+      const r = list.getBoundingClientRect()
+      const stage = document.querySelector('#stage').getBoundingClientRect()
+      return r.top >= stage.top && [r.top + 8, r.bottom - 8].every(y => list.contains(document.elementFromPoint(r.x + r.width / 2, y)))
+    })).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('wait-short-landscape.png') })
     await page.keyboard.press('Escape')
     release()
@@ -127,8 +146,9 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
         await page.goto(app.player(remux))
         await expect(explanation(page)).toHaveAttribute('data-wait', 'download')
         await expect(explanation(page).locator('h2')).toBeInViewport()
-        // The bar has a height at any size, and the panel ends where the controls begin
-        expect((await explanation(page).getByRole('progressbar').boundingBox()).height).toBeGreaterThanOrEqual(4)
+        // The measured bar is drawn at any size, and the panel ends where the controls begin
+        expect((await explanation(page).getByRole('progressbar').boundingBox()).height).toBeGreaterThanOrEqual(3)
+        for (const id of ['download', 'convert', 'browser']) await expect(step(page, id).locator('.playback-value')).toBeInViewport()
         const [panel, seek] = await Promise.all([explanation(page).locator('.playback-reason').boundingBox(), page.locator('#seekbar').boundingBox()])
         expect(panel.y + panel.height).toBeLessThanOrEqual(seek.y + 1)
         // Both actions are reachable without scrolling the panel
@@ -139,13 +159,18 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
           const size = await target.boundingBox()
           expect(size.height).toBeLessThanOrEqual(pageButton)
           expect(size.y + size.height).toBeLessThanOrEqual(seek.y + 1)
-          const taps = await target.evaluate(el => {
+          // The tap area reaches past the button, on short stages more upward than down
+          const tappable = await target.evaluate(el => {
             const r = el.getBoundingClientRect()
             const x = r.x + r.width / 2
-            const middle = r.y + r.height / 2
-            return [middle - 21.5, middle + 21.5].map(y => el.contains(document.elementFromPoint(x, y)))
+            const reach = direction => {
+              let distance = 0
+              while (distance < 40 && el.contains(document.elementFromPoint(x, r.y + r.height / 2 + direction * (distance + 0.5)))) distance += 0.5
+              return distance
+            }
+            return reach(-1) + reach(1)
           })
-          expect(taps).toEqual([true, true])
+          expect(tappable).toBeGreaterThanOrEqual(43.5)
         }
         await page.screenshot({ path: testInfo.outputPath(`wait-touch-${width}.png`) })
         await explanation(page).locator('.playback-why summary').click()
@@ -170,7 +195,7 @@ test('a wait’s actions work inside fullscreen on a phone-sized window', async 
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('stage')
-    await explanation(page).getByRole('button', { name: 'Open in player', exact: true }).click()
+    await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
     await expect(explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     release()
@@ -198,7 +223,7 @@ test('a lost session is explained while waiting, and retry owns the replacement'
     await page.goto(app.player(remux))
     const decision = await (await response).json()
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
-    await explanation(page).getByRole('button', { name: 'Open in player', exact: true }).click()
+    await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
     const copy = explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })
     await copy.focus()
     await page.request.delete(`${app.origin}/api/play/${decision.session}`)

@@ -59,31 +59,41 @@ Pause means stop: the server session and its ffmpeg, the browser's own requests 
 
 ### Playback wait explanations
 
-A wait answers three things: what is holding playback up, how far along it is, and what to do. The panel over the video holds, in order, a verdict naming the cause, one line comparing what was measured with what is needed, a progress bar only when something that finishes is measured, a three-step chain (**Download → Convert → Browser**), the recovery actions, the time waited, and **Details**. The [study and mock](research/player-wait-simplified/proposal.md) record the planning input; this section owns the behavior.
+A wait answers three things: what is holding playback up, how far along it is, and what to do. The panel over the video holds, in order, a one-line verdict naming the cause, one line saying what was measured, the three steps **Download → Convert → Browser**, and a row with the recovery actions, the time waited and **Details**. The [study and mocks](research/player-wait-simplified/proposal.md) record the planning input; this section owns the behavior.
 
-The chain is serial, so one step is marked as the one being waited on, by a sign as well as a colour. A step that doesn't exist is left out: direct playback has no Convert, and nothing but Download and Browser is listed before a playback mode is chosen. Nothing is marked when the wait can't be placed.
+**A layout that holds still.** All three steps are always there, each with its own bar, name and one short value, and every line is a single line, so lines don't appear, wrap or move as information arrives or the cause changes. A bar is grey until there is something to say and then takes the state's colour; where something that finishes is measured, that step's bar fills to it and its value states the share. There is no separate progress bar. A sign beside the name carries the state as well as the colour, and the state is also given in words to assistive technology:
+
+| Sign | State | Meaning |
+| --- | --- | --- |
+| ✓ green | fine | measured to be keeping up, or finished |
+| ● blue | working | waited on, with nothing shown to be wrong |
+| ▲ amber | too slow | measured below what playback needs |
+| ✕ red | failed | can’t continue as things are |
+| – grey | no claim | not needed, not started, waiting its turn or unknown |
+
+The step being waited on is also marked as the current one; none is when the wait can't be placed. Only a slow or failed step colours its words. Examples of values: “file complete”, “not needed” (direct playback), “waits for data”, “42 s ahead”, “0 s ready”, “unknown”.
 
 | Verdict | Shown when | Progress | Actions |
 | --- | --- | --- | --- |
-| Loading the file / Checking the video format | the server reports that phase | the blocked stretch, if a read is blocked | |
-| No peers connected | a read is blocked and no peer is connected | | another release |
-| Peers aren’t sending | blocked for 5 s with peers connected and no data | the blocked stretch | another release |
-| Waiting for the end of the file | the blocked read is at the file’s end, where some containers keep their index | the blocked stretch | external player, another release |
-| Download is too slow | blocked, and the download is under 0.9× what playback needs | the blocked stretch | another release |
-| Downloading from 0:57 / Waiting for the download | blocked, and the download is not shown to be too slow | the blocked stretch | another release |
-| Conversion is too slow | recent conversion speed stayed below the playback speed, with little prepared | | external player, another release |
+| Loading the file / Checking the video format | the server reports that phase | the blocked stretch, if a read is blocked while checking the format | |
+| No peers connected | a read is blocked and no peer is connected | | other release |
+| Peers aren’t sending | blocked for 5 s with peers connected and no data | the blocked stretch | other release |
+| Waiting for the end of the file | the blocked read is at the file’s end, where some containers keep their index | the blocked stretch | external player, other release |
+| Download is too slow | blocked, and the download is under 0.9× what playback needs | the blocked stretch | other release |
+| Downloading from 0:57 / Waiting for the download | blocked, and the download is not shown to be too slow | the blocked stretch | other release |
+| Conversion is too slow | recent conversion speed stayed below the playback speed, with little prepared | | external player, other release |
 | Converting video / Preparing the stream / Repackaging in this browser | nothing playable is prepared yet | | external player for in-browser repackaging |
 | Converting up to 1:20 | a seek waits for a growing playlist to reach it | converted share of the way | external player |
 | Loading into the browser | prepared video isn’t buffered yet, or the whole file is on the server | | external player |
 | Playback is waiting | status is out of date, or nothing identifies the cause | | |
 
-Failed and lost sessions, request errors and blocked autoplay have their own verdicts and actions. External playback isn’t offered for a download wait except at the end of the file, because other players need the same missing data.
+Failed and lost sessions, request errors and blocked autoplay have their own verdicts and actions. **Open in** (external players) isn’t offered for a download wait except at the end of the file, because other players need the same missing data.
 
-**What is claimed.** An incomplete file never makes the download the delay by itself: the server must report a read of the file that has had nothing to continue with for at least a second, and playback must have nothing prepared to go on with. If the server holds prepared video the browser hasn’t received, the wait is the browser’s, whatever the file’s completeness. The download rate is torrent-wide, taken as the median of about 12 seconds of polls; the rate needed is the file’s size over its duration times the playback speed, an average that is omitted when the duration is unknown. The progress bar counts the bytes received of about the next ten seconds of video from where the read stopped, stays on that stretch until it has arrived, and reaches 100% only when its pieces are verified. Conversion speed is measured over the last few seconds, excluding time paused ahead of playback. Low speed doesn’t establish CPU saturation, zero peers doesn’t mean a torrent is dead, and browser buffering doesn’t establish whether delivery or decoding is responsible. Status older than six seconds states no numbers and no cause. Old-session responses can’t describe a newer attempt.
+**What is claimed.** An incomplete file never makes the download the delay by itself: the server must report a read of the file that has had nothing to continue with for at least a second, and playback must have nothing prepared to go on with. If the server holds prepared video the browser hasn’t received, the wait is the browser’s, whatever the file’s completeness. The download rate is torrent-wide, taken as the median of about 12 seconds of polls; the rate needed is the file’s size over its duration times the playback speed, an average that is omitted when the duration is unknown. A download step’s bar counts the bytes received of about the next ten seconds of video from where the read stopped, stays on that stretch until it has arrived, and reaches 100% only when its pieces are verified. Conversion speed is measured over the last few seconds, excluding time paused ahead of playback. Low speed doesn’t establish CPU saturation, zero peers doesn’t mean a torrent is dead, and browser buffering doesn’t establish whether delivery or decoding is responsible. Status older than six seconds states no numbers and no cause. Old-session responses can’t describe a newer attempt.
 
-**Size.** The panel ends above the seek bar and the control row, which no status, resume question or notice covers, and never changes the size of the stage. It is centred while it fits and scrolls when it doesn’t. As the room shrinks it tightens, then drops the progress caption and time waited, then the chain, then the measurement line; the verdict, progress bar and actions stay, and Details keeps the rest. Buttons over the video use the compact control size (`--button-compact-*` in `style.css`), smaller than the page's own; on touch devices they also take taps just above and below, for a target of about 44 px.
+**Size.** The panel ends above the seek bar and the control row, which no status, resume question or notice covers, and never changes the size of the stage. It is centred while it fits and scrolls when it doesn’t. As the room shrinks, type and spacing tighten and the time waited goes; the verdict, measurement, steps and actions stay, down to a 320 px phone, where two actions and Details share one row. Buttons over the video use the compact control size (`--button-compact-*` in `style.css`), smaller than the page's own; on touch devices they also take taps above and below, for a target of about 44 px that on the smallest videos reaches mostly upward.
 
-**Updates.** Polling and a change of cause update the panel in place, keeping Details, the actions, an open external-player menu and keyboard focus. Assistive technology hears a change of verdict, not each measurement. A quiet preparation label expands after one second. A deliberately paused or normally playing video shows nothing, except a compact advisory while conversion falls behind with little prepared ahead. Speed, subtitle and mute notices are a separate channel. Resume prompts and next-episode questions keep their own actions. Long raw errors stay in Details.
+**Updates.** Polling and a change of cause update the panel in place, keeping Details, the actions, an open **Open in** menu and keyboard focus. Assistive technology hears a change of verdict, not each measurement. In a wait's first second only “Preparing playback…” shows, in the place it will keep as the rest appears. A deliberately paused or normally playing video shows nothing, except a compact advisory, without the steps, while conversion falls behind with little prepared ahead. Speed, subtitle and mute notices are a separate channel. Resume prompts and next-episode questions keep their own actions. Long raw errors are cut to one line and given in full in Details.
 
 ### Shared building blocks
 

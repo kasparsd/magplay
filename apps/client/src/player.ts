@@ -40,9 +40,9 @@ const ui = { details: false, performance: false, keys: false }
 const showPlaybackStatus = playbackStatusView($('#playback-status'), $('#playback-announcement'), name => {
   if (name === 'retry') return button('Try again', () => { player.retry() }, true)
   if (name === 'play') return button('Play', () => { player.togglePlay() }, true)
-  if (name === 'release') return linkButton('Choose another release', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
+  if (name === 'release') return linkButton('Other release', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
   if (!snap.file) return null
-  return menu('Open in player', [
+  return menu('Open in ▾', [
     ...playerApps(ih, idx, snap.file.name).map(([text, href]) => el('a', { textContent: text, href })),
     copyButton('Copy stream link', streamUrl(ih, idx, snap.file.name)),
   ], { className: 'button playback-external' })

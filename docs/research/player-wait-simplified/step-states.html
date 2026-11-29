@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>magplay · explicit step states (mock)</title>
+<style>
+  :root { color-scheme: dark; font: 14px/1.45 system-ui, sans-serif; background: #141210; color: #e7e5e4;
+    --ok: #79dba5; --work: #60a5fa; --slow: #f6bd75; --bad: #ff9a9a; --idle: #a8a29e; --line: #44403c; }
+  body { margin: 0; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 12px; }
+  h1 { font-size: 16px; margin: 0; }
+  select { font: inherit; background: #1c1917; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-width: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; margin: 0 0 16px; padding: 0; font-size: 13px; color: #d6d3d1; }
+  .note, figcaption { color: #b8b1ab; font-size: 12px; }
+  .frames { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  figure { margin: 0; } figcaption { margin-bottom: 6px; }
+  .stage { container-type: size; position: relative; background: #000; aspect-ratio: 16 / 9; overflow: hidden; }
+  .small { width: 320px; } .phone { width: 390px; } .desktop { width: min(800px, calc(100vw - 32px)); }
+  .status { position: absolute; inset: 0 0 66px; display: flex; flex-direction: column; justify-content: center; gap: 8px; width: min(100%, 520px); margin-inline: auto; padding: 4px 14px; box-sizing: border-box; }
+  h2 { margin: 0; font-size: 20px; font-weight: 550; line-height: 1.25; letter-spacing: -0.3px; }
+  p { margin: 0; }
+  .why { color: #d6d3d1; font-size: 13px; font-variant-numeric: tabular-nums; }
+  /* One row of bars, always drawn: grey until there is something to say. Where progress is measured, that step's bar
+     fills to it. Every line is one line and always present, so nothing appears, wraps or moves as data arrives. */
+  .chain { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
+  .chain li { --c: var(--line); --p: 100%; position: relative; padding-top: 7px; font-size: 12px; line-height: 16px; color: var(--idle); font-variant-numeric: tabular-nums; }
+  .chain li::before, .chain li::after { content: ""; position: absolute; top: 0; left: 0; height: 3px; width: 100%; background: var(--line); border-radius: 2px; }
+  .chain li::after { width: var(--p); background: var(--c); }
+  .chain [data-s="ok"] { --c: var(--ok); } .chain [data-s="work"] { --c: var(--work); } .chain [data-s="slow"] { --c: var(--slow); } .chain [data-s="bad"] { --c: var(--bad); }
+  .chain b { display: block; font-weight: 500; color: #e7e5e4; }
+  .chain span { display: block; }
+  .chain i { display: inline-block; width: 1.3em; font-style: normal; font-weight: 700; color: var(--idle); }
+  h2, .why, .chain b, .chain span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :is(.chain, .legend) [data-s="ok"] i { color: var(--ok); }
+  :is(.chain, .legend) [data-s="work"] i { color: var(--work); }
+  :is(.chain, .legend) [data-s="slow"] i { color: var(--slow); }
+  :is(.chain, .legend) [data-s="bad"] i { color: var(--bad); }
+  .legend i { font-style: normal; font-weight: 700; margin-right: 6px; color: var(--idle); }
+  /* Only a problem colours the words too */
+  .chain [data-s="slow"] :is(b, span) { color: var(--slow); } .chain [data-s="bad"] :is(b, span) { color: var(--bad); }
+  .footer { display: flex; align-items: center; gap: 8px; min-height: 29px; }
+  button { font: 13px/19px system-ui, sans-serif; color: #f5f5f4; background: #14120f; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  .footer .more { margin-left: auto; background: none; border-color: transparent; color: #d6d3d1; }
+  .controls { position: absolute; inset: auto 0 0; height: 66px; padding: 0 14px; box-sizing: border-box; }
+  .seek { height: 4px; margin: 12px 0 18px; background: #fff3; border-radius: 2px; }
+  .row { display: flex; gap: 22px; font-size: 13px; } .row span:last-child { margin-left: auto; }
+  .small .footer, .phone .footer { padding-block: 8px; }
+  h2 { line-height: 25px; } .why { line-height: 19px; }
+  @container (max-height: 300px) {
+    .status { gap: 5px; } h2 { font-size: 16px; line-height: 20px; } .why { font-size: 12px; line-height: 16px; }
+    .chain li { padding-top: 5px; font-size: 11px; line-height: 14px; }
+  }
+  /* The smallest stages keep every line; only the type and the spacing tighten */
+  @container (max-height: 195px) {
+    .status { gap: 2px; padding-block: 2px; } h2 { font-size: 14px; line-height: 17px; } .why { line-height: 15px; }
+    .chain li { line-height: 13px; }
+    .small .footer { padding-block: 4px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Explicit step states</h1>
+  <label>State <select id="state"></select></label>
+  <span class="note">Illustrative values. Mock only.</span>
+</header>
+<ul class="legend">
+  <li data-s="ok"><i>✓</i>Fine: measured to keep up, or finished</li>
+  <li data-s="work"><i>●</i>Working: playback waits on it, nothing wrong</li>
+  <li data-s="slow"><i>▲</i>Too slow: measured below what playback needs</li>
+  <li data-s="bad"><i>✕</i>Failed: can’t continue</li>
+  <li data-s=""><i>–</i>Not started, waiting its turn, or unknown</li>
+</ul>
+<div class="frames">
+  <figure><figcaption>Small phone, 320 px</figcaption><div class="stage small"></div></figure>
+  <figure><figcaption>Phone, 390 px</figcaption><div class="stage phone"></div></figure>
+  <figure><figcaption>Desktop</figcaption><div class="stage desktop"></div></figure>
+</div>
+<p class="note" id="note" style="margin-top:16px;max-width:800px"></p>
+<script>
+const SIGN = { ok: '✓', work: '●', slow: '▲', bad: '✕', '': '–' }
+const WORD = { ok: 'fine', work: 'working', slow: 'too slow', bad: 'failed', '': 'waiting' }
+const D = (value, s = '', p) => ['Download', value, s, p], C = (value, s = '', p) => ['Convert', value, s, p], B = (value, s = '') => ['Browser', value, s]
+const states = {
+  'Download too slow': { title: 'Download is too slow', why: '400 KB/s · 2 peers · needs 1.1 MB/s', actions: ['Choose another release'], chain: [D('35% received', 'slow', 35), C('waits for data'), B('0 s ready')], note: 'The Download bar fills to the share received of the part playback needs next.' },
+  'Downloading after a seek': { title: 'Downloading from 0:57', why: '10.3 MB/s · 4 peers · needs 1.1 MB/s', actions: ['Choose another release'], chain: [D('60% received', 'work', 60), C('waits for data'), B('0 s ready')], note: 'A fast download fetching the right part is blue, not amber.' },
+  'No peers': { title: 'No peers connected', why: 'Still looking for someone to send it', actions: ['Choose another release'], chain: [D('no peers', 'bad'), C('waits for data'), B('0 s ready')], note: 'Nothing to measure, so the bar is simply the state colour.' },
+  'Conversion too slow': { title: 'Conversion is too slow', why: '0.7 s of video converted per second', actions: ['Open in player'], chain: [D('3× real time', 'ok'), C('0.7× real time', 'slow'), B('0 s ready')], note: 'The download is measured to keep up, so it is green although the file is incomplete.' },
+  'Conversion starting': { title: 'Converting video', why: 'Waiting for the first playable part', actions: [], chain: [D('file complete', 'ok'), C('working', 'work'), B('0 s ready')], note: 'Normal start-up.' },
+  'Seek past converted video': { title: 'Converting up to 1:20', why: 'This file plays only as far as converted', actions: ['Open in player'], chain: [D('file complete', 'ok'), C('25% converted', 'work', 25), B('0 s ready')], note: 'The other measured progress: it fills the Convert bar.' },
+  'Browser loading': { title: 'Loading into the browser', why: '42 s of video is ready on the server', actions: ['Open in player'], chain: [D('9× real time', 'ok'), C('42 s ahead', 'ok'), B('1 s ready', 'work')], note: 'Delivery and decoding speed are not measured, so the browser is never called slow.' },
+  'Conversion failed': { title: 'Video conversion stopped', why: 'The server couldn’t finish this file', actions: ['Try again', 'Open in player'], chain: [D('file complete', 'ok'), C('stopped', 'bad'), B('0 s ready')], note: '' },
+  'Direct play, download slow': { title: 'Download is too slow', why: '600 KB/s · 3 peers · needs 1.1 MB/s', actions: ['Choose another release'], chain: [D('20% received', 'slow', 20), C('not needed'), B('0 s ready')], note: 'Convert stays in place, grey.' },
+  'Starting up': { title: 'Checking the video format', why: 'Reading the video and audio tracks', actions: [], chain: [D('2.1 MB/s', 'work'), C('not started'), B('not started')], note: 'No playback mode yet, so nothing is called fine.' },
+  'Brief': { title: 'Preparing playback…', why: 'Starting', actions: [], chain: [D('not started'), C('not started'), B('not started')], note: 'The first second uses the same layout, so nothing rearranges when information arrives.' },
+  'Status unavailable': { title: 'Playback is waiting', why: 'Status is unavailable. Checking again.', actions: [], chain: [D('unknown'), C('unknown'), B('unknown')], note: 'Stale information shows no colour.' }
+}
+const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node }
+function render (name) {
+  const s = states[name]
+  for (const stage of document.querySelectorAll('.stage')) {
+    const chain = el('ol', { className: 'chain' }, ...s.chain.map(([step, value, state, percent]) => {
+      const li = el('li', { ariaLabel: `${step}: ${WORD[state]}, ${value}` }, el('b', {}, el('i', { textContent: SIGN[state], ariaHidden: 'true' }), step), el('span', { textContent: value }))
+      li.dataset.s = state
+      if (percent != null) li.style.setProperty('--p', `${percent}%`)
+      return li
+    }))
+    const status = el('div', { className: 'status' }, el('h2', { textContent: s.title }), el('p', { className: 'why', textContent: s.why }))
+    status.append(chain, el('div', { className: 'footer' }, ...s.actions.map(textContent => el('button', { type: 'button', textContent })), el('button', { type: 'button', className: 'more', textContent: '▸ Details' })))
+    const controls = el('div', { className: 'controls', ariaHidden: 'true' }, el('div', { className: 'seek' }), el('div', { className: 'row' }, el('span', { textContent: '❚❚' }), el('span', { textContent: '🔊' }), el('span', { textContent: '0:57 / 1:43:15' }), el('span', { textContent: 'CC  ⋯  ⛶' })))
+    stage.replaceChildren(status, controls)
+  }
+  document.querySelector('#note').textContent = s.note
+}
+const select = document.querySelector('#state')
+select.append(...Object.keys(states).map(name => el('option', { textContent: name })))
+select.addEventListener('change', () => render(select.value))
+const wanted = decodeURIComponent(location.hash.slice(1))
+if (states[wanted]) select.value = wanted
+render(select.value)
+</script>
+</body>
+</html>
