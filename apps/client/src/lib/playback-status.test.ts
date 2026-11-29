@@ -233,3 +233,13 @@ test('every state fills the whole chain, so no line comes or goes', () => {
     assert.ok(model.title && model.evidence, model.key)
   }
 })
+
+test('a failed browser repackage marks the convert step stopped, not working', () => {
+  const decision = { mode: 'browser-remux' as const, reason: 'Audio', duration: 90, url: '/raw', audio: 0 }
+  const model = explainPlayback(signals({ decision, phase: 'error', problem: { title: 'This browser could not repackage the file', description: 'Failed to fetch', actions: ['retry', 'server', 'external'] } }))!
+  assert.equal(model.kind, 'error')
+  assert.deepEqual(values(model)[1], ['convert', 'stopped', 'bad'])
+  // Other errors leave the chain alone
+  const direct = explainPlayback(signals({ decision: { mode: 'direct', reason: '', duration: 90, url: '/raw' }, phase: 'error', problem: { title: 'x', description: 'y', actions: [] } }))!
+  assert.notEqual(values(direct)[1]?.[1], 'stopped')
+})

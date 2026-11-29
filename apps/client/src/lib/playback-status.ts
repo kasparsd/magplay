@@ -135,7 +135,11 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   const result = (key: string, title: string, evidence: string, extra: Partial<Pick<PlaybackExplanation, 'kind' | 'steps' | 'wait' | 'actions'>> = {}): PlaybackExplanation =>
     ({ key, title, evidence, kind: 'waiting', steps: chain(), wait: null, actions: [], facts, ...extra })
 
-  if (phase === 'error' && problem) return result('error', problem.title, problem.description, { kind: 'error', actions: problem.actions })
+  if (phase === 'error' && problem) {
+    // A browser repackage that failed has stopped; the chain must not say it is still working
+    const stopped = decision?.mode === 'browser-remux' ? waitingOn('convert', 'bad', { value: 'stopped' }) : {}
+    return result('error', problem.title, problem.description, { kind: 'error', ...stopped, actions: problem.actions })
+  }
   if (session?.failed) return result('conversion-error', 'Video conversion stopped', 'The server couldn’t finish this file', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'stopped' }), actions: ['retry', 'external'] })
   if (phase === 'blocked') return result('autoplay', 'Press play to start', 'Your browser blocked automatic playback', { ...waitingOn('browser', 'work', { value: 'press play' }), actions: ['play'] })
   const converting = session?.speed != null ? `${session.speed.toFixed(1)} s of video converted per second${rate === 1 ? '' : ` · needs ${rate}`}` : ''
