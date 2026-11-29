@@ -50,6 +50,21 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 /app/restart magplay
 ```
 
+### An indexer from the app catalog
+
+MikroTik's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps), so a router that has to host its own indexer enables one the same way — as a separate app, not bundled into magplay: either costs more RAM than the server itself.
+
+1. Enable it like any app and read its UI address from `/app/print detail where name=jackett` (`ui-url`; with `use-https=no` it is `http://<router-ip>:9117` for Jackett, port 9696 for Prowlarr). Add your trackers/indexers in that UI first.
+2. Copy the API key from the UI (Jackett shows it on the front page; Prowlarr under Settings → General).
+3. Point magplay at it, then restart. magplay speaks to Jackett as Torznab and to Prowlarr over its REST API, so the variables match the README's table: `JACKETT_URL`/`JACKETT_APIKEY`/`JACKETT_INDEXER` or `PROWLARR_URL`/`PROWLARR_APIKEY`:
+
+```routeros
+/app/set magplay environment="magplay:JACKETT_URL=http://<jackett-address>:9117,magplay:JACKETT_APIKEY=<key>"
+/app/restart magplay
+```
+
+   For `<jackett-address>` use the jackett app's own `ip-address` from `/app/print detail` — internal apps share RouterOS's internal bridge, so the veth address reaches the service directly without a port mapping. The router IP with the mapped port (above) should work too, but hairpin through the dstnat rules is the part to test on the device. Setting several environment values in one `environment="..."` string (comma-separated above) matches the documented `service:key=value` form but is unverified on a store entry; WebFig's app editor shows the same field if the CLI arg rejects it.
+
 - The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name, reading `/health` from the app's `ui-url`. A memory limit is not part of the app YAML; `/container/set [find name=app-magplay] memory-max=402653184` is the shape, but whether RouterOS accepts the change on an app-managed container and keeps it across app updates is unverified — the manual container route shows the limit being applied directly.
 - The store file declares `supported-archs: [arm64, x86]`, which is what the published image supports; a 32-bit `arm` router is excluded for the reasons at the top of this page. Catalog filtering is documented for MikroTik's own catalog, not guaranteed for a custom store, so treat the entry as visible on any device.
 - Not yet run this way on hardware; the app route was written from the RouterOS 7.22 app manual against the image metadata the manual container route verified.
