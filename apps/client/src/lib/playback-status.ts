@@ -5,7 +5,8 @@ import type { PlaybackDecision, ReadWait, SessionStats, TorrentStatus } from '@m
 import { formatBytes, formatClock, formatSpeed } from './format.ts'
 
 export type PlaybackPhase = 'loading' | 'starting' | 'playlist' | 'buffering' | 'playing' | 'paused' | 'blocked' | 'idle' | 'error'
-export type PlaybackAction = 'external' | 'release' | 'retry' | 'play'
+/** `server` turns off this device's own conversion and plays again with the server converting. */
+export type PlaybackAction = 'external' | 'release' | 'retry' | 'play' | 'server'
 export interface PlaybackProblem { title: string, description: string, actions: PlaybackAction[] }
 export interface PlaybackSignals {
   phase: PlaybackPhase
@@ -187,7 +188,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   }
   if (slow && ahead < 3 * rate) return result('slow', 'Conversion is too slow', converting, { ...waitingOn('convert', 'slow', { value: `${times(session.speed!)} real time` }), actions: ['external', 'release'] })
   if (decision.mode === 'browser-remux' && buffer < 1 && (remux?.ahead ?? 0) < 1 && !remux?.done) {
-    return result('repackaging', 'Repackaging in this browser', 'Preparing the file for playback', { ...waitingOn('convert', 'work'), actions: ['external'] })
+    return result('repackaging', 'Repackaging in this browser', 'Preparing the file for playback', { ...waitingOn('convert', 'work'), actions: ['server', 'external'] })
   }
   if (decision.session && ahead < 1) {
     return result('conversion', decision.mode === 'transcode' ? 'Converting video' : 'Preparing the stream', 'Waiting for the next playable part', waitingOn('convert', 'work'))

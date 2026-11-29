@@ -32,4 +32,5 @@ Later phases widen what the browser can take over, using the same mode.
 - [x] Plan
 - [x] Toggle in the schema, preference, and `browserRemux` capability
 - [x] Docs: architecture, README, user interface, release note
-- [ ] Show on the player why a file is converted in Node rather than the browser, when the toggle is off
+- [x] "Convert on the server" action on the player when this browser's repackaging fails or is still preparing: it turns the toggle off and plays again through the Node remux
+- [ ] Record browser-remux conversion speed on a real phone/TV/laptop against the server's Node remux (no numbers exist; phase 3 depends on them)
