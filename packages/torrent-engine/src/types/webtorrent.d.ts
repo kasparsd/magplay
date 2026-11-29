@@ -39,6 +39,8 @@ declare module 'webtorrent' {
     type: string
     done: boolean
     progress: number
+    /** Where the file starts within the torrent's bytes. */
+    offset: number
     /** Internal, but the only way to map a file onto the torrent's piece bitfield. */
     _startPiece: number
     _endPiece: number
@@ -56,7 +58,10 @@ declare module 'webtorrent' {
     files: TorrentFile[]
     torrentFile: Uint8Array
     created?: Date
-    pieces: unknown[]
+    /** A piece still being downloaded has the bytes it is missing; a verified one is null. */
+    pieces: Array<{ missing: number } | null>
+    pieceLength: number
+    lastPieceLength: number
     bitfield: BitField
     getFileModtimes: (cb: (err: Error | null, modtimes?: number[]) => void) => void
     wires: Wire[]

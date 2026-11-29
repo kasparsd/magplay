@@ -17,8 +17,8 @@ export interface PlayOptions {
   media: MediaTools
   tabs: Tabs
   policy: () => PlaybackPolicy
-  /** The /raw loopback URL the probe and ffmpeg read a torrent file from. */
-  input: (ih: string, idx: number) => string
+  /** The /raw loopback URL the probe and ffmpeg read a torrent file from; `tag` names who is reading. */
+  input: (ih: string, idx: number, tag?: string) => string
 }
 
 export interface Play {
@@ -29,16 +29,19 @@ export interface Play {
   preparation: (ih: string, idx: number) => PlaybackPreparation | null
 }
 
+/** Tags the reads that inspect a file before a playback mode is chosen; their results are shared between players. */
+export const PROBE_TAG = 'probe'
+
 /** Whether an MP4 stores its `moov` (index) box before `mdat` (media data) — a "faststart"/web-optimized file.
  *  Files without it can't start playing until the trailing metadata arrives, which on a torrent may take
  *  the whole download. Reads only the leading bytes and never throws. */
-async function isFaststart (file: { read?: (start: number, end: number, signal: AbortSignal) => AsyncIterable<Uint8Array> }, signal: AbortSignal): Promise<boolean> {
+async function isFaststart (file: { read?: (start: number, end: number, signal: AbortSignal, tag?: string) => AsyncIterable<Uint8Array> }, signal: AbortSignal): Promise<boolean> {
   if (typeof file.read !== 'function') return true
   const LIMIT = 8 * 1024 * 1024
   const chunks: Uint8Array[] = []
   let total = 0
   try {
-    for await (const c of file.read(0, LIMIT - 1, signal)) {
+    for await (const c of file.read(0, LIMIT - 1, signal, PROBE_TAG)) {
       chunks.push(c)
       total += c.length
       if (total >= LIMIT) break
@@ -109,7 +112,7 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
         check()
         const file = await during(ih, idx, 'loading-file', () => engine.file(ih, idx, { logger: log }), log)
         check()
-        const info = await during(ih, idx, 'probing', () => media.probe(input(ih, idx), file.name, { logger: log }), log)
+        const info = await during(ih, idx, 'probing', () => media.probe(input(ih, idx, PROBE_TAG), file.name, { logger: log }), log)
         check()
         let decision
         try {
@@ -131,20 +134,21 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
         mode = node ? 'remux' : decision.mode
         log.info('playback.decided', { mode, ...(node && { producer: 'node' }), reason: decision.reason })
         const { reason } = decision
+        const raw = `/raw/${ih}/${idx}${tab ? `?r=${tab}` : ''}`
         if (decision.mode === 'direct') {
           tabs.stop(tab)
-          return { mode: 'direct', reason, duration: info.duration, url: `/raw/${ih}/${idx}` }
+          return { mode: 'direct', reason, duration: info.duration, url: raw }
         }
         if (decision.mode === 'browser-remux') {
           tabs.stop(tab)
-          return { mode: 'browser-remux', reason, duration: info.duration, url: `/raw/${ih}/${idx}`, audio }
+          return { mode: 'browser-remux', reason, duration: info.duration, url: raw, audio }
         }
         // Copied video is cut into segments on the keyframes from the file's own index; without one the playlist grows
-        const keyframes = decision.mode === 'transcode' ? null : await during(ih, idx, 'probing', () => media.keyframes(input(ih, idx), file.length, { logger: log }), log)
+        const keyframes = decision.mode === 'transcode' ? null : await during(ih, idx, 'probing', () => media.keyframes(input(ih, idx, PROBE_TAG), file.length, { logger: log }), log)
         check()
         const wireMode = decision.mode === 'transcode' ? 'transcode' : 'remux'
         const s = tabs.start(tab, {
-          input: input(ih, idx),
+          input: input(ih, idx, tab),
           info,
           audio,
           start,
@@ -184,7 +188,7 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
       const torrent = await during(ih, idx, 'loading-file', () => engine.get(ih, { logger: log }), log)
       const file = torrent.files[idx]
       if (!file) throw new HttpError(404, 'No such file in this torrent')
-      const info = await during(ih, idx, 'probing', () => media.probe(input(ih, idx), file.name, { logger: log }), log)
+      const info = await during(ih, idx, 'probing', () => media.probe(input(ih, idx, PROBE_TAG), file.name, { logger: log }), log)
       const { files } = engine.describe(torrent)
       return { ...info, externalSubtitles: files.filter(f => f.isSub).map(f => ({ idx: f.idx, name: f.name })) }
     },

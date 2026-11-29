@@ -16,6 +16,8 @@ import { createLimiter } from './limits.ts'
 import { waitForTorrent } from './ready.ts'
 import { announceList } from './trackers.ts'
 import { activity } from './activity.ts'
+import { readWait } from './waits.ts'
+import type { Reader, ReadWait } from './waits.ts'
 import type { TorrentActivity } from './activity.ts'
 import { dirBytes, evict, listCached } from './store.ts'
 import type { RecentTorrent } from './store.ts'
@@ -78,8 +80,11 @@ export interface TorrentFile {
   length: number
   /** MIME type from the file name. */
   type: string
-  /** Bytes start..end (inclusive), as they arrive from peers. Aborting `signal` stops waiting for a missing piece. */
-  read: (start: number, end: number, signal: AbortSignal) => AsyncGenerator<Uint8Array>
+  /**
+   * Bytes start..end (inclusive), as they arrive from peers. Aborting `signal` stops waiting for a missing piece.
+   * status() can report what a read with a `tag` is waiting for.
+   */
+  read: (start: number, end: number, signal: AbortSignal, tag?: string) => AsyncGenerator<Uint8Array>
 }
 
 export interface Torrent {
@@ -110,8 +115,11 @@ export interface TorrentEngine {
   describe: (torrent: Torrent) => TorrentInfo
   /** A warning from a file list seen earlier, so search results can show it. */
   knownWarning: (infoHash: string) => string | null
-  /** Live view of a loaded torrent; never loads one. With `idx`, adds that file's ranges and keeps the torrent loaded. */
-  status: (infoHash: string, options?: { idx?: number | undefined }) => TorrentActivity
+  /**
+   * Live view of a loaded torrent; never loads one. With `idx`, adds that file's ranges and keeps the torrent loaded, and
+   * `waitFor` adds what reads of the file with those tags are waiting for, measured over `need` bytes.
+   */
+  status: (infoHash: string, options?: { idx?: number | undefined, waitFor?: readonly string[] | undefined, need?: number | undefined }) => TorrentActivity & { wait?: ReadWait | null }
   /** Torrents with metadata in the cache, most recently used first. */
   recent: (limit?: number) => Promise<RecentTorrent[]>
   /** Counts a stream of a torrent's bytes, which keeps it loaded; call the returned function when it ends. */
@@ -150,17 +158,20 @@ function abortable<T> (work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Bytes start..end (inclusive) of a torrent file. WebTorrent reads end=0 as "to the end", so cap the bytes ourselves. */
-async function * fileBytes (file: WtFile, start: number, end: number, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+async function * fileBytes (file: WtFile, start: number, end: number, signal: AbortSignal, reader: Reader | null): AsyncGenerator<Uint8Array> {
   let left = end - start + 1
   const iterator = file[Symbol.asyncIterator]({ start, end: Math.max(end, 1) })
   try {
     while (left > 0) {
       // WebTorrent's stream wrapper can wait forever for a missing piece even
       // after destroy(). Stop waiting on abort and release its selection.
+      if (reader) reader.pendingSince = Date.now()
       const { value: chunk, done } = await abortable(iterator.next(), signal)
+      if (reader) reader.pendingSince = null
       if (done) return
       const piece = chunk.length > left ? chunk.subarray(0, left) : chunk
       left -= piece.length
+      if (reader) reader.next += piece.length
       yield piece
     }
   } finally {
@@ -192,6 +203,18 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   // Notes from file lists we've seen, so later searches show them even when the title looks playable
   const warnings = new Map<string, string>()
   const handles = new WeakMap<WtTorrent, Torrent>()
+  const readers = new WeakMap<WtFile, Set<Reader>>() // tagged reads in progress
+
+  async function * tracked (file: WtFile, start: number, end: number, signal: AbortSignal, tag?: string): AsyncGenerator<Uint8Array> {
+    if (!tag) {
+      yield * fileBytes(file, start, end, signal, null)
+      return
+    }
+    const reader: Reader = { tag, next: start, pendingSince: null, anchor: null }
+    const open = readers.get(file) ?? new Set<Reader>()
+    readers.set(file, open.add(reader))
+    try { yield * fileBytes(file, start, end, signal, reader) } finally { open.delete(reader) }
+  }
 
   function touch (ih: string): void {
     const prev = lastUsed.get(ih) ?? 0
@@ -247,7 +270,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
           path: f.path,
           length: f.length,
           type: f.type,
-          read: (start, end, signal) => fileBytes(f, start, end, signal),
+          read: (start, end, signal, tag) => tracked(f, start, end, signal, tag),
         })),
       }
       handles.set(t, h)
@@ -445,12 +468,15 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
     },
     describe,
     knownWarning: ih => warnings.get(ih) ?? null,
-    status (ih, { idx } = {}) {
+    status (ih, { idx, waitFor, need } = {}) {
       const t = find(ih)
       if (!t?.ready) return { loaded: false }
       const watched = idx !== undefined && !!t.files[idx]
       if (watched) touch(ih)
-      return activity(t, openStreams.get(ih) ?? 0, watched ? idx : undefined)
+      const out = activity(t, openStreams.get(ih) ?? 0, watched ? idx : undefined)
+      if (!watched || !waitFor) return out
+      const file = t.files[idx]!
+      return { ...out, wait: readWait(t, file, readers.get(file) ?? [], waitFor, need) }
     },
     recent: (limit = 20) => listCached(dir, limit, ih => lastUsed.get(ih) ?? 0),
     openStream (ih) {

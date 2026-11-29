@@ -351,7 +351,6 @@ test('fps comes from -progress and cpu is the share of all cores between polls',
   text = procStat(300, 100)
   let stats = hls.stats(s, started + 2000)
   assert.equal(stats.fps, 47.92)
-  assert.equal(stats.speed, 2)
   assert.equal(stats.cpu, 0.5)
   assert.deepEqual(pids, [4242, 4242])
   // The next poll measures only its own window: 1 CPU second in 2 s on 4 cores
@@ -364,6 +363,31 @@ test('fps comes from -progress and cpu is the share of all cores between polls',
   text = null
   stats = hls.stats(s, started + 6000)
   assert.equal(stats.cpu, null)
+})
+
+test('speed is recent output over recent time, and unknown while paused or before there is enough to measure', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const { hls, start } = await setup(t)
+  const { s, proc } = start()
+  const progress = async (at: number, seconds: number) => {
+    t.mock.timers.setTime(at)
+    // ffmpeg's own speed averages the whole run; it isn't what the player is told
+    proc.stdout.write(`out_time_us=${seconds * 1e6}\nspeed=0.2x\nprogress=continue\n`)
+    await tick()
+  }
+  await progress(1000, 0)
+  await progress(3000, 4)
+  assert.equal(hls.stats(s, 3000).speed, null)
+  await progress(6000, 10)
+  assert.equal(hls.stats(s, 6000).speed, 2)
+  // Only the last few seconds count
+  await progress(14_000, 14)
+  assert.equal(hls.stats(s, 14_000).speed, 0.5)
+  // Reports that stop arriving are time without output
+  assert.ok(hls.stats(s, 30_000).speed! < 0.2)
+  // A finished run that was never paused keeps ffmpeg's average
+  proc.emit('close', 0, null)
+  assert.ok([0.2, null].includes(hls.stats(s, 31_000).speed))
 })
 
 test('readiness fires once when the starting segment is published, and replacement signals are intentional outcomes', async t => {

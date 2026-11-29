@@ -150,7 +150,7 @@ export interface SessionStats {
   mode: 'remux' | 'transcode'
   /** Encoder used for this session. */
   encoder?: string
-  /** Conversion speed relative to real time. */
+  /** Recent conversion speed relative to real time; null while paused or before there is enough to measure. */
   speed: number | null
   /** Frames per second ffmpeg is producing, from its -progress output. */
   fps: number | null
@@ -191,10 +191,23 @@ export interface PeerStats {
 
 export type PlaybackPreparation = 'loading-file' | 'probing'
 
+/** What a read of the file is blocked on: the stretch from its first missing byte, and how much of it has arrived. */
+export interface ReadWait {
+  /** Bytes from the start of the file. */
+  offset: number
+  forMs: number
+  /** Bytes of the stretch received; less than `total` until every piece in it is verified. */
+  received: number
+  total: number
+  /** The stretch starts at the very end of the file, where some containers keep their index. */
+  nearEnd: boolean
+}
+
 /**
  * GET /api/torrents/:ih/status. Unloaded responses omit torrent statistics.
  * `idx` adds file ranges and keeps the torrent active; `session` and `pos` (the player's
- * position in the file) keep ffmpeg alive and drive its ahead-of-playback throttle. Polling
+ * position in the file) keep ffmpeg alive and drive its ahead-of-playback throttle. `tab`
+ * (the player's id) adds `wait`, measured over `need` bytes. Polling
  * must not be cached or automatically retried by the transport.
  */
 export type TorrentStatus = { preparation: PlaybackPreparation | null } & ({
@@ -212,5 +225,6 @@ export type TorrentStatus = { preparation: PlaybackPreparation | null } & ({
   files: Array<{ idx: number, progress: number }>
   peers: PeerStats[]
   file?: { idx: number, progress: number, ranges: Array<[number, number]> }
+  wait?: ReadWait | null
 })
 export type { LogRecord, LogLevel } from './logging.ts'

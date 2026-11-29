@@ -1,6 +1,6 @@
 # Simpler buffering view (proposal)
 
-Planning input, 2026-11-29. Not implemented; the owner reviews the [mock](mock.html) first. Current behavior stays canonical in [User interface](../../user-interface.md#playback-wait-explanations).
+Planning input, 2026-11-29, with its [mock](mock.html). Implemented after a review that kept the design but changed the data behind it; [User interface](../../user-interface.md#playback-wait-explanations) owns the behavior, which differs from this study where measurements require it. Pin flow was dropped, and the chain is shown wherever it fits.
 
 ## What the viewer needs
 
