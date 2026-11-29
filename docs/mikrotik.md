@@ -26,7 +26,7 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 - **An external disk** for the container's root directory and temporary extraction, ideally 100 MB/s sequential and 10,000 random IOPS. MikroTik warns against the internal flash, and pulling needs free RAM for extraction.
 - Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured 140-190 MiB while streaming or remuxing, in a 384 MiB limit on arm64 Docker. A device with 256 MB total has little room beyond RouterOS itself.
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
-- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names.
+- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's own app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps for a router that has to host one; bundling an indexer into the magplay app is deliberately out of scope — any of them needs more RAM than the server itself ([RAM](#what-the-router-needs)).
 
 ## Install as an app (custom stores from RouterOS 7.22)
 
