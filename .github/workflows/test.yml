@@ -50,6 +50,45 @@ jobs:
       - if: github.event_name != 'pull_request'
         run: npm run release -- status
 
+  # Memory of the core image next to the one it replaces (docs/resources.md, "Memory check in CI").
+  memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      # A file much larger than the limit, so memory that grows with the bytes streamed runs out
+      MEASURE: --seconds=1200 --memory=768m
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci
+      - run: docker build --target core -t magplay-core:head .
+      # This commit's script measures both on one runner. A base that fails is reported and does not fail the job.
+      - name: Measure the base commit
+        if: env.BASE_SHA != ''
+        continue-on-error: true
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          docker build --target core -t magplay-core:base "$RUNNER_TEMP/base"
+          node tools/scripts/measure-memory.mjs --image=magplay-core:base $MEASURE --json=memory-base.json
+      - name: Measure this commit
+        run: node tools/scripts/measure-memory.mjs --image=magplay-core:head $MEASURE --json=memory-head.json
+      - name: Report
+        if: always()
+        run: node tools/scripts/compare-memory.mjs memory-head.json memory-base.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-results
+          path: memory-*.json
+          if-no-files-found: ignore
+
   playback:
     runs-on: ubuntu-latest
     timeout-minutes: 15
