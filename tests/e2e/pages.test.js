@@ -63,6 +63,29 @@ test('recently opened items can be removed, and the empty home page explains its
   await expect(page.locator('#recent li')).toHaveCount(0)
 })
 
+test('recently opened rows keep the playability labels and their layout on a phone', async ({ page, app }) => {
+  await page.setViewportSize({ width: 375, height: 700 })
+  await page.route('**/api/recent', route => route.fulfill({
+    json: [{
+      infoHash: 'a'.repeat(40),
+      name: 'A.Very.Long.Release.Name.2020.1080p.WEB-DL.x264.AAC-GROUP',
+      length: 1.4e9,
+      onDisk: 5e8,
+      lastUsed: Date.now(),
+      badges: ['1080p', 'H.264', 'AAC', 'WEB-DL'],
+      likelyDirect: true,
+      playbackEffort: 'direct',
+      warning: null,
+    }]
+  }))
+  await page.goto(app.origin)
+  const row = page.locator('#recent li').first()
+  await expect(row.getByText('likely direct')).toBeVisible()
+  const [main, size] = await Promise.all([row.locator('.main').boundingBox(), row.locator('.size').boundingBox()])
+  expect(size.y).toBeGreaterThanOrEqual(main.y + main.height - 1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('without a search source, the search box asks for a magnet link', async ({ page, app }) => {
   await page.route('**/api/status', route => route.fulfill({ json: { level: 'error', checks: [{ id: 'sources', label: 'Sources', required: true, level: 'error' }] } }))
   await page.route('**/api/recent', route => route.fulfill({ json: [] }))
