@@ -62,3 +62,12 @@ test('recently opened items can be removed, and the empty home page explains its
   await page.reload()
   await expect(page.locator('#recent li')).toHaveCount(0)
 })
+
+test('without a search source, the search box asks for a magnet link', async ({ page, app }) => {
+  await page.route('**/api/status', route => route.fulfill({ json: { level: 'error', checks: [{ id: 'sources', label: 'Sources', required: true, level: 'error' }] } }))
+  await page.route('**/api/recent', route => route.fulfill({ json: [] }))
+  await page.goto(app.origin)
+  await expect(page.locator('#search input[name="q"]')).toHaveAttribute('placeholder', 'Paste a magnet link…')
+  await expect(page.locator('#recent').getByRole('link', { name: 'add a source' })).toHaveAttribute('href', '/settings#sources')
+  await expect(page.locator('#recent')).not.toContainText('Search every configured source')
+})
