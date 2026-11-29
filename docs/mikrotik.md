@@ -2,7 +2,7 @@
 
 `ghcr.io/kasparsd/magplay-core` is meant for RouterOS's container runtime: no ffmpeg, about 107 MB unpacked and 37 MB to pull, and nothing it plays is transcoded. The full `magplay` image runs too, but a router's CPU cannot transcode, so there is no reason to use it there.
 
-There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21; a custom store like this repository's [app store file](#install-as-an-app-routeros-722) needs 7.22), where RouterOS builds the networking and port redirects for you, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for RouterOS before 7.21, for a device not on 7.22 yet, or for fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull, and as the smallest boards they are usually short on RAM as well.
+There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21; a custom store like this repository's [app store file](#install-as-an-app-custom-stores-from-routeros-722) needs 7.22), where RouterOS builds the networking and port redirects for you, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for RouterOS before 7.21, for a device not on 7.22 yet, or for fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull, and as the smallest boards they are usually short on RAM as well.
 
 **Status: run on an emulated router, not on hardware.** The image was pulled from GHCR, started and used on RouterOS 7.25.1 (an ARM64 CHR virtual machine under QEMU on a Mac, see [Testing without a router](#testing-without-a-router)). That settled the image's metadata, user, permissions and DNS questions below. Not yet done, and the reason roadmap item 4 stays open: a physical router, real peers, a playback, and memory or throughput numbers (an emulated CPU says nothing about speed).
 
@@ -26,7 +26,7 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 - **An external disk** for the container's root directory and temporary extraction, ideally 100 MB/s sequential and 10,000 random IOPS. MikroTik warns against the internal flash, and pulling needs free RAM for extraction.
 - Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured 140-190 MiB while streaming or remuxing, in a 384 MiB limit on arm64 Docker. A device with 256 MB total has little room beyond RouterOS itself.
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
-- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's own app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps for a router that has to host one; bundling an indexer into the magplay app is deliberately out of scope — any of them needs more RAM than the server itself ([RAM](#what-the-router-needs)).
+- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps, so a router can host its own indexer; that is a second container's RAM on top of the server's ([Enough RAM](#what-the-router-needs)).
 
 ## Install as an app (custom stores from RouterOS 7.22)
 
@@ -40,9 +40,9 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 /app/print detail where name=magplay   # status while starting; ui-url when running
 ```
 
-- The prerequisites above still apply: the `container` package, container device mode, a mounted disk and DNS the container can use. An app runs on RouterOS's `internal` bridge (`172.18.0.1/24`) instead of the manual route's `172.17.0.1`, so the [DNS](#dns) requirement is the same in kind: if `allow-remote-requests` is `no`, the input rules have to accept DNS from the app's veth subnet. Check what the app's container actually resolves with (`/container/config/print` shows the DNS the container gets; `nslookup` inside `/container/shell app-magplay` shows it working).
+- The prerequisites above still apply: the `container` package, container device mode, a mounted disk and DNS the container can use. An app runs on RouterOS's `internal` bridge (`172.18.0.1/24`) instead of the manual route's `172.17.0.1`, and the [DNS](#dns) problem follows: the container's resolver is the router, so `allow-remote-requests=yes` is required (its default `no` makes the router refuse the queries even where the firewall lets them through) and the input rules must accept UDP and TCP 53 from the app's veth subnet. Check the container's `dns` and `default-dns` in `/container/print detail`, then `nslookup` inside `/container/shell app-magplay`.
 - `use-https` defaults to `yes`, and without a working app certificate from the cloud service the app sits in `status=wait for reverse proxy`. On a LAN, plain HTTP is the simple choice: `/app/set magplay use-https=no`, and the URL becomes `http://<router-ip>:8080`.
-- The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it — editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
+- The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it. Editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
 - The indexer is set on the app's environment, in `service:key=value` form, then restart the app:
 
 ```routeros
@@ -52,20 +52,21 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 
 ### An indexer from the app catalog
 
-MikroTik's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps), so a router that has to host its own indexer enables one the same way — as a separate app, not bundled into magplay: either costs more RAM than the server itself.
+MikroTik's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps), so a router that has to host its own indexer enables one the same way, as a separate app rather than a service bundled into magplay.
 
 1. Enable it like any app and read its UI address from `/app/print detail where name=jackett` (`ui-url`; with `use-https=no` it is `http://<router-ip>:9117` for Jackett, port 9696 for Prowlarr). Add your trackers/indexers in that UI first.
-2. Copy the API key from the UI (Jackett shows it on the front page; Prowlarr under Settings → General).
-3. Point magplay at it, then restart. magplay speaks to Jackett as Torznab and to Prowlarr over its REST API, so the variables match the README's table: `JACKETT_URL`/`JACKETT_APIKEY`/`JACKETT_INDEXER` or `PROWLARR_URL`/`PROWLARR_APIKEY`:
+2. Copy the API key from the indexer's web UI (Prowlarr: Settings → General).
+3. Point magplay at it, then restart. magplay speaks to Jackett as Torznab and to Prowlarr over its REST API, so the variables match the README's source table: `JACKETT_URL`/`JACKETT_APIKEY` with the optional `JACKETT_INDEXER` (default `all`, every configured tracker), or `PROWLARR_URL`/`PROWLARR_APIKEY` with the optional `PROWLARR_INDEXERS` (default: all torrent indexers):
 
 ```routeros
 /app/set magplay environment="magplay:JACKETT_URL=http://<jackett-address>:9117,magplay:JACKETT_APIKEY=<key>"
+/app/set magplay environment="magplay:PROWLARR_URL=http://<prowlarr-address>:9696,magplay:PROWLARR_APIKEY=<key>"
 /app/restart magplay
 ```
 
-   For `<jackett-address>` use the jackett app's own `ip-address` from `/app/print detail` — internal apps share RouterOS's internal bridge, so the veth address reaches the service directly without a port mapping. The router IP with the mapped port (above) should work too, but hairpin through the dstnat rules is the part to test on the device. Setting several environment values in one `environment="..."` string (comma-separated above) matches the documented `service:key=value` form but is unverified on a store entry; WebFig's app editor shows the same field if the CLI arg rejects it.
+   For `<jackett-address>` use the indexer app's own `ip-address` from `/app/print detail`: apps on the internal network share RouterOS's internal bridge, so the veth address reaches the service without a port mapping. The router IP with the mapped port works only where the dstnat rule matches the traffic and hairpin source NAT applies for same-subnet clients, so test that path on the device. Setting several values in one `environment="..."` string matches the documented `service:key=value` form but is unverified on a store entry; if the CLI arg rejects it, add the sources in magplay's own **Settings** UI instead.
 
-- The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name, reading `/health` from the app's `ui-url`. A memory limit is not part of the app YAML; `/container/set [find name=app-magplay] memory-max=402653184` is the shape, but whether RouterOS accepts the change on an app-managed container and keeps it across app updates is unverified — the manual container route shows the limit being applied directly.
+- The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name, reading `/health` from the app's `ui-url`. A memory limit is not part of the app YAML; `/container/set [find name=app-magplay] memory-max=402653184` is the shape, but whether RouterOS accepts the change on an app-managed container and keeps it across app updates is unverified. The manual container route shows the limit being applied directly.
 - The store file declares `supported-archs: [arm64, x86]`, which is what the published image supports; a 32-bit `arm` router is excluded for the reasons at the top of this page. Catalog filtering is documented for MikroTik's own catalog, not guaranteed for a custom store, so treat the entry as visible on any device.
 - Not yet run this way on hardware; the app route was written from the RouterOS 7.22 app manual against the image metadata the manual container route verified.
 
