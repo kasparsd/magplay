@@ -43,6 +43,7 @@ export function parsePlayRequest (body: Record<string, unknown>): PlayRequest {
     start,
     ...(tab !== undefined && { tab }),
     ...(typeof body.browserRemux === 'boolean' && { browserRemux: body.browserRemux }),
+    ...(typeof body.preferBrowserRemux === 'boolean' && { preferBrowserRemux: body.preferBrowserRemux }),
     caps: Object.fromEntries(Object.entries(caps).map(([key, value]) => [key, !!value])),
   }
 }

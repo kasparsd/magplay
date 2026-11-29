@@ -100,7 +100,7 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
       const counts = pending.get(`${ih}/${idx}`)
       return counts?.probing ? 'probing' : counts?.['loading-file'] ? 'loading-file' : null
     },
-    async play ({ ih, idx, audio = 0, start = 0, tab, caps = {}, browserRemux }, cancelled, context) {
+    async play ({ ih, idx, audio = 0, start = 0, tab, caps = {}, browserRemux, preferBrowserRemux }, cancelled, context) {
       const started = performance.now()
       const log = (context?.logger ?? logger).child({ component: 'playback', operationId: randomUUID(), torrentId: ih, fileIndex: idx, startSeconds: start, audioIndex: audio })
       log.info('playback.requested')
@@ -116,7 +116,7 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
         check()
         let decision
         try {
-          decision = decide(info, caps, policy(), audio, browserRemux !== false)
+          decision = decide(info, caps, policy(), audio, browserRemux !== false, preferBrowserRemux === true)
         } catch (err) {
           log.warn('playback.refused', { reason: err instanceof Error ? err.name : 'unknown' })
           throw err

@@ -88,6 +88,11 @@ export interface PlayRequest {
    * Absent means it can. When it can't and the server has no ffmpeg, the server repackages and answers `remux`.
    */
   browserRemux?: boolean
+  /**
+   * This device asked for conversion in the page even when the server has ffmpeg (the `playback.convertIn` setting).
+   * Honoured only when `browserRemux` is true and the file is one the page can repackage.
+   */
+  preferBrowserRemux?: boolean
 }
 
 /** Direct playback has no ffmpeg session or HLS subtitle URLs. */

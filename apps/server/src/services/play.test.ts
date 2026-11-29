@@ -186,6 +186,20 @@ test('without ffmpeg an MKV is repackaged in the browser: no session, the whole-
   assert.equal(result.session, undefined)
 })
 
+test('with ffmpeg, a device that prefers the browser still gets the browser remux', async () => {
+  const mkv: MediaInfo = { ...info, container: 'matroska', audio: [{ index: 0, codec: 'ac3', channels: 6, language: null, title: null, default: true }] }
+  const options = {
+    engine: { get: () => Promise.resolve({ files: [{ name: 'a.mkv' }] }), file: () => Promise.resolve({ name: 'a.mkv' }), describe: () => ({ files: [] }) },
+    media: { probe: () => Promise.resolve(mkv) },
+    tabs: { stop: () => {}, start: () => { throw new Error('no session expected') } },
+    policy: () => ({ serverConversion: true, allowTranscode: false, transcodeMaxHeight: 720 }),
+    input: () => 'http://raw',
+  } as unknown as PlayOptions
+  const result = await createPlay(options).play({ ih: 'ih', idx: 0, caps: { h264: true, aac: true }, browserRemux: true, preferBrowserRemux: true }, () => false)
+  assert.equal(result.mode, 'browser-remux')
+  assert.equal(result.session, undefined)
+})
+
 test('without ffmpeg a browser that cannot repackage gets an HLS session produced in Node', async () => {
   const mkv: MediaInfo = { ...info, container: 'matroska', audio: [{ index: 0, codec: 'ac3', channels: 6, language: null, title: null, default: true }] }
   let started = ''

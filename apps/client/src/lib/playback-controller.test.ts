@@ -97,6 +97,7 @@ function setup () {
       beacon: url => { beacons.push(url) },
       caps: { h264: 'probably' } as unknown as PlaybackDeps['caps'],
       browserRemux: true,
+      preferBrowserRemux: false,
       mediaSession: null,
     },
   })
@@ -123,7 +124,7 @@ test('activation probes, asks for playback with its tab, and plays the decision'
   await server.respond('/api/probe/', info)
   const play = await server.next('/api/play')
   const { tab, ...body } = play.body as { tab: unknown }
-  assert.deepEqual(body, { ih, idx: 0, audio: 0, start: 0, caps: { h264: 'probably' }, browserRemux: true })
+  assert.deepEqual(body, { ih, idx: 0, audio: 0, start: 0, caps: { h264: 'probably' }, browserRemux: true, preferBrowserRemux: false })
   assert.equal(typeof tab, 'string')
   play.resolve(direct())
   const s = await until(player, s => s.phase === 'playing')

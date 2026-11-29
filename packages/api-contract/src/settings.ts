@@ -238,6 +238,16 @@ export const SETTINGS: readonly SettingDef[] = [
 
   // Playback, this browser: state the Player remembers (its own recall()/remember() keys), kept in the
   // schema so stored values are validated and diagnostics can include them. Nothing here is on the page.
+  {
+    key: 'playback.convertIn',
+    section: 'playback',
+    scope: 'browser',
+    type: 'segmented',
+    label: 'Convert audio on',
+    help: 'Where audio this browser can’t play (AC3, E-AC3, DTS) is converted and MKV repackaged. This device uses its own CPU and battery, so the server does less; a file with embedded subtitles is still converted on the server.',
+    default: 'server',
+    options: [{ value: 'server', label: 'Server' }, { value: 'browser', label: 'This device' }],
+  },
   { key: 'player.volume', section: 'playback', scope: 'browser', type: 'number', label: 'Volume', default: 1, min: 0, max: 1, step: 0.05, hidden: true },
   { key: 'player.muted', section: 'playback', scope: 'browser', type: 'toggle', label: 'Muted', default: false, hidden: true },
 
