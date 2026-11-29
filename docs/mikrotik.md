@@ -42,6 +42,13 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 
 - The prerequisites above still apply: the `container` package, container device mode, a mounted disk and DNS the container can use. An app runs on RouterOS's `internal` bridge (`172.18.0.1/24`) instead of the manual route's `172.17.0.1`, and the [DNS](#dns) problem follows: the container's resolver is the router, so `allow-remote-requests=yes` is required (its default `no` makes the router refuse the queries even where the firewall lets them through) and the input rules must accept UDP and TCP 53 from the app's veth subnet. Check the container's `dns` and `default-dns` in `/container/print detail`, then `nslookup` inside `/container/shell app-magplay`.
 - `use-https` defaults to `yes`, and without a working app certificate from the cloud service the app sits in `status=wait for reverse proxy`. On a LAN, plain HTTP is the simple choice: `/app/set magplay use-https=no`, and the URL becomes `http://<router-ip>:8080`.
+- The YAML's port mappings are defaults, published on the router IP. Change the router-side ports per install with the app's `firewall-redirects` property, in `router-port:container-port:protocol:name` form, when something on the router already uses 8080 or 6881 (another app, or a second torrent client):
+
+```routeros
+/app/set magplay firewall-redirects="8081:8080:web,6882:6881,6882:6881/udp:dht"
+```
+
+   The container side stays as the image serves it unless you also change `PORT` (web) or `TORRENT_PORT` (peers and DHT) on the environment; a redirect's two sides have to match whatever the container listens on. Keep the `web` name on the HTTP port so the app keeps its `ui-url`.
 - The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it. Editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
 - The indexer is set on the app's environment, in `service:key=value` form, then restart the app:
 

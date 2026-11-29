@@ -11,6 +11,10 @@
 # install on the app's environment, or point them at MikroTik's own jackett
 # or prowlarr catalog app (JACKETT_URL/JACKETT_APIKEY, PROWLARR_URL/PROWLARR_APIKEY);
 # see docs/mikrotik.md#install-as-an-app-custom-stores-from-routeros-722.
+#
+# The port mappings below are defaults, published on the router IP. Where they
+# collide with something already on the router, set the app's firewall-redirects
+# property instead of editing this file: see docs/mikrotik.md, "Install as an app".
 - name: magplay
   descr: Search a Torznab indexer and stream a torrent's video in the browser. Core image, no transcoding, for RouterOS containers.
   page: https://github.com/kasparsd/magplay
