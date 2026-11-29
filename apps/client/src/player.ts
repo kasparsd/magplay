@@ -5,7 +5,7 @@
 import { icon } from './lib/icons.ts'
 import { releaseName } from './lib/naming.ts'
 import { performanceView } from './lib/performance.ts'
-import { fileLabel, fileRanges, isLocal, nothingToPlay, PlaybackController, playbackSignals, sessionStatus } from './lib/playback-controller.ts'
+import { fileLabel, fileRanges, isLocal, nothingToPlay, PlaybackController, playbackSignals, playRequested, sessionStatus } from './lib/playback-controller.ts'
 import type { Overlay } from './lib/playback-controller.ts'
 import { playbackPresentation } from './lib/playback-flow.ts'
 import { playbackStatusView } from './lib/playback-status-view.ts'
@@ -62,7 +62,7 @@ function render (): void {
   when('aspect', [s.info], setAspect)
   when('overlay', [s.overlay], () => { renderOverlay(s.overlay) })
   if (s.active) renderPlaybackStatus()
-  when('play', [s.media.paused, nothingToPlay(s)], renderPlayButton)
+  when('play', [playRequested(s), nothingToPlay(s)], renderPlayButton)
   when('volume', [s.media.muted, s.media.volume], renderVolume)
   when('audio', [s.info, s.audio], renderAudioMenu)
   when('subtitles', [s.subtitleOptions, s.subtitles], renderSubtitlesMenu)
@@ -325,9 +325,10 @@ video.addEventListener('play', wake)
 video.addEventListener('pause', wake)
 
 function renderPlayButton (): void {
-  const label = snap.media.paused ? 'Play' : 'Pause'
+  const running = playRequested(snap)
+  const label = running ? 'Pause' : 'Play'
   const b = $<HTMLButtonElement>('#playpause')
-  fill(b, icon(snap.media.paused ? 'play' : 'pause'))
+  fill(b, icon(running ? 'pause' : 'play'))
   b.setAttribute('aria-label', label)
   b.title = `${label} (K)`
   b.disabled = nothingToPlay(snap)
@@ -404,7 +405,7 @@ document.addEventListener('keydown', e => {
   wake()
   if (e.key === '?') { showKeys(); return }
   if (e.key === 'Escape' && ui.keys) { showKeys(false); return }
-  if (!snap.decision) return
+  if (nothingToPlay(snap)) return
   const command = keyCommand(e.key)
   if (!command) return
   e.preventDefault() // no page scroll, and the seek slider doesn't also move by one step

@@ -23,6 +23,10 @@ npm run test:e2e -- --repeat-each=3
 npx playwright show-trace test-results/<failed-test>/trace.zip
 ```
 
+## Device layouts
+
+Behaviour is tested once, on a desktop viewport. `layouts.test.js` covers what a screen size can break, across a phone, a 320 px phone, a phone in landscape, a tablet and a desktop: no page is wider than the screen, the Settings save bar and the player controls are what a tap reaches, and the video keeps its size through a playback wait and Pause. It asserts geometry instead of comparing images, which would differ with video frames, live numbers and system fonts; every state's screenshot is attached to the report. Add a page or a player state there rather than running the whole suite per device.
+
 ## What is real
 
 The worker generates an original 90-second 320×180 H.264/AAC MP4 with ffmpeg, a second MP4 episode, an MKV with a 5.1 AC3 and an AAC audio track and embedded SRT, and an external SRT file. No media binaries are committed or downloaded.
@@ -61,7 +65,7 @@ The deliberately failed/malformed POST responses and delayed audio-switch respon
 - Safari/Firefox codec behavior, hardware decoding or external-player launches.
 - Browser back/forward-cache eligibility: the test exercises Back/Forward navigation, which may reload the page depending on the browser. A restored-document lifecycle test is still useful.
 
-The default suite is Chromium-only. Keep public-network tests and device acceptance checks separate so these regressions stay deterministic.
+The default suite is Chromium-only; phones and tablets are emulated, so Safari on a real device is still unproven. Keep public-network tests and device acceptance checks separate so these regressions stay deterministic.
 
 Application and package code is checked with strict TypeScript, unused-code checks and type-aware linting. Browser fixtures and tests still convert to TypeScript on touch; passing this suite does not imply they have all been converted.
 

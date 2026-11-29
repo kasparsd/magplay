@@ -134,8 +134,10 @@ export const fileRanges = (s: PlayerSnapshot): Array<[number, number]> | null =>
 /** The current HLS session's status from the latest poll. */
 export const sessionStatus = (s: Pick<PlayerSnapshot, 'decision' | 'status'>): TorrentStatus['session'] =>
   s.decision?.session && s.status?.session?.id === s.decision.session ? s.status.session : null
-/** Before a session has loaded any media there is nothing to play or pause. */
-export const nothingToPlay = (s: PlayerSnapshot): boolean => ['loading', 'starting', 'playlist', 'error', 'idle'].includes(s.phase) && s.media.readyState === 0
+/** After a failure, or while a question waits for an answer, there is nothing to play or pause. */
+export const nothingToPlay = (s: PlayerSnapshot): boolean => ['error', 'idle'].includes(s.phase) && s.media.readyState === 0
+/** Playback is running or being prepared, so the play control stops it. */
+export const playRequested = (s: Pick<PlayerSnapshot, 'phase' | 'media'>): boolean => ['loading', 'starting', 'playlist', 'buffering'].includes(s.phase) || !s.media.paused
 
 /** The diagnosis inputs for playbackPresentation(). */
 export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
@@ -172,6 +174,10 @@ export class PlaybackController {
   private active = false
   private attempt: AbortController | null = null
   private subtitleLife: AbortController | null = null
+  /** Aborted by stop(): the probe and playback requests still waiting for an answer. */
+  private halt = new AbortController()
+  /** Paused by the viewer: nothing is loaded, and Play starts again from pendingPosition. */
+  private stopped = false
   private cancelNext = (): void => {}
   private lastProgressSave = 0
   private resumeAt = 0
@@ -232,7 +238,7 @@ export class PlaybackController {
     this.setSpeed(savedSpeed(recall(PREF.speed)), false)
     this.mediaActions({
       play: () => { video.play().catch(console.error) },
-      pause: () => { video.pause() },
+      pause: () => { this.stop() },
       seekbackward: d => { this.seekBy(-(d.seekOffset || 10)) },
       seekforward: d => { this.seekBy(d.seekOffset || 10) },
     })
@@ -319,8 +325,11 @@ export class PlaybackController {
     this.changed()
     this.tick().catch(console.error)
     if (!this.file) this.loadTitle().catch(console.error)
-    if (this.info) this.start(this.resumeAt).catch(console.error)
-    else this.loadInfo().catch(console.error)
+    // A restored page the viewer had paused stays stopped
+    if (!this.stopped) {
+      if (this.info) this.start(this.resumeAt).catch(console.error)
+      else this.loadInfo().catch(console.error)
+    }
     this.pollStatus().catch(console.error)
   }
 
@@ -357,10 +366,9 @@ export class PlaybackController {
     on('leavepictureinpicture', update)
     on('pause', () => {
       this.persistProgress(true)
-      if (this.video.readyState >= 2 && !this.video.ended && ['playing', 'buffering'].includes(this.phase)) {
-        this.stalled = false
-        this.setPhase('paused')
-      } else this.changed()
+      // Also pauses the viewer makes outside this page's controls: picture in picture, fullscreen, headphones
+      if (this.video.readyState >= 2 && !this.video.ended && ['playing', 'buffering'].includes(this.phase)) this.stop()
+      else this.changed()
     })
     on('seeked', () => { this.persistProgress(true); this.changed() })
     on('ratechange', () => { this.slowSamples = 0; this.changed() })
@@ -373,6 +381,7 @@ export class PlaybackController {
       if (this.activation.signal.aborted || this.phase === 'error') return
       this.starting = ''
       this.stalled = false
+      this.video.removeAttribute('poster')
       this.persistProgress(true)
       this.problem = null
       this.setPhase('playing')
@@ -501,7 +510,7 @@ export class PlaybackController {
   }
 
   private async loadInfo (): Promise<void> {
-    const signal = this.activation.signal
+    const signal = AbortSignal.any([this.activation.signal, this.halt.signal])
     let probe: ProbeResult
     try {
       probe = await this.deps.api<ProbeResult>(`/api/probe/${this.ih}/${this.idx}`, { signal })
@@ -587,6 +596,16 @@ export class PlaybackController {
     this.video.load()
   }
 
+  /** The frame on screen becomes the poster, so a stopped video doesn't turn black. */
+  private holdFrame (): void {
+    const { videoWidth: width, videoHeight: height, readyState } = this.video
+    if (readyState < 2 || !width || !height) return
+    const canvas = document.createElement('canvas')
+    Object.assign(canvas, { width, height })
+    canvas.getContext('2d')?.drawImage(this.video, 0, 0)
+    this.video.poster = canvas.toDataURL('image/jpeg', 0.85)
+  }
+
   /**
    * Asks the server how to play from `at` seconds and loads the result.
    * `message` is what the spinner says until the video plays again, such as "Switching audio…".
@@ -594,6 +613,7 @@ export class PlaybackController {
   private async start (at = 0, message = ''): Promise<void> {
     if (!this.active) return
     const video = this.video
+    this.stopped = false
     this.pendingPosition = at
     this.starting = message
     this.teardown()
@@ -601,7 +621,7 @@ export class PlaybackController {
     const signal = attempt.signal
     const current = (): boolean => !signal.aborted
     const tab = this.tab
-    const pageSignal = this.activation.signal
+    const requestSignal = AbortSignal.any([this.activation.signal, this.halt.signal])
     this.decision = null
     this.status = null
     this.statusAt = 0
@@ -616,7 +636,7 @@ export class PlaybackController {
       const result = await this.requestPlayback(async () => {
         if (!current()) return null
         // Not cancelled by a newer attempt: playback requests change server state, so they finish in order
-        const result = await this.deps.api<PlaybackDecision>('/api/play', { json: { ih, idx, audio, start: at, caps: this.deps.caps, browserRemux: this.deps.browserRemux, tab }, signal: pageSignal })
+        const result = await this.deps.api<PlaybackDecision>('/api/play', { json: { ih, idx, audio, start: at, caps: this.deps.caps, browserRemux: this.deps.browserRemux, tab }, signal: requestSignal })
         if (!current()) {
           if (result.session) this.deps.beacon(`/api/play/${result.session}`)
           return null
@@ -792,16 +812,45 @@ export class PlaybackController {
   /** The "Try again" action: the probe again if it failed, else playback from where it was. */
   retry (): void {
     if (this.info) return this.playFrom(this.position())
+    this.stopped = false
     this.problem = null
     this.waitingAt = Date.now()
     this.setPhase('loading')
     this.loadInfo().catch(console.error)
   }
 
+  /**
+   * Pause: releases everything made for this playback — the server session and its ffmpeg, the browser's own
+   * requests and repackaging, and with them the torrent download. Play starts again from the same position.
+   */
+  stop (): void {
+    if (!this.active || this.stopped) return
+    this.persistProgress(true)
+    this.pendingPosition = this.deferredSeek || this.position()
+    this.holdFrame()
+    this.stopped = true
+    this.halt.abort()
+    this.halt = new AbortController()
+    this.teardown()
+    // A playback request the server hasn't answered yet must not start a session afterwards
+    this.deps.beacon(`/api/play/tab/${this.tab}`)
+    this.tab = newTab()
+    this.decision = null
+    this.overlay = null
+    this.problem = null
+    this.starting = ''
+    this.deferredSeek = 0
+    this.slowSamples = 0
+    this.stalled = this.stallSeen = false
+    this.setPhase('paused')
+  }
+
   togglePlay (): void {
-    if (nothingToPlay(this.getSnapshot())) return
-    if (!this.video.paused) return this.video.pause()
-    if (this.phase === 'paused' || this.phase === 'blocked') this.setPhase('buffering')
+    const snapshot = this.getSnapshot()
+    if (nothingToPlay(snapshot)) return
+    if (this.stopped) return this.info ? this.playFrom(this.pendingPosition) : this.retry()
+    if (playRequested(snapshot)) return this.stop()
+    if (this.phase === 'blocked') this.setPhase('buffering')
     this.video.play().catch((err: unknown) => {
       if (this.activation.signal.aborted) return
       if (err instanceof Error && err.name === 'NotAllowedError') this.setPhase('blocked')
@@ -819,9 +868,17 @@ export class PlaybackController {
 
   /** Jumps to `t`; the server, or a browser remux, converts from there if it must. */
   seek (t: number): void {
+    const at = Math.max(0, Math.min(t, (this.duration() || Infinity) - 1))
+    // While stopped, a seek only moves where Play will start
+    if (this.stopped) {
+      this.pendingPosition = at
+      const entry = progressEntry(at, this.info?.duration)
+      if (entry) remember(progressKey(this.ih, this.idx), entry)
+      return this.changed()
+    }
     if (!this.decision) return
     this.deferredSeek = 0
-    this.video.currentTime = seekTarget(Math.max(0, Math.min(t, (this.duration() || Infinity) - 1)), this.growingEnd())
+    this.video.currentTime = seekTarget(at, this.growingEnd())
   }
 
   seekBy (seconds: number): void {
@@ -833,6 +890,7 @@ export class PlaybackController {
     if (index === this.audio) return
     this.audio = index
     remember(PREF.audio, this.info?.audio[index]?.language ?? null)
+    if (this.stopped) return this.changed()
     this.start(this.position(), 'Switching audio…').catch(console.error)
   }
 

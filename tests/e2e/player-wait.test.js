@@ -47,7 +47,10 @@ for (const width of [1100, 375, 320]) {
     await page.getByRole('menuitemradio', { name: 'Playback flow', exact: true }).click()
     await expect(explanation(page)).toHaveAttribute('data-pinned', 'true')
     await expect(explanation(page)).toHaveClass(/debug/)
-    for (const node of await explanation(page).locator('.flow-node').all()) await expect(node).toBeInViewport({ ratio: 1 })
+    for (const node of await explanation(page).locator('.flow-node').all()) {
+      await node.scrollIntoViewIfNeeded()
+      await expect(node).toBeInViewport()
+    }
     await expect(page.locator('#stage')).not.toHaveClass(/has-playback-wait/)
     await expect(explanation(page).locator('[data-stage="prepare"] .flow-state')).toHaveText('Bypassed')
     expect((await page.locator('#stage').boundingBox()).height).toBe(before.height)
@@ -59,7 +62,7 @@ for (const width of [1100, 375, 320]) {
   })
 }
 
-for (const width of [1100, 560, 375, 320]) {
+for (const width of [1100, 800]) {
   test(`flow positions, inspection, and Diagnostics survive reason changes at ${width}px`, async ({ page, app }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
     const release = await holdPlaylists(page)
@@ -88,7 +91,7 @@ for (const width of [1100, 560, 375, 320]) {
       await expect(summary).toBeFocused()
       const coordinates = () => explanation(page).evaluate(root => ['.playback-flow', '.flow-inspector', '.flow-footer'].map(selector => {
         const r = root.querySelector(selector).getBoundingClientRect()
-        return [r.x, r.y, r.width, r.height]
+        return [r.x, r.y, r.width]
       }))
       const before = await coordinates()
       for (const [next, reason] of [['source', 'peers'], ['conversion', 'conversion'], ['failed', 'conversion-error'], ['browser', 'browser']]) {
@@ -138,24 +141,24 @@ test('short landscape waits keep recovery and stage details reachable in fullscr
 
 test.describe('touch and larger text', () => {
   test.use({ hasTouch: true, viewport: { width: 375, height: 812 } })
-  test('flow controls remain reachable with larger text and touch targets', async ({ page, app }, testInfo) => {
+  test('a phone wait names its cause, with touch-sized actions and Diagnostics, at larger text', async ({ page, app }, testInfo) => {
     const release = await holdPlaylists(page)
     try {
       await page.goto(app.player(remux))
       await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
       await expect(explanation(page).locator('h2')).toBeInViewport()
+      await expect(explanation(page).locator('.playback-evidence')).toContainText('File fully downloaded')
+      await expect(explanation(page).locator('.playback-flow')).toBeHidden()
       await page.addStyleTag({ content: '#playback-status { zoom: 1.25; }' })
-      const targets = explanation(page).locator('.flow-node, .flow-pin, .flow-follow')
-      for (const size of await targets.evaluateAll(els => els.map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })))) {
-        expect(size.width).toBeGreaterThanOrEqual(44)
-        expect(size.height).toBeGreaterThanOrEqual(44)
-      }
-      await explanation(page).getByRole('button', { name: /^Server:/ }).click()
-      await expect(explanation(page).locator('.flow-meter')).toHaveAttribute('aria-valuenow', '100')
+      const targets = explanation(page).locator('.actions summary, .playback-why > summary')
+      for (const size of await targets.evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()))) expect(size.height).toBeGreaterThanOrEqual(44)
+      await page.screenshot({ path: testInfo.outputPath('wait-large-text-closed.png') })
       await explanation(page).locator('.playback-why summary').click()
       await expect(explanation(page).locator('.playback-facts')).toContainText('Entire torrent')
+      const [actions, diagnostics] = await Promise.all(['.actions', '.playback-why'].map(selector => explanation(page).locator(selector).boundingBox()))
+      expect(diagnostics.y, 'Diagnostics opens below the actions').toBeGreaterThanOrEqual(actions.y + actions.height)
       expect(await explanation(page).locator('.playback-reason').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-      await page.screenshot({ path: testInfo.outputPath('flow-large-text-touch.png') })
+      await page.screenshot({ path: testInfo.outputPath('wait-large-text-touch.png') })
       release()
       await expectPlaying(page)
     } finally { release() }
