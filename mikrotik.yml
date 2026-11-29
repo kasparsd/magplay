@@ -1,0 +1,35 @@
+# MikroTik RouterOS custom app store: the /app menu arrived in RouterOS 7.21,
+# and a custom store like this file needs 7.22 (app-store-urls).
+#
+# Point a router at this file:
+#   /app/settings/set app-store-urls="https://raw.githubusercontent.com/kasparsd/magplay/main/mikrotik.yml"
+# then enable the app with /app/enable magplay. See docs/mikrotik.md.
+#
+# The format is RouterOS's app YAML: https://manual.mikrotik.com/docs/containers/apps/
+# The image carries USER node, ENV NODE_OPTIONS and a HEALTHCHECK, so they are
+# not repeated here. Indexer settings (TORZNAB_URL and friends) are set per
+# install on the app's environment, or point them at MikroTik's own jackett
+# or prowlarr catalog app (JACKETT_URL/JACKETT_APIKEY, PROWLARR_URL/PROWLARR_APIKEY);
+# see docs/mikrotik.md#install-as-an-app-custom-stores-from-routeros-722.
+#
+# The port mappings below are defaults, published on the router IP. Where they
+# collide with something already on the router, set the app's firewall-redirects
+# property instead of editing this file: see docs/mikrotik.md, "Install as an app".
+- name: magplay
+  descr: Search a Torznab indexer and stream a torrent's video in the browser. Core image, no transcoding, for RouterOS containers.
+  page: https://github.com/kasparsd/magplay
+  category: media
+  default-credentials: none
+  supported-archs:
+    - arm64
+    - x86
+  services:
+    magplay:
+      image: ghcr.io/kasparsd/magplay-core:edge
+      volumes:
+        - data:/data
+      ports:
+        - 8080:8080:web
+        - 6881:6881
+        - 6881:6881/udp:dht
+      restart: unless-stopped

@@ -2,6 +2,8 @@
 
 `ghcr.io/kasparsd/magplay-core` is meant for RouterOS's container runtime: no ffmpeg, about 107 MB unpacked and 37 MB to pull, and nothing it plays is transcoded. The full `magplay` image runs too, but a router's CPU cannot transcode, so there is no reason to use it there.
 
+There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21; a custom store like this repository's [app store file](#install-as-an-app-custom-stores-from-routeros-722) needs 7.22), where RouterOS builds the networking and port redirects for you, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for RouterOS before 7.21, for a device not on 7.22 yet, or for fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull, and as the smallest boards they are usually short on RAM as well.
+
 **Status: run on an emulated router, not on hardware.** The image was pulled from GHCR, started and used on RouterOS 7.25.1 (an ARM64 CHR virtual machine under QEMU on a Mac, see [Testing without a router](#testing-without-a-router)). That settled the image's metadata, user, permissions and DNS questions below. Not yet done, and the reason roadmap item 4 stays open: a physical router, real peers, a playback, and memory or throughput numbers (an emulated CPU says nothing about speed).
 
 ## Does the image need special metadata?
@@ -24,11 +26,60 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 - **An external disk** for the container's root directory and temporary extraction, ideally 100 MB/s sequential and 10,000 random IOPS. MikroTik warns against the internal flash, and pulling needs free RAM for extraction.
 - Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured 140-190 MiB while streaming or remuxing, in a 384 MiB limit on arm64 Docker. A device with 256 MB total has little room beyond RouterOS itself.
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
-- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names.
+- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps, so a router can host its own indexer; that is a second container's RAM on top of the server's ([Enough RAM](#what-the-router-needs)).
 
-## Setup
+## Install as an app (custom stores from RouterOS 7.22)
 
-Following MikroTik's [container manual](https://manual.mikrotik.com/docs/containers/), with magplay's values. Use your own subnet, disk name and version tag. These commands, in this order, took a blank CHR to a running, healthy container.
+The `/app` menu manages containers from a small YAML, and RouterOS creates the veth interface, bridge port, NAT, port redirects and DNS-relevant config when the app is enabled. The repository ships a [custom app store](../mikrotik.yml) at its root so no YAML is typed on the router at all. Custom stores need RouterOS 7.22; the `/app` menu itself runs from 7.21:
+
+```routeros
+# Once, after /app/setup picked the app disk, LAN bridge and router-ip
+/app/settings/set app-store-urls="https://raw.githubusercontent.com/kasparsd/magplay/main/mikrotik.yml"
+/app/print                      # magplay appears with flag s (custom store)
+/app/enable magplay
+/app/print detail where name=magplay   # status while starting; ui-url when running
+```
+
+- The prerequisites above still apply: the `container` package, container device mode, a mounted disk and DNS the container can use. An app runs on RouterOS's `internal` bridge (`172.18.0.1/24`) instead of the manual route's `172.17.0.1`, and the [DNS](#dns) problem follows: the container's resolver is the router, so `allow-remote-requests=yes` is required (its default `no` makes the router refuse the queries even where the firewall lets them through) and the input rules must accept UDP and TCP 53 from the app's veth subnet. Check the container's `dns` and `default-dns` in `/container/print detail`, then `nslookup` inside `/container/shell app-magplay`.
+- `use-https` defaults to `yes`, and without a working app certificate from the cloud service the app sits in `status=wait for reverse proxy`. On a LAN, plain HTTP is the simple choice: `/app/set magplay use-https=no`, and the URL becomes `http://<router-ip>:8080`.
+- The YAML's port mappings are defaults, published on the router IP. Change the router-side ports per install with the app's `firewall-redirects` property, in `router-port:container-port:protocol:name` form, when something on the router already uses 8080 or 6881 (another app, or a second torrent client):
+
+```routeros
+/app/set magplay firewall-redirects="8081:8080:web,6882:6881,6882:6881/udp:dht"
+```
+
+   The container side stays as the image serves it unless you also change `PORT` (web) or `TORRENT_PORT` (peers and DHT) on the environment; a redirect's two sides have to match whatever the container listens on. Keep the `web` name on the HTTP port so the app keeps its `ui-url`.
+- The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it. Editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
+- The indexer is set on the app's environment, in `service:key=value` form, then restart the app:
+
+```routeros
+/app/set magplay environment="magplay:TORZNAB_URL=http://192.168.88.50:3333/torznab/api"
+/app/restart magplay
+```
+
+### An indexer from the app catalog
+
+MikroTik's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps), so a router that has to host its own indexer enables one the same way, as a separate app rather than a service bundled into magplay.
+
+1. Enable it like any app and read its UI address from `/app/print detail where name=jackett` (`ui-url`; with `use-https=no` it is `http://<router-ip>:9117` for Jackett, port 9696 for Prowlarr). Add your trackers/indexers in that UI first.
+2. Copy the API key from the indexer's web UI (Prowlarr: Settings → General).
+3. Point magplay at it, then restart. magplay speaks to Jackett as Torznab and to Prowlarr over its REST API, so the variables match the README's source table: `JACKETT_URL`/`JACKETT_APIKEY` with the optional `JACKETT_INDEXER` (default `all`, every configured tracker), or `PROWLARR_URL`/`PROWLARR_APIKEY` with the optional `PROWLARR_INDEXERS` (default: all torrent indexers):
+
+```routeros
+/app/set magplay environment="magplay:JACKETT_URL=http://<jackett-address>:9117,magplay:JACKETT_APIKEY=<key>"
+/app/set magplay environment="magplay:PROWLARR_URL=http://<prowlarr-address>:9696,magplay:PROWLARR_APIKEY=<key>"
+/app/restart magplay
+```
+
+   For `<jackett-address>` use the indexer app's own `ip-address` from `/app/print detail`: apps on the internal network share RouterOS's internal bridge, so the veth address reaches the service without a port mapping. The router IP with the mapped port works only where the dstnat rule matches the traffic and hairpin source NAT applies for same-subnet clients, so test that path on the device. Setting several values in one `environment="..."` string matches the documented `service:key=value` form but is unverified on a store entry; if the CLI arg rejects it, add the sources in magplay's own **Settings** UI instead.
+
+- The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name, reading `/health` from the app's `ui-url`. A memory limit is not part of the app YAML; `/container/set [find name=app-magplay] memory-max=402653184` is the shape, but whether RouterOS accepts the change on an app-managed container and keeps it across app updates is unverified. The manual container route shows the limit being applied directly.
+- The store file declares `arm64` and `x86` under `supported-archs`, which is what the published image supports; a 32-bit `arm` router is excluded for the reasons at the top of this page. Catalog filtering is documented for MikroTik's own catalog, not guaranteed for a custom store, so treat the entry as visible on any device.
+- Not yet run this way on hardware; the app route was written from the RouterOS 7.22 app manual against the image metadata the manual container route verified.
+
+## Setup with manual containers (RouterOS 7.4, or without the app layer)
+
+Following MikroTik's [container manual](https://manual.mikrotik.com/docs/containers/), with magplay's values. Use your own subnet, disk name and version tag. These commands, in this order, took a blank CHR to a running, healthy container. The `/app` menu above generates the same veth, bridge, NAT and port redirects from its YAML, so skip all of it when installing the app instead.
 
 ```routeros
 # One-time network for containers
@@ -146,7 +197,7 @@ qemu-system-aarch64 -M virt -m 1024 -smp 2 -accel tcg,tb-size=512 -cpu cortex-a7
 
 ## Sources
 
-- [RouterOS container manual](https://manual.mikrotik.com/docs/containers/) and [the container CLI reference](https://manual.mikrotik.com/docs/cli-reference/container/).
+- [RouterOS container manual](https://manual.mikrotik.com/docs/containers/) and [the container CLI reference](https://manual.mikrotik.com/docs/cli-reference/container/), plus the [app manual](https://manual.mikrotik.com/docs/containers/apps/) and [its CLI reference](https://manual.mikrotik.com/docs/cli-reference/app/) for the `/app` route.
 - [MikroTik forum: attestations break pulls](https://forum.mikrotik.com/t/import-adguard-dns-container-image-problem/164536), [non-root containers and volumes](https://forum.mikrotik.com/t/non-root-container-and-volume/177963).
 - [Container limitations](https://tangentsoft.com/mikrotik/wiki?name=Container+Limitations) (a community write-up of how RouterOS differs from Docker).
 - [CHR under QEMU and UTM](https://forum.mikrotik.com/t/chr-using-apple-virtualization-qemu-for-linux-ready-to-use/173805) and [`tikoci/mikropkl`](https://github.com/tikoci/mikropkl), for the boot flags.
