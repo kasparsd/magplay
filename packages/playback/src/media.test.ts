@@ -33,22 +33,6 @@ test('without ffmpeg the browser remuxes what it can demux and decode; nothing i
   assert.throws(() => decide(info({ video: { codec: 'av1', bitDepth: 8, tag: '' } }), caps, { ...core, allowTranscode: true }), /no ffmpeg/)
 })
 
-test('a device that prefers the browser repackages there even when ffmpeg is installed', () => {
-  const mkv = info({ container: 'matroska', audio: [{ codec: 'ac3' }] })
-  assert.equal(decide(mkv, caps, policy, 0, true, true).mode, 'browser-remux')
-  assert.match(decide(mkv, caps, policy, 0, true, true).reason, /in the browser/)
-  assert.equal(decide(mkv, caps, policy, 0, true, false).mode, 'remux')
-  // the page can't repackage, can't read the container or the audio, or can't extract embedded subtitles
-  assert.equal(decide(mkv, caps, policy, 0, false, true).mode, 'remux')
-  assert.equal(decide(info({ container: 'avi' }), caps, policy, 0, true, true).mode, 'remux')
-  assert.equal(decide(info({ container: 'matroska', audio: [{ codec: 'truehd' }] }), caps, policy, 0, true, true).mode, 'remux')
-  assert.equal(decide({ ...mkv, subtitles: [{}] }, caps, policy, 0, true, true).mode, 'remux')
-  // direct play and video transcodes are untouched
-  assert.equal(decide(info(), caps, policy, 0, true, true).mode, 'direct')
-  const av1 = info({ video: { codec: 'av1', bitDepth: 8, tag: '' } })
-  assert.equal(decide(av1, { aac: true }, { ...policy, allowTranscode: true }, 0, true, true).mode, 'transcode')
-})
-
 test('WebM, silent video, and HEVC container tags', () => {
   assert.equal(decide(info({ isWebm: true, video: { codec: 'vp9', bitDepth: 8, tag: '' }, audio: [{ codec: 'opus' }] }), caps, policy).mode, 'direct')
   assert.equal(decide(info({ audio: [] }), caps, policy).mode, 'direct')

@@ -258,9 +258,8 @@ Each video can be played these ways:
      ([Mediabunny](https://mediabunny.dev/) with WebCodecs and small WASM
      decoders for AC3/DTS), a minute ahead of playback. The timeline is the
      whole file, so seeking and switching audio need no server round trip.
-     Settings → Playback → *Convert audio on → This device* does the same on a
-     server that has ffmpeg, for browsers on machines faster than the server
-     (files with embedded subtitles still go through the server).
+     Settings → Playback → *Convert on this device* turns it off per browser
+     (a slow phone or TV), and the server does it instead.
      A browser that can't do that gets the same repackaging done in Node, as
      HLS, which is how Safari without Media Source Extensions plays it.
   4. **transcode**: only with `ALLOW_VIDEO_TRANSCODE=true` and ffmpeg. libx264 at

@@ -106,8 +106,6 @@ export interface PlaybackDeps {
   startBrowserRemux: (video: HTMLVideoElement, options: BrowserRemuxOptions) => Promise<BrowserRemux>
   caps: BrowserCapabilities
   browserRemux: boolean
-  /** This device's choice to repackage in the page even when the server has ffmpeg. */
-  preferBrowserRemux: boolean
   mediaSession: MediaSession | null
 }
 
@@ -242,8 +240,7 @@ export class PlaybackController {
       startBrowserRemux: async (...args) => (await import('./browser-remux.ts')).startBrowserRemux(...args),
       ...deps,
       caps: deps.caps ?? measureCaps(video, window),
-      browserRemux: deps.browserRemux ?? browserCanRemux(window),
-      preferBrowserRemux: deps.preferBrowserRemux ?? getPreference(PREFERENCE.convertIn) === 'browser',
+      browserRemux: deps.browserRemux ?? (browserCanRemux(window) && getPreference(PREFERENCE.browserConvert)),
       mediaSession: deps.mediaSession !== undefined ? deps.mediaSession : 'mediaSession' in navigator ? navigator.mediaSession : null,
     }
     this.subTrack = video.addTextTrack('subtitles', 'Subtitles')
@@ -659,7 +656,7 @@ export class PlaybackController {
       const result = await this.requestPlayback(async () => {
         if (!current()) return null
         // Not cancelled by a newer attempt: playback requests change server state, so they finish in order
-        const result = await this.deps.api<PlaybackDecision>('/api/play', { json: { ih, idx, audio, start: at, caps: this.deps.caps, browserRemux: this.deps.browserRemux, preferBrowserRemux: this.deps.preferBrowserRemux, tab }, signal: requestSignal })
+        const result = await this.deps.api<PlaybackDecision>('/api/play', { json: { ih, idx, audio, start: at, caps: this.deps.caps, browserRemux: this.deps.browserRemux, tab }, signal: requestSignal })
         if (!current()) {
           if (result.session) this.deps.beacon(`/api/play/${result.session}`)
           return null

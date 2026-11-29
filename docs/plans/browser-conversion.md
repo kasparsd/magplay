@@ -5,31 +5,31 @@ Status: phase 1 implemented; phases 2–5 open.
 ## Goal
 
 Let the viewer's device do conversion work when it has more CPU than the server.
-Today the page already converts AC-3, E-AC-3 and DTS audio to AAC and repackages MKV, but only as a fallback on servers without ffmpeg (`browser-remux`).
-Phase 1 makes it a choice, per device, on servers that do have ffmpeg.
-Later phases add work the browser can take over, using the same choice.
+The page already converts AC-3, E-AC-3 and DTS audio to AAC and repackages MKV when the server has no ffmpeg (`browser-remux`).
+Later phases widen what the browser can take over, using the same mode.
 
 ## Phases
 
-1. **Choose where audio conversion runs.** A per-device setting, "Convert audio on" (`playback.convertIn`: `server` or `browser`, default `server`).
-   With `browser`, `decide()` picks `browser-remux` for files whose video plays as it is, even when ffmpeg is installed.
+1. **Progressive enhancement, with an off switch.** Browser conversion is the default when the server has no ffmpeg and the page has Media Source Extensions.
+   A per-device toggle, "Convert on this device" (`playback.browserConvert`, default on), only turns it off: the page then sends `browserRemux: false` and the server's Node remux does the work.
+   With ffmpeg on the server the toggle is disabled on the page; the server converts for every device.
 2. **More audio the browser can convert.** TrueHD and DTS-HD (needs a decoder; check Mediabunny extensions first), and 7.1 downmix without the resampler's 5 s delay.
-3. **Measured choice.** Time the browser's conversion speed and offer `browser` automatically, as the connection test does for bandwidth.
+3. **Measured choice.** Time the browser's conversion speed and turn the toggle off automatically on a slow device, as the connection test does for bandwidth.
 4. **Video the browser can't decode.** Software decode in WASM into the hardware `VideoEncoder`.
    Needs a secure context (HTTPS or `localhost`); a LAN `http://` address has no WebCodecs.
 5. **Helper device.** A strong tab converts segments for a weak one and uploads them to the shared HLS cache.
+   Phases 4 and 5 are not on the roadmap; add them there before starting.
 
 ## Phase 1 decisions
 
-- The choice is per device (browser scope), not a server setting: a laptop and a TV on the same server differ.
-- The wire carries it as `preferBrowserRemux` on `POST /api/play`; `browserRemux` stays "this page can".
-- Embedded subtitles keep the server remux: browser remux has no session to extract them in, so a file with embedded subtitle tracks is never moved to the browser.
-- Unplayable video and non-repackable containers are unchanged; the server still converts them.
-- The server's non-faststart MP4 remux is unchanged: the browser's demuxer needs the same index.
+- No wire or `decide()` change: the toggle only lowers the existing `browserRemux` capability flag.
+- Per device (browser scope), because a laptop and a TV on one server differ.
+- A first draft let a device opt in to browser conversion when ffmpeg is installed.
+  It was dropped: the server's ffmpeg path handles subtitles and non-faststart MP4 correctly, and the browser path does not, so opting in only added fallback cases.
 
 ## Todos
 
 - [x] Plan
-- [x] Setting, request field, `decide()` change and tests
-- [x] Client sends the preference; settings page shows it (the schema drives the page)
-- [x] Docs: architecture, README, release note
+- [x] Toggle in the schema, preference, and `browserRemux` capability
+- [x] Docs: architecture, README, user interface, release note
+- [ ] Show on the player why a file is converted in Node rather than the browser, when the toggle is off

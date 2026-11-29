@@ -51,18 +51,14 @@ export interface DecideInput {
   isWebm: boolean
   video?: Pick<VideoTrack, 'codec' | 'bitDepth' | 'tag'> | null | undefined
   audio: ReadonlyArray<Pick<AudioTrack, 'codec'>>
-  /** Embedded subtitle tracks; the page can't extract them, so they keep a conversion on the server. */
-  subtitles?: ReadonlyArray<unknown> | undefined
 }
 
 /**
  * Picks direct play, a browser or server remux, or a transcode for this browser and `audio` track.
  * `browserRemux` is whether the page can repackage a file itself. When it can't and ffmpeg isn't installed,
  * the same repackaging runs in Node (`node-remux`) and is served as HLS.
- * `preferBrowser` is this device's choice to repackage in the page even when ffmpeg is installed; a file with embedded
- * subtitles stays on the server, which is the only place they can be extracted.
  */
-export function decide (info: DecideInput, caps: Partial<BrowserCapabilities>, policy: PlaybackPolicy, audio = 0, browserRemux = true, preferBrowser = false): Decision {
+export function decide (info: DecideInput, caps: Partial<BrowserCapabilities>, policy: PlaybackPolicy, audio = 0, browserRemux = true): Decision {
   const v = info.video
   if (!v) throw new UnplayableError('No video stream found in this file.')
   const a = info.audio[audio]
@@ -86,11 +82,8 @@ export function decide (info: DecideInput, caps: Partial<BrowserCapabilities>, p
   if (videoOk) {
     const why = [!containerOk && `repackaging ${info.container.split(',')[0]}`, a && a.codec !== 'aac' && `converting ${a.codec} audio to AAC`]
     const work = `copying ${vName} video; ${why.filter(Boolean).join(', ') || 'switching audio track'}`
+    if (policy.serverConversion) return { mode: 'remux', reason: work }
     const repackable = BROWSER_CONTAINERS.has(info.container) && (!a || BROWSER_AUDIO.has(a.codec))
-    if (policy.serverConversion) {
-      if (preferBrowser && browserRemux && repackable && !info.subtitles?.length) return { mode: 'browser-remux', reason: `${work}, in the browser (this device's choice)` }
-      return { mode: 'remux', reason: work }
-    }
     if (repackable && browserRemux) return { mode: 'browser-remux', reason: `${work}, in the browser` }
     if (repackable) return { mode: 'node-remux', reason: `${work}, in Node` }
     throw new UnplayableError(`This file is ${vName}${a ? ` with ${a.codec} audio` : ''} in ${info.container}. This browser can't repackage it and this server has no ffmpeg. Open it in an external player (VLC, IINA, Infuse…).`)
