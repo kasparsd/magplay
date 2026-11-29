@@ -2,7 +2,7 @@
 
 `ghcr.io/kasparsd/magplay-core` is meant for RouterOS's container runtime: no ffmpeg, about 107 MB unpacked and 37 MB to pull, and nothing it plays is transcoded. The full `magplay` image runs too, but a router's CPU cannot transcode, so there is no reason to use it there.
 
-There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21+), where RouterOS builds the networking and port redirects for you from the [app store file](#install-as-an-app-routeros-721) in this repository, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for older RouterOS or fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull, and as the smallest boards they are usually short on RAM as well.
+There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21; a custom store like this repository's [app store file](#install-as-an-app-routeros-722) needs 7.22), where RouterOS builds the networking and port redirects for you, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for RouterOS before 7.21, for a device not on 7.22 yet, or for fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull, and as the smallest boards they are usually short on RAM as well.
 
 **Status: run on an emulated router, not on hardware.** The image was pulled from GHCR, started and used on RouterOS 7.25.1 (an ARM64 CHR virtual machine under QEMU on a Mac, see [Testing without a router](#testing-without-a-router)). That settled the image's metadata, user, permissions and DNS questions below. Not yet done, and the reason roadmap item 4 stays open: a physical router, real peers, a playback, and memory or throughput numbers (an emulated CPU says nothing about speed).
 
@@ -28,9 +28,9 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
 - A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names.
 
-## Install as an app (RouterOS 7.21+)
+## Install as an app (custom stores from RouterOS 7.22)
 
-The `/app` menu manages containers from a small YAML, and RouterOS creates the veth interface, bridge port, NAT, port redirects and DNS-relevant config when the app is enabled. The repository ships a [custom app store](../mikrotik.yml) at its root so no YAML is typed on the router at all:
+The `/app` menu manages containers from a small YAML, and RouterOS creates the veth interface, bridge port, NAT, port redirects and DNS-relevant config when the app is enabled. The repository ships a [custom app store](../mikrotik.yml) at its root so no YAML is typed on the router at all. Custom stores need RouterOS 7.22; the `/app` menu itself runs from 7.21:
 
 ```routeros
 # Once, after /app/setup picked the app disk, LAN bridge and router-ip
@@ -40,8 +40,9 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 /app/print detail where name=magplay   # status while starting; ui-url when running
 ```
 
-- The prerequisites above still apply: the `container` package, container device mode, a mounted disk and DNS the container can use. With the app on the internal network the container's gateway is the router again, so [DNS](#dns) is still needed if `allow-remote-requests` is `no`.
-- The store entry tracks `edge`. Pin a version by editing the app's YAML (`/app/edit magplay yaml`) or by forking the store file. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
+- The prerequisites above still apply: the `container` package, container device mode, a mounted disk and DNS the container can use. An app runs on RouterOS's `internal` bridge (`172.18.0.1/24`) instead of the manual route's `172.17.0.1`, so the [DNS](#dns) requirement is the same in kind: if `allow-remote-requests` is `no`, the input rules have to accept DNS from the app's veth subnet. Check what the app's container actually resolves with (`/container/config/print` shows the DNS the container gets; `nslookup` inside `/container/shell app-magplay` shows it working).
+- `use-https` defaults to `yes`, and without a working app certificate from the cloud service the app sits in `status=wait for reverse proxy`. On a LAN, plain HTTP is the simple choice: `/app/set magplay use-https=no`, and the URL becomes `http://<router-ip>:8080`.
+- The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it — editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
 - The indexer is set on the app's environment, in `service:key=value` form, then restart the app:
 
 ```routeros
@@ -49,13 +50,13 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 /app/restart magplay
 ```
 
-- The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name. A memory limit is not part of the app YAML — set it on the container RouterOS created, for example `/container/set [find name=app-magplay] memory-max=402653184`.
-- `supported-archs: [arm64, x86]` in the store file filters it to devices the published image supports; a 32-bit `arm` router is excluded for the reasons at the top of this page.
-- Not yet run this way on hardware; the app route was written from the RouterOS 7.21+ app manual against the image metadata the manual container route verified.
+- The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name, reading `/health` from the app's `ui-url`. A memory limit is not part of the app YAML; `/container/set [find name=app-magplay] memory-max=402653184` is the shape, but whether RouterOS accepts the change on an app-managed container and keeps it across app updates is unverified — the manual container route shows the limit being applied directly.
+- The store file declares `supported-archs: [arm64, x86]`, which is what the published image supports; a 32-bit `arm` router is excluded for the reasons at the top of this page. Catalog filtering is documented for MikroTik's own catalog, not guaranteed for a custom store, so treat the entry as visible on any device.
+- Not yet run this way on hardware; the app route was written from the RouterOS 7.22 app manual against the image metadata the manual container route verified.
 
 ## Setup with manual containers (RouterOS 7.4, or without the app layer)
 
-Following MikroTik's [container manual](https://manual.mikrotik.com/docs/containers/), with magplay's values. Use your own subnet, disk name and version tag. These commands, in this order, took a blank CHR to a running, healthy container. The `/app` menu above generates the same veth, bridge, NAT and port redirects from its YAML, so skip all of it on RouterOS 7.21+.
+Following MikroTik's [container manual](https://manual.mikrotik.com/docs/containers/), with magplay's values. Use your own subnet, disk name and version tag. These commands, in this order, took a blank CHR to a running, healthy container. The `/app` menu above generates the same veth, bridge, NAT and port redirects from its YAML, so skip all of it when installing the app instead.
 
 ```routeros
 # One-time network for containers
