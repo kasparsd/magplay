@@ -177,7 +177,12 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
         await expect(explanation(page).locator('.playback-facts')).toContainText('for the whole torrent')
         expect(await explanation(page).locator('.playback-reason').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         // Larger text still scrolls inside the panel instead of overflowing it
-        await page.addStyleTag({ content: '#playback-status { zoom: 1.25; }' })
+        // A constructed stylesheet: the page's Content-Security-Policy refuses an injected <style> element
+        await page.evaluate(() => {
+          const sheet = new CSSStyleSheet()
+          sheet.replaceSync('#playback-status { zoom: 1.25; }')
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+        })
         expect(await explanation(page).locator('.playback-reason').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         await page.screenshot({ path: testInfo.outputPath(`wait-touch-details-${width}.png`) })
         release()

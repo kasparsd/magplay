@@ -107,6 +107,8 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 
 - Dark, low-contrast chrome so video and titles stand out. One accent colour for actions and links; green identifies the "likely direct" and "likely remux" estimates and observed ready states.
 - Same side gutter on every page, including the Player. The Player's video band is the one exception: it runs edge to edge, and everything under it keeps the gutter.
+- Text sizes are in `rem` and pages carry `<meta name="text-scale" content="scale">`, so type follows the operating system's text size; the root font size is never set. Pages declare light and dark `theme-color`, and `accent-color` follows the accent so native controls match.
+- Hovering or pressing a link to another page prefetches its HTML (Speculation Rules, served from `/speculation-rules.json`); API, stream, download and playlist links are never listed. Browsers without it just navigate. Cross-document view transitions are not used: Chromium aborts them with an error when a page navigates again while one runs, which this app's scripted redirects and Back handling do.
 - Nothing is loaded from outside the server: no posters, fonts or scripts from third parties. Explore tiles have no posters, so their shape should earn its space instead of imitating a poster grid.
 - Works at 375 px wide: no horizontal scroll, metadata wraps under names instead of squeezing them, and touch targets are comfortably sized.
 - Search accepts a title or a pasted magnet link. A valid BitTorrent v1 magnet produces one result without contacting indexers, using its display name (or info hash when unnamed), with size and seeder counts left unknown. Opening it retains its trackers and web seeds. Category filters do not restrict a direct magnet lookup; malformed or unsupported magnets show a readable error.
@@ -117,6 +119,7 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 
 - Controls have accessible names that match what is shown ("TV", not `tv_show`).
 - Menus open and close with the keyboard, and Escape closes them.
+- The **?** sheet is a native modal `<dialog closedby="any">`: the browser provides Esc, click-outside dismissal, focus return and an inert page behind it, and the player's keys are ignored while it is open. Menus stay `<details>` disclosures.
 - The player keeps its keys: space play/pause, ←/→ seek 10 s, M mute. The keys added by the new chrome are listed under [One player chrome](#1-one-player-chrome-for-every-mode), and **?** shows them all.
 
 ## Player roadmap

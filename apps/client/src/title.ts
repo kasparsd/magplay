@@ -23,10 +23,10 @@ const playbackRank = (effort: ExploreRelease['playbackEffort'] | undefined): num
   effort === 'direct' ? 0 : effort === 'remux' ? 1 : 2
 
 /** Most seeded first, the same order as Explore's "Most seeded" and the seeders on its tile. */
-const bySeeders = (releases: ExploreRelease[]): ExploreRelease[] => [...releases].sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0))
+const bySeeders = (releases: ExploreRelease[]): ExploreRelease[] => releases.toSorted((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0))
 /** The lowest-effort title estimate, breaking ties by seeders. Unknown and transcode rank equally. */
 const bestOf = (releases: ExploreRelease[]): ExploreRelease | undefined =>
-  [...releases].sort((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || (b.seeders ?? 0) - (a.seeders ?? 0))[0]
+  releases.toSorted((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || (b.seeders ?? 0) - (a.seeders ?? 0))[0]
 
 /** What Best release chose and why, since it isn't always the top of the list. */
 const bestNote = (best: ExploreRelease): string => best.playbackEffort === 'direct' || best.playbackEffort === 'remux'

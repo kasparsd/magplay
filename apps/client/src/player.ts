@@ -15,7 +15,7 @@ import type { PlayerCommand } from './lib/player-keys.ts'
 import { SPEEDS, speedLabel } from './lib/player-speed.ts'
 import { audioTrackLabel, audioTrackName } from './lib/player-tracks.ts'
 import { layerBackground, seekHint, seekOutcome } from './lib/seek.ts'
-import { $, copyButton, el, episodeLabel, fill, formatClock as clock, menu, menuChoice, menuHeading, menuSeparator } from './lib/ui.ts'
+import { $, copyButton, el, episodeLabel, fill, formatClock as clock, menu, menuChoice, menuHeading, menuSeparator, requireElement } from './lib/ui.ts'
 import type { Child } from './lib/ui.ts'
 import { baseName, playerApps, streamUrl, urls } from './lib/urls.ts'
 import { parts } from './lib/view.ts'
@@ -366,14 +366,15 @@ function renderFullscreen (): void {
 $('#fullscreen').addEventListener('click', toggleFullscreen)
 document.addEventListener('fullscreenchange', () => { renderFullscreen(); wake() })
 
-/** The ? sheet over the video. */
-function showKeys (open = !ui.keys): void {
-  ui.keys = open
-  $('#keys').hidden = !open
-  if (open) $('#keys-close').focus()
+/** The ? sheet over the video: a modal dialog, so Esc, light dismiss and focus handling are the browser's. */
+const keysSheet = requireElement('#keys', HTMLDialogElement)
+function showKeys (open = !keysSheet.open): void {
+  if (open && !keysSheet.open) keysSheet.showModal()
+  else if (!open) keysSheet.close()
+  ui.keys = keysSheet.open
   wake()
 }
-$('#keys-close').addEventListener('click', () => { showKeys(false) })
+keysSheet.addEventListener('close', () => { ui.keys = false; wake() }) // Esc, light dismiss and the Close button
 
 const commands: Record<PlayerCommand, () => void> = {
   playPause: () => { player.togglePlay() },
@@ -398,7 +399,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === ' ' || e.key === 'Enter') && target.closest('button, summary, a')) return
   wake()
   if (e.key === '?') { showKeys(); return }
-  if (e.key === 'Escape' && ui.keys) { showKeys(false); return }
+  if (ui.keys) return // the dialog owns the keyboard while it is open
   if (nothingToPlay(snap)) return
   const command = keyCommand(e.key)
   if (!command) return

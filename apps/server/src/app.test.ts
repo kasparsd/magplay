@@ -55,6 +55,16 @@ test('HTTP server serves pages and modules, rejects bad routes and remains healt
     const res = await fetch(origin + url)
     assert.equal(res.status, 200, url)
     assert.equal(res.headers.get('cache-control'), hashed(url) ? 'public, max-age=31536000, immutable' : 'no-cache', url)
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', url)
+    assert.equal(res.headers.get('referrer-policy'), 'same-origin', url)
+    assert.ok(res.headers.get('permissions-policy')?.includes('camera=()'), url)
+    if (pages.includes(url)) {
+      const csp = res.headers.get('content-security-policy') ?? ''
+      assert.match(csp, /default-src 'self'/, url)
+      assert.match(csp, /frame-ancestors 'none'/, url)
+      assert.doesNotMatch(csp, /unsafe-inline/, url)
+      assert.equal(res.headers.get('speculation-rules'), '"/speculation-rules.json"', url)
+    }
     const etag = res.headers.get('etag')
     assert.ok(etag)
     if (!hashed(url)) assert.doesNotMatch(etag, /^W\//, 'revalidated files hash the content')
@@ -69,6 +79,10 @@ test('HTTP server serves pages and modules, rejects bad routes and remains healt
     assert.equal(head.headers.get('content-length'), length)
     assert.equal(await head.text(), '')
   }
+  const rules = await fetch(`${origin}/speculation-rules.json`)
+  assert.equal(rules.headers.get('content-type'), 'application/speculationrules+json')
+  const listed = JSON.stringify(await rules.json())
+  for (const unsafe of ['/api', '/raw', '/hls', '/subs', '.m3u']) assert.ok(!listed.includes(unsafe), `${unsafe} is not prefetched`)
   for (const [url, status] of [['/t/%ZZ', 400], ['/playlistXm3u', 404], ['/search.js', 404], ['/style.css', 404], ['/index.html', 404], ['/src/search.js', 404], ['/src/style.css', 404], ['/assets/api.js', 404], ['/assets/player.js.map', 404], [`${chunks[0]!}.map`, 404], ['/assets/search-ABCDEFGH.js', 404], ['/assets/..%2Fexplore.html', 404], ['/api/search', 400], ['/api/torrents/bad', 400], ['/api/explore', 404], ['/lib/api.js', 404], ['/lib/api-types.js', 404], ['/vendor/hls.min.js', 404], ['/lib/api.test.js', 404], ['/lib/requests.test.js', 404], ['/lib/capabilities.test.js', 404], ['/lib/subtitles.test.js', 404], ['/lib/progress.test.js', 404]] as const) {
     const res = await fetch(origin + url)
     assert.equal(res.status, status, url)

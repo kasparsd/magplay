@@ -16,7 +16,7 @@ import type { AppConfig, Config } from './config.ts'
 import { HttpError, toHttpError } from './http/errors.ts'
 import { json } from './http/request.ts'
 import { apiRoutes } from './http/routes.ts'
-import { staticRoutes } from './http/static.ts'
+import { SECURITY_HEADERS, staticRoutes } from './http/static.ts'
 import { createExplore } from './services/explore.ts'
 import { createPlay } from './services/play.ts'
 import { createSearchService } from './services/search.ts'
@@ -151,6 +151,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
     res.setHeader('Cache-Control', 'no-store') // Safe default for live APIs, mutations, redirects and errors.
     const requestId = randomUUID()
     res.setHeader('X-Request-Id', requestId)
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value)
     const requestLog = log.child({ component: 'http', requestId, configurationRevision })
     requestLogs.set(req, requestLog)
     const started = performance.now()
