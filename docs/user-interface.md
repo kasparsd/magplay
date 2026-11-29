@@ -47,7 +47,7 @@ Numbers shown side by side must mean the same thing. A seeder count, a release c
 
 ### Playback first
 
-- "Plays in browser" is the most important fact about a release and is shown wherever releases are listed. Browser-playable releases can be sorted first, but the release that **Best release** picks must be visible and explained.
+- "Plays in browser" is the most important fact about a release and is shown wherever releases are listed, including Recently opened. Browser-playable releases can be sorted first, but the release that **Best release** picks must be visible and explained.
 - The external-player route (Open in, ⋯ menus, Copy stream link) is a first-class alternative, not an error path, and offers the same actions everywhere a file appears.
 - On the Player page the video, its controls and the title row fit in the viewport together on common laptop and phone sizes. The video is as large as the viewport allows for its aspect ratio (see [Theater layout](#2-theater-layout-by-default)).
 - Every playback mode (direct, remux, transcode) uses the same player chrome, and every control, including Audio and Subtitles, works in fullscreen (see [One player chrome](#1-one-player-chrome-for-every-mode)).
@@ -97,7 +97,7 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 
 ### Shared building blocks
 
-- One release row component (`releaseRow` in `apps/client/src/lib/ui.ts`) for every release list: Search, Explore "Just added" and Title releases. Name, badges, size and seeders always appear in the same places.
+- One release row component (`releaseRow` in `apps/client/src/lib/ui.ts`) for every release list: Search, Explore "Just added", Title releases and Recently opened. Name, badges, size and seeders always appear in the same places.
 - One menu component, positioned so it never leaves the viewport, whichever side of the page its button is on.
 - Shared formatting helpers for sizes, speeds, times and counts, including singular/plural ("1 seeder").
 - Text from indexers is decoded once on the server (HTML entities) and treated as plain text in the client.
