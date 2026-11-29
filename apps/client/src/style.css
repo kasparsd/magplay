@@ -90,7 +90,7 @@ button.copy { padding: 0; border: 0; background: none; color: var(--accent); fon
 /* Search results */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .toolbar .status { margin: 0; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 13px; }
 .seg label { cursor: pointer; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: block; padding: 4px 12px; }
@@ -193,6 +193,7 @@ table.peers tr.choking { opacity: 0.55; }
 /* The stage is one grid cell: video, overlay, chrome and key sheet stack, so a tall message card makes the stage taller instead of spilling out.
    Everything on the stage sits on video, so it uses fixed light-on-dark colours in both themes. */
 #stage {
+  --controls-h: 66px; /* the seek bar and the button row, which nothing may cover */
   --ov-fg: #f5f5f4; --ov-muted: #d6d3d1; --ov-accent: #60a5fa; --ov-focus: #93c5fd; --ov-panel: rgb(20 18 16 / 0.96); --ov-line: #44403c; --ov-hover: rgb(255 255 255 / 0.12);
   --seek-track: rgb(255 255 255 / 0.12); --seek-server: rgb(255 255 255 / 0.26); --seek-conv: rgb(255 255 255 / 0.42); --seek-buf: rgb(255 255 255 / 0.7);
   position: relative; display: grid; grid-template: minmax(0, auto) / minmax(0, 1fr); container-type: inline-size; background: #000; color: var(--ov-fg);
@@ -213,7 +214,7 @@ table.peers tr.choking { opacity: 0.55; }
 #stage .icon text { font-family: system-ui, sans-serif; fill: currentColor; }
 
 /* Messages on the video: notices top left, a spinner in the middle, cards centred */
-#overlay { position: relative; z-index: 3; pointer-events: none; display: grid; align-self: stretch; min-height: 0; }
+#overlay { position: relative; z-index: 3; pointer-events: none; display: grid; align-self: stretch; min-height: 0; padding-bottom: var(--controls-h); }
 #overlay > * { pointer-events: auto; }
 .toast { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 20px); padding: 6px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.72); color: #eee; font-size: 13px; }
 .toast.busy { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 8px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -221,7 +222,7 @@ table.peers tr.choking { opacity: 0.55; }
 .toast.warn { background: rgb(120 53 15 / 0.92); }
 .toast button.link { margin-left: 8px; padding: 0; border: 0; background: none; color: #bfdbfe; text-decoration: underline; font: inherit; }
 #stage:fullscreen .toast:not(.busy) { top: 72px; }
-#overlay .card { place-self: center; margin: 12px; max-width: min(520px, calc(100% - 24px)); padding: 12px 14px; border-radius: 8px; background: rgb(12 10 9 / 0.9); border: 1px solid var(--ov-line); color: #eee; font-size: 14px; }
+#overlay .card { place-self: center; margin: 6px 12px; max-width: min(520px, calc(100% - 24px)); padding: 12px 14px; border-radius: 8px; background: rgb(12 10 9 / 0.9); border: 1px solid var(--ov-line); color: #eee; font-size: 14px; }
 #overlay .card p { margin: 0 0 8px; }
 #overlay .card p.actions { margin: 0; }
 #overlay .card .button { color: var(--ov-focus); border-color: #57534e; }
@@ -235,7 +236,7 @@ table.peers tr.choking { opacity: 0.55; }
 #stage:fullscreen .screen-title { display: block; }
 
 /* The chrome: seek bar and one row of controls over the bottom of the video */
-.chrome { align-self: end; z-index: 2; padding: 36px 6px 4px; background: linear-gradient(transparent, rgb(0 0 0 / 0.55) 35%, rgb(0 0 0 / 0.8)); font-size: 13px; transition: opacity 0.2s; }
+.chrome { align-self: end; z-index: 4; padding: 36px 6px 4px; background: linear-gradient(transparent, rgb(0 0 0 / 0.55) 35%, rgb(0 0 0 / 0.8)); font-size: 13px; transition: opacity 0.2s; }
 #stage.idle .chrome, #stage.idle .screen-title { opacity: 0; pointer-events: none; }
 .chrome .controls { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .chrome .gap { flex: 1; min-width: 4px; }
@@ -290,6 +291,10 @@ a.pill-link:hover { text-decoration: none; background: var(--ov-hover); }
   .chrome { padding-inline: 2px; }
   .chrome .controls { gap: 0; }
   .chrome .time { padding: 0 4px; font-size: 12px; }
+}
+/* The smallest phones can't fit the time beside every button; the seek bar still shows and announces it */
+@container (max-width: 359.98px) {
+  .chrome .time { display: none; }
 }
 @container (min-width: 600px) {
   .chrome .narrow-only { display: none !important; }
@@ -477,12 +482,12 @@ fieldset.list-item { margin: 0; padding: 0; border: 1px solid var(--line); borde
 }
 
 /* A stable four-stage playback flow. Status polls never change its geometry. */
-#playback-status { position: absolute; inset: 0; z-index: 3; min-width: 0; min-height: 0; padding: 18px 24px 100px; pointer-events: none; }
+/* A size container: it fits between the top of the video and the controls, whatever the stage's size */
+#playback-status { position: absolute; inset: 0 0 var(--controls-h); z-index: 3; container: status / size; padding: 18px 24px 8px; pointer-events: none; }
 #playback-status .playback-reason { position: relative; pointer-events: auto; width: min(100%, 660px); margin-inline: auto; max-height: 100%; overflow: auto; scrollbar-width: thin; padding: 6px; }
-#stage.has-playback-wait { min-height: min(530px, calc(100dvh - var(--topbar-h, 0px) - var(--title-row-h, 0px))); }
-#stage.has-playback-wait > video { height: 100%; min-height: 0; }
 #stage.has-playback-wait #overlay .toast { display: none; }
-#playback-status.waiting:not(.brief)::before, #playback-status.error::before { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / 0.9); z-index: -1; }
+#stage:has(> #playback-status:not([hidden])) > .chrome { padding-top: 0; }
+#playback-status.waiting:not(.brief)::before, #playback-status.error::before { content: ""; position: absolute; inset: 0 0 calc(-1 * var(--controls-h)); background: rgb(0 0 0 / 0.9); z-index: -1; }
 .flow-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; min-height: 28px; margin-bottom: 10px; color: var(--ov-muted); font-size: 12px; }
 .playback-elapsed { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .playback-mode { margin-left: auto; }
@@ -544,9 +549,8 @@ fieldset.list-item { margin: 0; padding: 0; border: 1px solid var(--line); borde
 #playback-status.debug .playback-description { display: none; }
 #playback-status.debug .flow-detail { display: none; }
 #playback-status.debug .flow-inspector { min-height: 88px; }
-#stage:fullscreen #playback-status { padding-top: 72px; }
 @container (max-width: 520px) {
-  #playback-status { padding: 12px 10px 84px; }
+  #playback-status { padding: 12px 10px 8px; }
   #playback-status h2 { font-size: 19px; }
   .flow-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; min-height: 46px; }
   .playback-elapsed { grid-column: 1; grid-row: 1; }
@@ -564,7 +568,7 @@ fieldset.list-item { margin: 0; padding: 0; border: 1px solid var(--line); borde
   .playback-why { margin-left: 0; }
   .playback-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; bottom: 100px; }
   .playback-facts dd { margin-bottom: 6px; }
-  #playback-status.debug { padding: 6px 8px 70px; }
+  #playback-status.debug { padding: 6px 8px; }
   #playback-status.debug .playback-reason { padding: 6px; }
   #playback-status.debug .flow-heading, #playback-status.debug .flow-state, #playback-status.debug .playback-mode { display: none; }
   #playback-status.debug .flow-toolbar { min-height: 24px; margin-bottom: 4px; }
@@ -575,26 +579,40 @@ fieldset.list-item { margin: 0; padding: 0; border: 1px solid var(--line); borde
   #playback-status.debug .flow-inspector { min-height: 130px; }
   #playback-status.debug .flow-inspector-head { min-height: 50px; }
 }
-/* Short landscape screens use a small flow; the inspector remains reachable in
-   the bounded panel, and Diagnostics opens over it rather than moving the row. */
-@media (max-height: 600px) {
-  #playback-status { padding: 8px 12px 84px; }
-  #stage:fullscreen #playback-status { padding-top: 72px; }
-  .flow-toolbar { min-height: 24px; margin-bottom: 4px; }
-  .flow-heading { min-height: 52px; }
-  #playback-status h2 { font-size: 17px; }
-  .playback-description { display: none; }
-  .playback-flow { padding: 0 0 4px; }
-  .flow-inspector { min-height: 88px; padding: 6px 10px; }
-  .flow-detail { display: none; }
-  .flow-footer { min-height: 44px; margin-top: 4px; }
+/* The stage never grows for a status. The panel drops detail as the room above the controls shrinks:
+   first spacing and descriptions, then the inspector (its text stays in Diagnostics), then the flow. */
+@container status (max-height: 460px) {
+  .playback-reason .flow-toolbar { min-height: 24px; margin-bottom: 4px; }
+  .playback-reason .flow-heading { min-height: 0; }
+  .playback-reason h2 { font-size: 17px; }
+  .playback-reason .playback-description, .playback-reason .flow-detail { display: none; }
+  .playback-reason .playback-flow { padding: 0 0 4px; }
+  .playback-reason .flow-inspector { min-height: 88px; padding: 6px 10px; }
+  .playback-reason .flow-footer { min-height: 0; margin-top: 4px; }
 }
+@container status (max-height: 320px) {
+  .playback-reason .flow-inspector { display: none; }
+  .playback-reason .playback-evidence { display: block; }
+  /* In the flow of the panel, which scrolls, so neither is cut off by the little room there is */
+  .playback-reason .playback-facts { position: static; max-height: none; margin-top: 4px; }
+  /* One wrapping row; an opened Diagnostics takes a row of its own */
+  .playback-reason .flow-footer { display: flex; }
+  .playback-reason .playback-why[open] { flex-basis: 100%; }
+  .playback-reason .playback-external .menu-items { position: static; width: auto; max-height: none; }
+}
+@container status (max-height: 200px) {
+  .playback-reason .playback-mode, #playback-status:not(.pinned) .flow-pin { display: none; }
+  .playback-reason .flow-toolbar { min-height: 0; margin: 0; }
+  .playback-reason h2 { font-size: 15px; margin-bottom: 2px; }
+  /* A pinned flow was asked for, so it stays and scrolls */
+  #playback-status:not(.pinned) .playback-flow { display: none; }
+}
+#stage:fullscreen #playback-status { padding-top: 72px; }
 @media (pointer: coarse) {
   #playback-status .button, #playback-status .flow-pin, #playback-status .flow-follow, #playback-status .playback-external summary, .playback-why > summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .playback-flow [data-state="working"] .flow-symbol::after { animation: none; } }
 
-@media (max-width: 520px) { #stage.has-playback-wait { min-height: min(660px, calc(100dvh - var(--topbar-h, 0px) - var(--title-row-h, 0px))); } }
 .playback-evidence { display: none; margin: 0; color: var(--ov-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 #playback-status.warning:not(.pinned) .playback-evidence { display: block; }
 #playback-status .playback-external[open] > summary, #playback-status .playback-external > summary:hover { background: var(--ov-hover); }

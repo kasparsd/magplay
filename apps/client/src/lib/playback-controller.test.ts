@@ -1,7 +1,7 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PlaybackDecision, ProbeResult, TorrentInfo } from '@magplay/api-contract'
-import { PlaybackController } from './playback-controller.ts'
+import { PlaybackController, playRequested } from './playback-controller.ts'
 import type { PlaybackDeps, PlayerSnapshot } from './playback-controller.ts'
 import { ApiError } from './api.ts'
 
@@ -41,7 +41,7 @@ class FakeVideo extends EventTarget {
   track = { mode: 'hidden', cues: [], addCue () {}, removeCue () {} }
   addTextTrack () { return this.track }
   canPlayType () { return '' }
-  removeAttribute () { this.src = '' }
+  removeAttribute (name: string) { if (name === 'src') this.src = '' }
   load () {}
   play () {
     this.paused = false
@@ -240,4 +240,84 @@ test('the end of a video counts down to the next one; playing again cancels it',
     mock.timers.reset()
     player.dispose()
   }
+})
+
+const hls = (session: string): PlaybackDecision => ({ mode: 'remux', reason: 'r', duration: 90, url: `/hls/${session}/index.m3u8`, session, growing: false, subtitles: [] })
+
+test('pausing stops the session and the media requests; Play starts again from the same position', async () => {
+  const { server, video, beacons, player } = setup()
+  video.canPlayType = () => ''
+  player.activate()
+  await server.respond('/api/probe/', info)
+  const first = await server.next('/api/play')
+  first.resolve(direct())
+  await until(player, s => s.phase === 'playing')
+  video.currentTime = 30
+  player.togglePlay()
+  let s = player.getSnapshot()
+  assert.equal(s.phase, 'paused')
+  assert.equal(s.decision, null)
+  assert.equal(s.media.position, 30)
+  assert.equal(video.src, '', 'the browser has nothing left to download')
+  assert.deepEqual(beacons, [`/api/play/tab/${(first.body as { tab: string }).tab}`])
+
+  player.seek(45)
+  assert.equal(player.getSnapshot().media.position, 45)
+  assert.equal(server.pending.filter(r => r.url === '/api/play').length, 0, 'seeking while stopped starts nothing')
+
+  player.togglePlay()
+  const second = await server.next('/api/play')
+  assert.equal((second.body as { start: number }).start, 45)
+  assert.notEqual((second.body as { tab: string }).tab, (first.body as { tab: string }).tab)
+  second.resolve(direct())
+  s = await until(player, s => s.phase === 'playing')
+  assert.equal(video.src, `/raw/${ih}/0`)
+  player.dispose()
+})
+
+test('a pause the page did not ask for, as from picture in picture, stops the HLS session too', async () => {
+  const { server, video, beacons, player } = setup()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', { ...hls('one'), mode: 'direct', url: `/raw/${ih}/0` })
+  await until(player, s => s.phase === 'playing')
+  video.pause()
+  assert.equal(player.getSnapshot().decision, null)
+  assert.ok(beacons.includes('/api/play/one'))
+  player.dispose()
+})
+
+test('stopping while the playback request is unanswered cancels it and closes the tab', async () => {
+  const { server, beacons, player } = setup()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  const play = await server.next('/api/play')
+  assert.equal(playRequested(player.getSnapshot()), true)
+  player.togglePlay()
+  assert.equal(play.signal?.aborted, true)
+  assert.deepEqual(beacons, [`/api/play/tab/${(play.body as { tab: string }).tab}`])
+  assert.equal(player.getSnapshot().phase, 'paused')
+  player.togglePlay()
+  await server.respond('/api/play', direct())
+  await until(player, s => s.phase === 'playing')
+  player.dispose()
+})
+
+test('stopping during the probe starts nothing until Play', async () => {
+  const { server, player } = setup()
+  player.activate()
+  const probe = await server.next('/api/probe/')
+  player.togglePlay()
+  assert.equal(probe.signal?.aborted, true)
+  assert.equal(player.getSnapshot().phase, 'paused')
+  // A page restored from the back/forward cache stays stopped
+  player.suspend()
+  player.activate()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(server.pending.filter(r => r.url.startsWith('/api/probe/') || r.url === '/api/play').length, 0)
+  player.togglePlay()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', direct())
+  await until(player, s => s.phase === 'playing')
+  player.dispose()
 })

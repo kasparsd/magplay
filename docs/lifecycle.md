@@ -3,7 +3,8 @@
 The player stays imperative in `apps/client/src/player.ts`; no controller/framework migration is required for these fixes.
 
 - Each page activation owns an AbortController for title/probe requests, playback requests and status polling. `pagehide` aborts them. A restored document starts one new polling loop with a fresh activation/tab ID.
-- Each playback attempt (the first one, an audio switch or a retry; seeking is not one) owns its HLS callbacks and autoplay results. Superseded attempts cannot update the replacement UI. Playback POSTs remain serialized while the page is active, rather than cancelling them on every audio change and creating out-of-order server mutations.
+- Pause (`PlaybackController.stop()`) releases the playback: it aborts the pending probe and playback requests, tears down hls.js, the browser remux and the media element's source, stops the known session and closes the tab ID so a request still in flight cannot start one; Play uses a new tab ID. The torrent download follows from the closed readers: a file read selects pieces only while it is open.
+- Each playback attempt (the first one, an audio switch, a retry or Play after a pause; seeking is not one) owns its HLS callbacks and autoplay results. Superseded attempts cannot update the replacement UI. Playback POSTs remain serialized while the page is playing, rather than cancelling them on every audio change and creating out-of-order server mutations.
 - Each subtitle selection owns its request and delay. Switching tracks or leaving cancels both; aborts while reading the response body are handled too.
 - Countdown ownership is explicit: restarting, resuming playback, cancelling or leaving clears its timer and listener.
 - A segment request waits while the server converts it; the browser leaving the request (hls.js aborts it on a seek) cancels only that wait, never the conversion.
