@@ -24,6 +24,8 @@
   color-scheme: light dark;
   accent-color: var(--accent);
 }
+/* Taps are taps: no double-tap zoom delaying or zooming on buttons. Pinch zoom still works. */
+html { touch-action: manipulation; }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #161412; --fg: #e7e5e4; --muted: #a8a29e; --line: #2c2825; --hover: #211e1b; --accent: #60a5fa; --good: #4ade80; --bad: #f87171;
