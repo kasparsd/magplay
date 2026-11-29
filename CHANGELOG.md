@@ -1,5 +1,16 @@
 # magplay
 
+## 0.5.1
+
+### Patch
+
+- On phones, Settings no longer scrolls sideways or hides its Save button, and the player's Fullscreen button stays on screen on the narrowest ones.
+- While playback waits, the player now says what is holding it up (the download, the server's conversion or the browser), with the measured rate against what the video needs and real progress for the part of the file it is waiting for. The three steps stay in place and show which is fine, working, slow or failed. This replaces the four-stage playback flow and its More menu entry. Buttons over the video are now more compact than the page's own, and just as easy to tap.
+- Fixed memory growing with every byte streamed, which could fill a small host's RAM and swap or get the container killed during playback or downloads.
+- Player controls stay usable during playback waits, and a wait no longer makes the video area taller on phones. Pause now stops the conversion and the file download; Play continues from the same position, which can take a moment to start again.
+- With no search source configured, the search box and home page now ask for a magnet link instead of offering keyword search.
+- The MikroTik guide names the container device-mode failure and how to confirm container mode (short reset press or cold reboot).
+
 ## 0.5.0
 
 ### Minor
