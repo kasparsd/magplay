@@ -2,4 +2,4 @@
 "@magplay/server": patch
 ---
 
-When a browser can't repackage a file, or is slow to start, the player offers "Convert on the server" for that page. A failed repackage shows the Convert step as stopped.
+When a browser's own conversion fails, the player now shows the Convert step as stopped instead of working.

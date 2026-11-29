@@ -85,7 +85,8 @@ export interface PlayRequest {
   caps?: Partial<BrowserCapabilities>
   /**
    * Whether this page can repackage a file itself (it has Media Source Extensions).
-   * Absent means it can. When it can't and the server has no ffmpeg, the server repackages and answers `remux`.
+   * Absent means it can. False when the page has no Media Source Extensions or the viewer turned off
+   * `playback.browserConvert`; without ffmpeg the server then repackages and answers `remux`.
    */
   browserRemux?: boolean
 }

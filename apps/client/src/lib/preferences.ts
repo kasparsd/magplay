@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
 export const PREFERENCE = {
   volume: 'player.volume',
   muted: 'player.muted',
+  browserConvert: 'playback.browserConvert',
 } as const
 
 /** The localStorage key for one browser setting: 'player.volume' → 'magplay:player:volume'. */
@@ -22,6 +23,8 @@ export interface Preferences {
   /** 0–1. */
   'player.volume': number
   'player.muted': boolean
+  /** Default on: this browser converts audio and repackages MKV itself when the server has no ffmpeg. Off hands that to the server's Node remux. */
+  'playback.browserConvert': boolean
 }
 export type PreferenceKey = keyof Preferences
 
@@ -56,8 +59,9 @@ export function readPreferences (store: PreferenceStorage | null = storage()): P
   // validate() above uses the schema; narrow its dynamic output before exposing the typed preference API.
   const volume = out[PREFERENCE.volume]
   const muted = out[PREFERENCE.muted]
-  if (typeof volume !== 'number' || typeof muted !== 'boolean') throw new Error('Browser preference schema does not match Preferences')
-  return { 'player.volume': volume, 'player.muted': muted }
+  const browserConvert = out[PREFERENCE.browserConvert]
+  if (typeof volume !== 'number' || typeof muted !== 'boolean' || typeof browserConvert !== 'boolean') throw new Error('Browser preference schema does not match Preferences')
+  return { 'player.volume': volume, 'player.muted': muted, 'playback.browserConvert': browserConvert }
 }
 
 export const getPreference = <K extends PreferenceKey>(key: K, store: PreferenceStorage | null = storage()): Preferences[K] => readPreferences(store)[key]

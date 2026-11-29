@@ -379,3 +379,10 @@ test('schema dependencies cannot unlock environment-controlled resolution', asyn
   await expect(page.locator('#row-setting-transcode-maxHeight')).toContainText('TRANSCODE_MAX_HEIGHT')
   await expect(page.locator('#savebar')).toBeHidden()
 })
+
+test('with ffmpeg on the server, "Convert on this device" is shown but off limits', async ({ page, app }) => {
+  await page.goto(`${app.origin}/settings`)
+  const row = page.locator('#row-setting-playback-browserConvert')
+  await expect(page.getByRole('switch', { name: 'Convert on this device' })).toBeDisabled()
+  await expect(row.locator('.help')).toHaveText('This server has ffmpeg and converts for every device.')
+})
