@@ -23,7 +23,7 @@ export interface Preferences {
   /** 0–1. */
   'player.volume': number
   'player.muted': boolean
-  /** Whether this browser converts audio and repackages MKV itself when the server has no ffmpeg. */
+  /** Opt-in (default off): this browser converts audio and repackages MKV itself when the server has no ffmpeg; otherwise the server's Node remux does. */
   'playback.browserConvert': boolean
 }
 export type PreferenceKey = keyof Preferences

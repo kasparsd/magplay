@@ -5,6 +5,9 @@ import { chooseAudio, chooseSubtitles, countPlays, direct, expectCues, expectPla
 
 test.use({ serverEnv: { FFMPEG_PATH: '/nonexistent/ffmpeg' } })
 
+/** Browser conversion is opt-in (Settings → Playback → Convert on this device); a browser that has opted in. */
+const optIn = page => page.addInitScript(() => localStorage.setItem('magplay:playback:browserConvert', 'true'))
+
 test('a missing ffmpeg is a warning, not a failed start', async ({ page, app }) => {
   const status = await (await page.request.get(`${app.origin}/api/status`)).json()
   const ffmpeg = status.checks.find(c => c.id === 'ffmpeg')
@@ -23,7 +26,8 @@ test('a faststart MP4 still plays directly', async ({ page, app }) => {
   expect(decision.session).toBeUndefined()
 })
 
-test('MKV/AC3 is repackaged in the browser: whole-file timeline, seeking, audio switch, .srt subtitles', async ({ page, app }) => {
+test('MKV/AC3 is repackaged in the browser once it opts in: whole-file timeline, seeking, audio switch, .srt subtitles', async ({ page, app }) => {
+  await optIn(page)
   const decision = await openPlayer(page, app, remux)
   expect(decision).toMatchObject({ mode: 'browser-remux', audio: 0, url: expect.stringContaining(`/raw/${app.ih}/${app.files[remux]}?r=`) })
   expect(decision.session).toBeUndefined()
@@ -48,6 +52,7 @@ test('MKV/AC3 is repackaged in the browser: whole-file timeline, seeking, audio 
 })
 
 test('a browser that cannot repackage gets the file repackaged in Node and plays the HLS', async ({ page, app }) => {
+  await optIn(page)
   await page.route('**/api/play', async route => {
     if (route.request().method() !== 'POST') return route.continue()
     const body = route.request().postDataJSON()
@@ -72,20 +77,25 @@ test('a browser that cannot repackage gets the file repackaged in Node and plays
   expect(plays).toEqual([])
 })
 
-test('turning off "Convert on this device" in Settings has the server repackage in Node', async ({ page, app }) => {
+test('by default the server repackages in Node; opting in under Settings has the browser do it', async ({ page, app }) => {
+  // Not opted in: no browser conversion, the server's Node remux answers
+  const first = await openPlayer(page, app, remux)
+  expect(first.mode).toBe('remux')
+  expect(first.session).toEqual(expect.any(String))
   await page.goto(`${app.origin}/settings`)
   const toggle = page.getByRole('switch', { name: 'Convert on this device' })
   await expect(toggle).toBeEnabled() // no ffmpeg here, so this device's choice matters
-  await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
-  expect(await page.evaluate(() => localStorage.getItem('magplay:playback:browserConvert'))).toBe('false')
-  const decision = await openPlayer(page, app, remux)
-  expect(decision.mode).toBe('remux')
-  expect(decision.session).toEqual(expect.any(String))
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(await page.evaluate(() => localStorage.getItem('magplay:playback:browserConvert'))).toBe('true')
+  const second = await openPlayer(page, app, remux)
+  expect(second.mode).toBe('browser-remux')
+  expect(second.session).toBeUndefined()
 })
 
 test('when the browser cannot repackage, "Convert on the server" plays the file through Node and remembers the choice', async ({ page, app }) => {
+  await optIn(page)
   // Only the page's own reads of the file fail; the server reads it through its loopback address
   await page.route('**/raw/**', route => route.abort())
   const response = playResponse(page)

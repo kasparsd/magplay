@@ -2,4 +2,4 @@
 "@magplay/server": minor
 ---
 
-Settings → Playback has a per-device switch to stop this browser converting audio and repackaging MKV itself on servers without ffmpeg; the server does it instead. When a browser can't repackage a file, the player offers "Convert on the server".
+On servers without ffmpeg (`magplay-core`), the server now converts AC3/E-AC3/DTS audio and repackages MKV by default. Settings → Playback → "Convert on this device" (experimental, off by default) lets a browser do it itself instead; if that fails, the player offers "Convert on the server".
