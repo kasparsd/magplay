@@ -1,6 +1,6 @@
 # Simpler buffering view (proposal)
 
-Planning input, 2026-11-29. Not implemented; the owner reviews the [mock](mock.html) first. Current behavior stays canonical in [User interface](../../user-interface.md#playback-wait-explanations).
+Planning input, 2026-11-29, with its [mock](mock.html). Implemented after a review that kept the design but changed the data behind it; [User interface](../../user-interface.md#playback-wait-explanations) owns the behavior, which differs from this study where measurements require it. Pin flow was dropped. A later [state mock](step-states.html) fixed the layout: three steps with their bars and values are always present, which replaced this study’s separate progress bar and left-out steps.
 
 ## What the viewer needs
 

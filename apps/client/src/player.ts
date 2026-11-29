@@ -7,7 +7,7 @@ import { releaseName } from './lib/naming.ts'
 import { performanceView } from './lib/performance.ts'
 import { fileLabel, fileRanges, isLocal, nothingToPlay, PlaybackController, playbackSignals, playRequested, sessionStatus } from './lib/playback-controller.ts'
 import type { Overlay } from './lib/playback-controller.ts'
-import { playbackPresentation } from './lib/playback-flow.ts'
+import { explainPlayback } from './lib/playback-status.ts'
 import { playbackStatusView } from './lib/playback-status-view.ts'
 import { factRows } from './lib/player-facts.ts'
 import { keyCommand } from './lib/player-keys.ts'
@@ -28,7 +28,6 @@ const [, , ih = '', idxPart] = location.pathname.split('/')
 const idx = Number(idxPart)
 const player = new PlaybackController({ ih, idx, video })
 let snap = player.getSnapshot()
-let flowPinned = false
 let dragging = false
 
 const button = (label: string, onclick: () => void, primary?: boolean): HTMLButtonElement => el('button', { type: 'button', className: `button${primary ? ' primary' : ''}`, textContent: label, onclick })
@@ -41,19 +40,13 @@ const ui = { details: false, performance: false, keys: false }
 const showPlaybackStatus = playbackStatusView($('#playback-status'), $('#playback-announcement'), name => {
   if (name === 'retry') return button('Try again', () => { player.retry() }, true)
   if (name === 'play') return button('Play', () => { player.togglePlay() }, true)
-  if (name === 'release') return linkButton('Choose another release', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
+  if (name === 'release') return linkButton('Other release', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
   if (!snap.file) return null
-  return menu('Open in player', [
+  return menu('Open in ▾', [
     ...playerApps(ih, idx, snap.file.name).map(([text, href]) => el('a', { textContent: text, href })),
     copyButton('Copy stream link', streamUrl(ih, idx, snap.file.name)),
   ], { className: 'button playback-external' })
-}, toggleFlowPin)
-
-function toggleFlowPin (): void {
-  flowPinned = !flowPinned
-  render()
-  wake()
-}
+})
 
 function render (): void {
   snap = player.getSnapshot()
@@ -67,7 +60,7 @@ function render (): void {
   when('audio', [s.info, s.audio], renderAudioMenu)
   when('subtitles', [s.subtitleOptions, s.subtitles], renderSubtitlesMenu)
   when('speed', [s.media.rate], renderSpeedMenu)
-  when('more', [s.file, s.media.pip, s.media.pipAllowed, s.media.rate, flowPinned], renderMore)
+  when('more', [s.file, s.media.pip, s.media.pipAllowed, s.media.rate], renderMore)
   if (ui.details) when('facts', [s.decision, s.file, s.info, s.audio, s.status], renderFacts)
   if (ui.performance) when('performance', [s.history, s.decision], renderPerformance)
   updateTimeline()
@@ -75,12 +68,13 @@ function render (): void {
 
 function renderPlaybackStatus (): void {
   const s = snap
-  const model = playbackPresentation(playbackSignals(s), flowPinned)
+  const model = explainPlayback(playbackSignals(s))
   if (model && !s.file) model.actions = model.actions.filter(name => name !== 'external' && name !== 'release')
-  const waiting = s.now - s.waitingAt
-  showPlaybackStatus(model, waiting, s.starting ? `${s.starting} · Waiting ${Math.floor(waiting / 1000)} s` : '')
-  stage.classList.toggle('has-playback-wait', !!model && model.kind !== 'warning' && model.kind !== 'debug' && model.key !== 'brief')
-  if (model && model.kind !== 'warning' && model.kind !== 'debug') stage.classList.remove('idle')
+  const waited = `Waiting ${Math.floor((s.now - s.waitingAt) / 1000)} s`
+  showPlaybackStatus(model, s.starting ? `${s.starting} · ${waited}` : waited)
+  const covering = !!model && model.kind !== 'warning' && model.key !== 'brief'
+  stage.classList.toggle('has-playback-wait', covering)
+  if (model && model.kind !== 'warning') stage.classList.remove('idle')
 }
 
 /** Messages on the video: a chip ('busy' spinner, 'notice', 'warn') or a centred card with actions. */
@@ -201,7 +195,6 @@ function renderMore (): void {
       : []),
     pip && el('button', { type: 'button', textContent: snap.media.pip ? 'Exit picture in picture' : 'Picture in picture', onclick: () => { player.togglePip() } }),
     el('button', { type: 'button', textContent: 'Keyboard shortcuts', onclick: () => { showKeys(true) } }),
-    menuChoice('Playback flow', flowPinned, toggleFlowPin),
     narrow(menuSeparator()),
     narrow(menuHeading('Speed')),
     ...speedChoices().map(narrow),

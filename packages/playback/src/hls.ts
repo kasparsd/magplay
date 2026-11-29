@@ -24,6 +24,9 @@ import type { SegmentPlan } from './plan.ts'
 // Pause ffmpeg when it's this far ahead of the player, so the disk isn't filled with segments nobody watches yet
 const AHEAD_PAUSE_S = 240
 const AHEAD_RESUME_S = 120
+/** Conversion speed is measured over about this long, and not reported before SPEED_MIN_MS. */
+const SPEED_WINDOW_MS = 8000
+const SPEED_MIN_MS = 4000
 /** A requested segment this close ahead of the running ffmpeg is waited for; further away, ffmpeg restarts there. */
 const WAIT_AHEAD_S = { remux: 30, transcode: SEGMENT_SECONDS + 1 } as const
 /** When disk space must be reclaimed, segments this close to the player are kept: behind it, and ahead of it. */
@@ -181,6 +184,11 @@ interface Run {
   /** The next segment to decide on. */
   next: number
   outTime: number
+  /** Recent output positions, since the run last started or resumed, for its current speed. */
+  samples: Array<{ at: number, out: number }>
+  /** Whether it has been paused ahead of playback, which makes its average speed meaningless. */
+  throttled: boolean
+  /** ffmpeg's own average over the whole run, pauses included. */
   speed: number | null
   fps: number | null
   cpuSample: { at: number, seconds: number }
@@ -380,12 +388,33 @@ export function createHlsSessions ({
 
   // ---- Runs ----
 
+  /** Keeps just enough history to span the speed window. */
+  function sample (run: Run, now: number): void {
+    run.samples.push({ at: now, out: run.outTime })
+    while (run.samples.length > 2 && now - run.samples[1]!.at >= SPEED_WINDOW_MS) run.samples.shift()
+  }
+
+  /**
+   * Output seconds per second over the last few seconds. ffmpeg's own figure averages the whole run, including the time
+   * it was paused ahead of playback, so it reads low for a conversion that is keeping up. A finished run that was never
+   * paused keeps that average: it may have been too short to measure otherwise.
+   */
+  function recentSpeed (run: Run, now: number): number | null {
+    if (run.exitCode !== null) return run.throttled ? null : run.speed
+    const first = run.samples[0]
+    const last = run.samples.at(-1)
+    if (!first || !last || run.paused) return null
+    // Progress that stopped arriving counts as time without output
+    const end = now - last.at > 1000 ? now : last.at
+    return end - first.at < SPEED_MIN_MS ? null : (last.out - first.out) / ((end - first.at) / 1000)
+  }
+
   function throttle (s: Session): void {
     const run = s.run
     if (!run || run.exitCode !== null || run.latest === null) return
     const ahead = run.latest - Math.max(s.position, s.demand)
-    if (!run.paused && ahead > AHEAD_PAUSE_S) { run.proc.kill('SIGSTOP'); run.paused = true }
-    if (run.paused && ahead < AHEAD_RESUME_S) { run.proc.kill('SIGCONT'); run.paused = false }
+    if (!run.paused && ahead > AHEAD_PAUSE_S) { run.proc.kill('SIGSTOP'); run.paused = run.throttled = true; run.samples = [] }
+    if (run.paused && ahead < AHEAD_RESUME_S) { run.proc.kill('SIGCONT'); run.paused = false; run.samples = [] }
   }
 
   function kill (run: Run): void {
@@ -452,6 +481,8 @@ export function createHlsSessions ({
       firstStart: null,
       next: s.plan ? Math.max(0, k - 1) : 0,
       outTime: 0,
+      samples: [],
+      throttled: false,
       speed: null,
       fps: null,
       cpuSample: { at: Date.now(), seconds: 0 },
@@ -511,7 +542,10 @@ export function createHlsSessions ({
       buf = lines.pop() ?? ''
       for (const line of lines) {
         const [key, value = ''] = line.split('=')
-        if ((key === 'out_time_us' || key === 'out_time_ms') && Number(value) >= 0) run.outTime = Number(value) / 1e6
+        if ((key === 'out_time_us' || key === 'out_time_ms') && Number(value) >= 0) {
+          run.outTime = Number(value) / 1e6
+          sample(run, Date.now())
+        }
         if (key === 'speed' && parseFloat(value)) run.speed = parseFloat(value)
         if (key === 'fps' && Number.isFinite(parseFloat(value))) run.fps = parseFloat(value)
       }
@@ -792,7 +826,7 @@ export function createHlsSessions ({
         id: s.id,
         mode: s.mode,
         encoder: s.encoder,
-        speed: run?.speed ?? null,
+        speed: run ? recentSpeed(run, now) : null,
         fps: run?.fps ?? null,
         cpu: run ? sampleCpu(run, now) : null,
         produced: run?.latest ?? here?.[1] ?? 0,

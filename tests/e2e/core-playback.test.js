@@ -25,7 +25,7 @@ test('a faststart MP4 still plays directly', async ({ page, app }) => {
 
 test('MKV/AC3 is repackaged in the browser: whole-file timeline, seeking, audio switch, .srt subtitles', async ({ page, app }) => {
   const decision = await openPlayer(page, app, remux)
-  expect(decision).toMatchObject({ mode: 'browser-remux', audio: 0, url: `/raw/${app.ih}/${app.files[remux]}` })
+  expect(decision).toMatchObject({ mode: 'browser-remux', audio: 0, url: expect.stringContaining(`/raw/${app.ih}/${app.files[remux]}?r=`) })
   expect(decision.session).toBeUndefined()
   expect(await page.locator('#video').evaluate(v => v.duration)).toBeGreaterThan(89)
   await seek(page, 35)

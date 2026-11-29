@@ -24,6 +24,7 @@ import type { Tabs } from '../services/tabs.ts'
 import { HttpError } from './errors.ts'
 import { serveHls } from './hls.ts'
 import { serveRaw, serveTar } from './media.ts'
+import { PROBE_TAG } from '../services/play.ts'
 import { json, parseAddRequest, parsePlayRequest, readJson } from './request.ts'
 import { serveSpeedtest } from './speedtest.ts'
 
@@ -104,9 +105,13 @@ export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles
     // Torrents and playback
     route('POST', '/api/torrents', async ({ req, res }) => json<TorrentInfo>(res, 200, await addTorrent(engine, search, parseAddRequest(await readJson(req))))),
     route('GET', '/api/torrents/:ih', async ({ res, params }) => json<TorrentInfo>(res, 200, await engine.info(params.ih))),
-    /** Torrent activity; the player adds idx (its file) and session/pos (its ffmpeg session, kept alive by this poll). */
+    /**
+     * Torrent activity; the player adds idx (its file), session/pos (its ffmpeg session, kept alive by this poll), and
+     * tab/need to learn what its reads of the file (and the probe's) are waiting for.
+     */
     route('GET', '/api/torrents/:ih/status', ({ res, params, query }) => {
-      const out = engine.status(params.ih, { idx: query.has('idx') ? Number(query.get('idx')) : undefined })
+      const tab = query.get('tab')
+      const out = engine.status(params.ih, { idx: query.has('idx') ? Number(query.get('idx')) : undefined, waitFor: tab ? [tab, PROBE_TAG] : undefined, need: Number(query.get('need')) || undefined })
       const id = query.get('session')
       const s = id ? hls.touch(id, Number(query.get('pos'))) : null
       json<TorrentStatus>(res, 200, { ...out, preparation: query.has('idx') ? play.preparation(params.ih, Number(query.get('idx'))) : null, session: s ? hls.stats(s) : null })
@@ -128,7 +133,7 @@ export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles
 
     // Media
     // An optional trailing file name lets external players show a title and guess the format
-    route('GET|HEAD', '/raw/:ih/:idx/:name?', ({ req, res, params, query }) => serveRaw(req, res, engine, params.ih, index(params.idx), { download: query.has('download') })),
+    route('GET|HEAD', '/raw/:ih/:idx/:name?', ({ req, res, params, query }) => serveRaw(req, res, engine, params.ih, index(params.idx), { download: query.has('download'), tag: query.get('r') ?? undefined })),
     route('GET|HEAD', '/tar/:ih/:name?', ({ req, res, params }) => serveTar(req, res, engine, params.ih)),
     route('GET', '/playlist.m3u', async ({ req, res, query }) => {
       const { filename, body } = await playlist(engine, requestOrigin(req), query.get('ih'), query.get('idx'))

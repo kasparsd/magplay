@@ -321,3 +321,26 @@ test('close() releases the client once, however often it is called', async t => 
   assert.equal(engine.close(), first)
   await first
 })
+
+test('status reports what a tagged read waits for, and nothing for data on disk or untagged reads', async t => {
+  const { dir, engine } = await setup(t)
+  const { infoHash, length } = await load(engine, dir, 'wait.bin', { partial: true })
+  const file = await engine.file(infoHash, 0)
+  const waiting = () => engine.status(infoHash, { idx: 0, waitFor: ['tab'], need: PIECE * 2 })
+  const controller = new AbortController()
+  const read = (tag?: string) => (async () => { for await (const chunk of file.read(0, length - 1, controller.signal, tag)) assert.ok(chunk.length) })().catch(() => {})
+
+  const untagged = read()
+  await tick()
+  assert.equal(waiting().wait, null)
+  const tagged = read('tab')
+  for (let i = 0; i < 100 && !waiting().wait; i++) await tick()
+  const { wait } = waiting()
+  // The first piece is on disk, so the read is waiting from the second one
+  assert.deepEqual(wait && { offset: wait.offset, received: wait.received, total: wait.total, nearEnd: wait.nearEnd }, { offset: PIECE, received: 0, total: PIECE * 2, nearEnd: false })
+  assert.equal(engine.status(infoHash, { idx: 0, waitFor: ['other'] }).wait, null)
+  assert.equal(engine.status(infoHash, { idx: 0 }).wait, undefined)
+  controller.abort()
+  await Promise.all([untagged, tagged])
+  assert.equal(waiting().wait, null)
+})

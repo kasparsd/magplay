@@ -84,8 +84,10 @@ export interface PlayerSnapshot {
   subtitles: string
   /** The latest status poll for the current session. */
   status: TorrentStatus | null
-  /** The latest source-only observation, kept through a seek or a restart. */
-  source: { status: Extract<TorrentStatus, { loaded: true }>, at: number } | null
+  /** The torrent's download rate over the last few polls, in bytes per second; null before the first. */
+  download: number | null
+  /** Where a seek past the end of a growing playlist will jump to; 0 when none is waiting. */
+  deferredSeek: number
   /** The last 3 minutes of status polls, for the Performance lanes. */
   history: readonly PerfSample[]
   remux: BrowserRemuxStats | null
@@ -139,7 +141,16 @@ export const nothingToPlay = (s: PlayerSnapshot): boolean => ['error', 'idle'].i
 /** Playback is running or being prepared, so the play control stops it. */
 export const playRequested = (s: Pick<PlayerSnapshot, 'phase' | 'media'>): boolean => ['loading', 'starting', 'playlist', 'buffering'].includes(s.phase) || !s.media.paused
 
-/** The diagnosis inputs for playbackPresentation(). */
+const durationOf = (s: Pick<PlayerSnapshot, 'decision' | 'info'>): number | null => s.decision?.duration || s.info?.duration || null
+const median = (values: number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+}
+/** Download speed readings kept for their median: about 12 s of polls, so one quiet sample isn't a verdict. */
+const RATE_SAMPLES = 6
+
+/** The diagnosis inputs for explainPlayback(). */
 export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
   return {
     phase: s.phase,
@@ -152,7 +163,10 @@ export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
     rate: s.media.rate,
     slowSamples: s.slowSamples,
     problem: s.problem,
-    ...(s.source ? { source: { status: s.source.status, age: s.now - s.source.at } } : {}),
+    ...(s.file ? { fileSize: s.file.size } : {}),
+    ...(durationOf(s) ? { duration: durationOf(s)! } : {}),
+    ...(s.download != null ? { download: s.download } : {}),
+    ...(s.deferredSeek ? { deferredSeek: s.deferredSeek } : {}),
     ...(s.remux ? { remux: s.remux } : {}),
   }
 }
@@ -195,7 +209,7 @@ export class PlaybackController {
   private starting = ''
   private status: TorrentStatus | null = null
   private statusAt = 0
-  private source: PlayerSnapshot['source'] = null
+  private rates: number[] = [] // the latest download speed readings
   private history: readonly PerfSample[] = []
   private stalled = false // waiting for data right now
   private stallSeen = false // waited at some point since the last sample
@@ -291,7 +305,8 @@ export class PlaybackController {
       subtitleOptions: this.subtitleChoices,
       subtitles: this.subtitles,
       status: this.status,
-      source: this.source,
+      download: this.rates.length ? median(this.rates) : null,
+      deferredSeek: this.deferredSeek,
       history: this.history,
       remux: this.remux?.stats() ?? null,
       overlay: this.overlay,
@@ -540,7 +555,10 @@ export class PlaybackController {
     while (!signal.aborted) {
       const session = this.decision?.session
       const attempt = this.attempt
-      const q = new URLSearchParams({ idx: String(this.idx), session: session ?? '', pos: String(this.video.currentTime) })
+      // About the next ten seconds of video: the stretch whose arrival a wait on the download is measured by
+      const duration = durationOf({ decision: this.decision, info: this.info })
+      const need = this.file && duration ? Math.ceil(this.file.size / duration * 10 * this.video.playbackRate) : 0
+      const q = new URLSearchParams({ idx: String(this.idx), session: session ?? '', pos: String(this.video.currentTime), tab: this.tab, ...(need ? { need: String(need) } : {}) })
       const st = await this.deps.api<TorrentStatus>(`/api/torrents/${this.ih}/status?${q}`, { signal }).catch(() => null)
       if (signal.aborted) return
       // A poll that started before a restart describes the previous session
@@ -554,9 +572,10 @@ export class PlaybackController {
   private applyStatus (st: TorrentStatus): void {
     this.status = st
     this.statusAt = Date.now()
-    if (st.loaded) this.source = { status: { ...st, session: null, preparation: null }, at: this.statusAt }
+    if (st.loaded) this.rates = [...this.rates, st.downloadSpeed].slice(-RATE_SAMPLES)
     const s = st.session
-    this.slowSamples = st.loaded && st.file?.progress === 1 && s?.running && !s.paused && s.speed != null && s.speed < this.video.playbackRate ? this.slowSamples + 1 : 0
+    // A conversion waiting for the download isn't slow
+    this.slowSamples = st.loaded && !st.wait && s?.running && !s.paused && s.speed != null && s.speed < this.video.playbackRate ? this.slowSamples + 1 : 0
     if (s && this.decision) this.decision.complete = !s.running
     if (st.loaded && this.decision) {
       const history = [...this.history]
@@ -829,6 +848,7 @@ export class PlaybackController {
     this.pendingPosition = this.deferredSeek || this.position()
     this.holdFrame()
     this.stopped = true
+    this.rates = []
     this.halt.abort()
     this.halt = new AbortController()
     this.teardown()

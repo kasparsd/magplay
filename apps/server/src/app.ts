@@ -105,7 +105,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   })
 
   /** The probe and ffmpeg read torrent files through /raw on the loopback address. */
-  const input = (ih: string, idx: number): string => `http://127.0.0.1:${port}/raw/${ih}/${idx}`
+  const input = (ih: string, idx: number, tag?: string): string => `http://127.0.0.1:${port}/raw/${ih}/${idx}${tag ? `?r=${tag}` : ''}`
   const play = createPlay({ engine, media, tabs, input, logger: log.child({ component: 'playback' }), metrics, policy: () => ({ serverConversion: media.serverConversion(), allowTranscode: current().allowTranscode, transcodeMaxHeight: current().transcodeMaxHeight }) })
   const subtitles = createSubtitles({ engine, media, input })
   const search = createSearchService({ sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })

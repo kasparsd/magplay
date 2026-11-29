@@ -59,9 +59,11 @@ function send (req: IncomingMessage, res: ServerResponse, engine: TorrentEngine,
 }
 
 /** GET /raw/:ih/:idx: the file's bytes with Range support. The single source for the browser, the probe, ffmpeg and downloads. */
-export async function serveRaw (req: IncomingMessage, res: ServerResponse, engine: TorrentEngine, ih: string, idx: number, { download = false } = {}): Promise<void> {
+export async function serveRaw (req: IncomingMessage, res: ServerResponse, engine: TorrentEngine, ih: string, idx: number, { download = false, tag }: { download?: boolean, tag?: string | undefined } = {}): Promise<void> {
   const file = await engine.file(ih, idx)
-  send(req, res, engine, ih, { size: file.length, type: file.type, etag: `"${ih}-${idx}"`, filename: download && file.name }, file.read)
+  send(req, res, engine, ih, { size: file.length, type: file.type, etag: `"${ih}-${idx}"`, filename: download && file.name },
+    // ?r= names who is reading, so the player's status can report what its own reads wait for
+    (start, end, signal) => file.read(start, end, signal, tag && /^[\w-]{1,64}$/.test(tag) ? tag : undefined))
 }
 
 /** GET /tar/:ih: every file in the torrent as one tar archive, resumable like any other download. */

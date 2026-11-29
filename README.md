@@ -122,9 +122,8 @@ Each page has its own URL, so Back, reload, bookmarks and new tabs all work.
   **Next** bar links to the next episode, and at the end of one the next starts
   after 10 s unless you cancel.
 
-During a playback wait, **Torrent → Server → Prepare → Player** shows where work
-is happening; select a stage to inspect its measured progress or open
-**Diagnostics** for the full explanation.
+During a playback wait the video says what is holding it up, along **Download →
+Convert → Browser**, with the measurement behind that and **Details**.
 
 ## Configuration
 
@@ -237,11 +236,11 @@ limits and collection contract.
 
 ## Playback
 
-During a playback wait, **Torrent → Server → Prepare → Player** shows where work
-is happening. Select a stage to inspect its measured progress or open
-**Diagnostics** for the full explanation. A check means ready for playback;
-downloads or conversion may still be running. **More → Playback flow** pins the
-view while watching, and **Hide flow** closes it.
+During a playback wait the video says what is holding it up: the download, the
+server's conversion or the browser. It compares the download rate with what the
+video needs, shows how much of the next stretch has arrived when a read is
+waiting for it, and offers another release or an external player where that can
+help.
 
 Each video can be played these ways:
 
