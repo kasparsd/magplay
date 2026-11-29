@@ -1,5 +1,16 @@
 # magplay
 
+## 0.6.0
+
+### Minor
+
+- Settings → Playback has a per-device switch to stop this browser converting audio and repackaging MKV itself on servers without ffmpeg; the server does it instead. When a browser can't repackage a file, the player offers "Convert on the server".
+
+### Patch
+
+- When a browser's own conversion fails, the player now shows the Convert step as stopped instead of working.
+- Recently opened torrents show the same playability labels as search results, with the size beside the name and the remove button kept at the top right on narrow screens.
+
 ## 0.5.1
 
 ### Patch
