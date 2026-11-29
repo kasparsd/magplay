@@ -40,6 +40,24 @@ Core images (Alpine Node 24.22.3, linux/arm64, Docker 29.9.3), `tools/scripts/me
 | Stream from the cache | not reached | 129 | 120 |
 | Node remux, 60 s | not reached | 191 | 178 |
 
+## On the router with the fix
+
+The same router, running the `edge` image of the fix. The torrent was loaded first, then one `/raw` read of 1.5 GB of downloaded data.
+
+| | Before | After |
+| --- | --- | --- |
+| Read | 952 MiB in 50 s (cut off) | 1,431 MiB in 29 s |
+| Peak anonymous, sampled each second | about 775 MiB | 112 MiB |
+| Peak resident (`VmHWM`) | 786 MiB | 176 MiB |
+| Swap | up to about 400 MiB | 0 |
+| File cache | fell to about 20 MiB | stayed at 515–560 MiB |
+
+No OOM kill, and the container stayed healthy. A download could not be measured: the swarms gave 5 MB or nothing in a minute.
+
+## Downloading from a fast peer
+
+Later runs of the same fixed build with an unthrottled local peer did not stay near 340 MiB: at a 384 MiB limit one of three runs was OOM-killed during the download and the others peaked at 230 and 274 MiB; at 768 MiB four runs peaked at 133, 151, 206 and 351 MiB. The old build was OOM-killed at 768 MiB too. What the download holds was not broken down.
+
 ## Not covered
 
-The fixed build has not run on the router. The peak while downloading from a fast local peer (about 340 MiB) is well above the cache read and was not broken down. One torrent and one reader; no real swarm, several streams or ffmpeg sessions.
+A download on the router, several streams, ffmpeg sessions and a swarm faster than the router's.

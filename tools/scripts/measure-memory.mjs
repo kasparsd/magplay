@@ -2,7 +2,8 @@
 // reading it again from the finished cache, what stays after a forced collection, then a Node remux HLS session
 // (the core image has no ffmpeg).
 // Usage: node tools/scripts/measure-memory.mjs --image=magplay:core [--memory=384m] [--seconds=120] [--piece-mib=4]
-//   [--remux-seconds=60]
+//   [--remux-seconds=60] [--peer-mib=20] [--json=result.json]
+// CI compares the JSON results of two images with compare-memory.mjs.
 // Needs Docker and ffmpeg on the host; ffmpeg only generates the test file.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
@@ -17,6 +18,8 @@ const seconds = Number(args.seconds ?? 120)
 const pieceLength = Number(args['piece-mib'] ?? 4) * 1024 ** 2
 const remuxSeconds = Number(args['remux-seconds'] ?? 60)
 const memory = args.memory ?? '384m'
+// How fast the peer uploads, MiB/s. Unthrottled, the download's peak memory varies severalfold between runs.
+const peerRate = Number(args['peer-mib'] ?? 20) * 1024 ** 2
 const exec = promisify(execFile)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const mib = bytes => Math.round(bytes / 1024 ** 2)
@@ -30,7 +33,7 @@ await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=1920x10
   '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '6M', '-g', '48', '-c:a', 'ac3', '-b:a', '192k', media])
 const size = (await fs.stat(media)).size
 
-const seeder = new WebTorrent({ dht: false, lsd: false, natUpnp: false, natPmp: false, utp: false, torrentPort: 0 })
+const seeder = new WebTorrent({ dht: false, lsd: false, natUpnp: false, natPmp: false, utp: false, torrentPort: 0, uploadLimit: peerRate })
 const seeded = await new Promise(resolve => seeder.seed(media, { private: true, pieceLength }, resolve))
 await new Promise(resolve => { if (seeder.torrentPort) resolve(); else seeder.once('listening', resolve) })
 const magnet = `${seeded.magnetURI}&x.pe=host.docker.internal:${seeder.torrentPort}`
@@ -52,11 +55,18 @@ const container = `magplay-memory-${process.pid}`
 const docker = (...rest) => exec('docker', rest, { maxBuffer: 1024 ** 2 }).then(r => r.stdout.trim())
 await docker('run', '-d', '--name', container, `--memory=${memory}`, `--memory-swap=${memory}`, '-v', `${preload}:/measure/preload.mjs:ro`,
   '-e', `NODE_OPTIONS=${imageOptions} --expose-gc --import=/measure/preload.mjs`.trim(),
+  '--add-host=host.docker.internal:host-gateway', // Docker Desktop has the name already, Linux does not
   '-e', 'TORRENT_PORT=0', '-e', 'DHT_ENABLED=false', '-e', 'LSD_ENABLED=false', '-p', '127.0.0.1::8080', args.image)
 const origin = `http://${(await docker('port', container, '8080')).split('\n')[0]}`
 
 let phase = 'starting'
 const peaks = new Map()
+const save = async error => {
+  if (!args.json) return
+  const phases = Object.fromEntries([...peaks].filter(([name]) => name !== 'starting')
+    .map(([name, { anon, rss }]) => [name, { peakAnonMiB: mib(anon), peakRssMiB: mib(rss) }]))
+  await fs.writeFile(args.json, `${JSON.stringify({ image: args.image, memory, fileMiB: mib(size), phases, ...(error && { error }) }, null, 2)}\n`)
+}
 const sampling = { on: true } // cleared in finally, while the loop awaits
 const sampler = (async () => {
   while (sampling.on) {
@@ -124,6 +134,7 @@ try {
   phase = 'after'
   log(phase)
   await sleep(30_000)
+  await save()
   console.log(`${args.image}, --memory=${memory}: file ${mib(size)} MiB (${seconds} s), ${Math.ceil(size / pieceLength)} pieces of ${mib(pieceLength)} MiB, remuxed ${Math.round(covered)} s`)
   console.log('  phase              peak resident  peak anonymous  at the end: anonymous  heap used  heap total  array buffers (MiB)')
   for (const [name, { rss, anon, lastAnon, node }] of peaks) {
@@ -133,7 +144,9 @@ try {
   }
 } catch (err) {
   const state = await docker('inspect', '-f', '{{.State.OOMKilled}} {{.State.Status}}', container).catch(() => 'gone')
-  console.log(`${args.image}: failed during "${phase}" (${err.message}); container OOM-killed/status: ${state}`)
+  const message = `failed during "${phase}" (${err.message}); container OOM-killed/status: ${state}`
+  console.log(`${args.image}: ${message}`)
+  await save({ phase, message })
   process.exitCode = 1
 } finally {
   sampling.on = false
