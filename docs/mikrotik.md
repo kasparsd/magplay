@@ -22,7 +22,7 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 ## What the router needs
 
 - RouterOS 7 with the `container` package, on an `arm64` or `x86` device. Containers need RouterOS 7.4 or later; tested on 7.25.1. 7.20 added per-container memory limits, `name` and `/container/log`; `restart-policy` needs 7.23. A registry host inside `remote-image` (used below) needs 7.18.
-- Container mode, enabled once, with a physical confirmation (the reset button, or a cold reboot on x86 and CHR) and a reboot: `/system/device-mode/update container=yes`.
+- Container mode, enabled once, with a physical confirmation and a reboot: `/system/device-mode/update container=yes`, then press the reset button briefly (or cold-reboot on x86 and CHR) while the command waits. A long reset press resets the configuration instead of confirming. Until this is done, enabling an app or adding a container fails with `container device-mode needs to be enabled`.
 - **An external disk** for the container's root directory and temporary extraction, ideally 100 MB/s sequential and 10,000 random IOPS. MikroTik warns against the internal flash, and pulling needs free RAM for extraction.
 - Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured 140-190 MiB while streaming or remuxing, in a 384 MiB limit on arm64 Docker. A device with 256 MB total has little room beyond RouterOS itself.
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
@@ -162,6 +162,7 @@ From a LAN host: `curl http://172.17.0.2:8080/health` returns `{"ok":true,...}`,
 | --- | --- |
 | Pull fails with a 404, `could not load next layer` or an unsupported manifest | An image published with attestations. Check `publish-image.yml` still has `provenance: false`. As a workaround, `docker pull --platform linux/arm64`, `docker save`, put the tar on the router (`/tool/fetch` works) and `/container/add file=...`. |
 | `exec format error` in the log | Wrong architecture: a 32-bit ARM router, or a tar saved for another platform. |
+| `failure: container device-mode needs to be enabled` on enable or add | Container mode is not enabled yet: run `/system/device-mode/update container=yes` and confirm physically (a short reset-button press, or a cold reboot on x86 and CHR); the router reboots. Check with `/system/device-mode/print`. |
 | The container is added but never starts | Container mode not enabled (check `/system/device-mode/print`), or the extraction directory is out of space. |
 | Starts and serves, but search finds nothing and the log shows `ENOTFOUND` or `EAI_AGAIN` | DNS: see [DNS](#dns). |
 | Search shows `ECONNREFUSED` or a timeout for the indexer | The indexer address is not reachable from the container's subnet, or the masquerade rule is missing. |
