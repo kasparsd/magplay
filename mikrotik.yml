@@ -1,13 +1,13 @@
 # MikroTik RouterOS 7.21+ custom app store (the /app menu).
 #
 # Point a router at this file:
-#   /app/settings/set app-store-urls="https://raw.githubusercontent.com/kasparsd/magplay/main/apps/app-store.yaml"
+#   /app/settings/set app-store-urls="https://raw.githubusercontent.com/kasparsd/magplay/main/mikrotik.yml"
 # then enable the app with /app/enable magplay. See docs/mikrotik.md.
 #
 # The format is RouterOS's app YAML: https://manual.mikrotik.com/docs/containers/apps/
 # The image carries USER node, ENV NODE_OPTIONS and a HEALTHCHECK, so they are
 # not repeated here. Indexer settings (TORZNAB_URL and friends) are set per
-# install on the app's environment. - See docs/mikrotik.md#install-as-an-app.
+# install on the app's environment. See docs/mikrotik.md#install-as-an-app.
 - name: magplay
   descr: Search a Torznab indexer and stream a torrent's video in the browser. Core image, no transcoding, for RouterOS containers.
   page: https://github.com/kasparsd/magplay

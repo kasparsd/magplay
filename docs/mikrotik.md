@@ -30,11 +30,11 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 
 ## Install as an app (RouterOS 7.21+)
 
-The `/app` menu manages containers from a small YAML, and RouterOS creates the veth interface, bridge port, NAT, port redirects and DNS-relevant config when the app is enabled. The repository ships a [custom app store](apps/app-store.yaml) so no YAML is typed on the router at all:
+The `/app` menu manages containers from a small YAML, and RouterOS creates the veth interface, bridge port, NAT, port redirects and DNS-relevant config when the app is enabled. The repository ships a [custom app store](mikrotik.yml) at its root so no YAML is typed on the router at all:
 
 ```routeros
 # Once, after /app/setup picked the app disk, LAN bridge and router-ip
-/app/settings/set app-store-urls="https://raw.githubusercontent.com/kasparsd/magplay/main/apps/app-store.yaml"
+/app/settings/set app-store-urls="https://raw.githubusercontent.com/kasparsd/magplay/main/mikrotik.yml"
 /app/print                      # magplay appears with flag s (custom store)
 /app/enable magplay
 /app/print detail where name=magplay   # status while starting; ui-url when running
