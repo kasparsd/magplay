@@ -13,6 +13,7 @@ import type { ApiError } from './api.ts'
 import type { BrowserRemux, BrowserRemuxOptions, BrowserRemuxStats } from './browser-remux.ts'
 import { browserCanRemux, measureCaps } from './capabilities.ts'
 import { pickByLanguage } from './naming.ts'
+import { getPreference, PREFERENCE, setPreference } from './preferences.ts'
 import { record } from './perf-samples.ts'
 import type { PerfSample } from './perf-samples.ts'
 import type { PlaybackAction, PlaybackPhase, PlaybackProblem, PlaybackSignals } from './playback-status.ts'
@@ -239,7 +240,7 @@ export class PlaybackController {
       startBrowserRemux: async (...args) => (await import('./browser-remux.ts')).startBrowserRemux(...args),
       ...deps,
       caps: deps.caps ?? measureCaps(video, window),
-      browserRemux: deps.browserRemux ?? browserCanRemux(window),
+      browserRemux: deps.browserRemux ?? (browserCanRemux(window) && getPreference(PREFERENCE.browserConvert)),
       mediaSession: deps.mediaSession !== undefined ? deps.mediaSession : 'mediaSession' in navigator ? navigator.mediaSession : null,
     }
     this.subTrack = video.addTextTrack('subtitles', 'Subtitles')
@@ -697,11 +698,11 @@ export class PlaybackController {
     } else if (decision.mode === 'browser-remux') {
       this.setPhase('playlist')
       try {
-        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail) } })
+        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail, ['retry', 'server', 'external']) } })
         if (!current()) { started.dispose(); return }
         this.remux = started
       } catch (err) {
-        if (current()) this.fail('This browser could not repackage the file', errorMessage(err), ['external', 'release'])
+        if (current()) this.fail('This browser could not repackage the file', errorMessage(err), ['server', 'external', 'release'])
         return
       }
       if (at) video.currentTime = at
@@ -826,6 +827,16 @@ export class PlaybackController {
   startOver (): void {
     remember(progressKey(this.ih, this.idx), progressEntry(0, this.info?.duration))
     this.playFrom(0)
+  }
+
+  /**
+   * The "Convert on the server" action: this browser stops converting (and remembers that), and the server's Node remux
+   * plays the file instead. Only offered where the page was converting, which means the server has no ffmpeg.
+   */
+  convertOnServer (): void {
+    setPreference(PREFERENCE.browserConvert, false)
+    this.deps.browserRemux = false
+    this.retry()
   }
 
   /** The "Try again" action: the probe again if it failed, else playback from where it was. */

@@ -71,3 +71,32 @@ test('a browser that cannot repackage gets the file repackaged in Node and plays
   await expectPlaying(page)
   expect(plays).toEqual([])
 })
+
+test('turning off "Convert on this device" in Settings has the server repackage in Node', async ({ page, app }) => {
+  await page.goto(`${app.origin}/settings`)
+  const toggle = page.getByRole('switch', { name: 'Convert on this device' })
+  await expect(toggle).toBeEnabled() // no ffmpeg here, so this device's choice matters
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  expect(await page.evaluate(() => localStorage.getItem('magplay:playback:browserConvert'))).toBe('false')
+  const decision = await openPlayer(page, app, remux)
+  expect(decision.mode).toBe('remux')
+  expect(decision.session).toEqual(expect.any(String))
+})
+
+test('when the browser cannot repackage, "Convert on the server" plays the file through Node and remembers the choice', async ({ page, app }) => {
+  // Only the page's own reads of the file fail; the server reads it through its loopback address
+  await page.route('**/raw/**', route => route.abort())
+  const response = playResponse(page)
+  await page.goto(app.player(remux))
+  expect((await (await response).json()).mode).toBe('browser-remux')
+  await expect(page.locator('#playback-status')).toContainText('could not repackage')
+  const next = playResponse(page)
+  await page.getByRole('button', { name: 'Convert on the server' }).click()
+  const decision = await (await next).json()
+  expect(decision.mode).toBe('remux')
+  expect(decision.session).toEqual(expect.any(String))
+  await expectPlaying(page)
+  expect(await page.evaluate(() => localStorage.getItem('magplay:playback:browserConvert'))).toBe('false')
+})
