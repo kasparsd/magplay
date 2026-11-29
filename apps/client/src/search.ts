@@ -123,7 +123,7 @@ async function showRecent (): Promise<void> {
             `${onServer}% on the server`,
           ].join(' · '),
         })
-        row.append(el('button', { type: 'button', className: 'remove', textContent: '✕', title: 'Remove from this list (the files stay on the server)', ariaLabel: `Remove ${t.name} from this list`, onclick: () => { remove(t, row) } }))
+        row.append(el('button', { type: 'button', className: 'remove', textContent: '✕', title: 'Remove from this list (the files stay on the server)', ariaLabel: `Remove ${t.name ?? t.infoHash} from this list`, onclick: () => { remove(t, row) } }))
         return row
       }))]
     : [homeHelp()]))
