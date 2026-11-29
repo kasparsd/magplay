@@ -39,7 +39,7 @@ const ui = { details: false, performance: false, keys: false }
 
 const showPlaybackStatus = playbackStatusView($('#playback-status'), $('#playback-announcement'), name => {
   if (name === 'retry') return button('Try again', () => { player.retry() }, true)
-  if (name === 'server') return el('button', { type: 'button', className: 'button', textContent: 'Convert on the server', title: 'This browser stops converting from now on; change it in Settings', onclick: () => { player.convertOnServer() } })
+  if (name === 'server') return el('button', { type: 'button', className: 'button', textContent: 'Convert on the server', title: 'The server converts this file instead, until you reload the page', onclick: () => { player.convertOnServer() } })
   if (name === 'play') return button('Play', () => { player.togglePlay() }, true)
   if (name === 'release') return linkButton('Other release', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
   if (!snap.file) return null

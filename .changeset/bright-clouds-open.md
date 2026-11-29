@@ -1,5 +1,5 @@
 ---
-"@magplay/server": minor
+"@magplay/server": patch
 ---
 
-Settings → Playback has a per-device switch to stop this browser converting audio and repackaging MKV itself on servers without ffmpeg; the server does it instead. When a browser can't repackage a file, the player offers "Convert on the server".
+When a browser can't repackage a file, or is slow to start, the player offers "Convert on the server" for that page. A failed repackage shows the Convert step as stopped.

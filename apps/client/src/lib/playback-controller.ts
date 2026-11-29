@@ -13,7 +13,6 @@ import type { ApiError } from './api.ts'
 import type { BrowserRemux, BrowserRemuxOptions, BrowserRemuxStats } from './browser-remux.ts'
 import { browserCanRemux, measureCaps } from './capabilities.ts'
 import { pickByLanguage } from './naming.ts'
-import { getPreference, PREFERENCE, setPreference } from './preferences.ts'
 import { record } from './perf-samples.ts'
 import type { PerfSample } from './perf-samples.ts'
 import type { PlaybackAction, PlaybackPhase, PlaybackProblem, PlaybackSignals } from './playback-status.ts'
@@ -240,7 +239,7 @@ export class PlaybackController {
       startBrowserRemux: async (...args) => (await import('./browser-remux.ts')).startBrowserRemux(...args),
       ...deps,
       caps: deps.caps ?? measureCaps(video, window),
-      browserRemux: deps.browserRemux ?? (browserCanRemux(window) && getPreference(PREFERENCE.browserConvert)),
+      browserRemux: deps.browserRemux ?? browserCanRemux(window),
       mediaSession: deps.mediaSession !== undefined ? deps.mediaSession : 'mediaSession' in navigator ? navigator.mediaSession : null,
     }
     this.subTrack = video.addTextTrack('subtitles', 'Subtitles')
@@ -830,11 +829,11 @@ export class PlaybackController {
   }
 
   /**
-   * The "Convert on the server" action: this browser stops converting (and remembers that), and the server's Node remux
-   * plays the file instead. Only offered where the page was converting, which means the server has no ffmpeg.
+   * The "Convert on the server" action: this page stops converting in the browser, and the server's Node remux plays
+   * the file instead. It lasts until the page is reloaded. Only offered where the page was converting, which means
+   * the server has no ffmpeg.
    */
   convertOnServer (): void {
-    setPreference(PREFERENCE.browserConvert, false)
     this.deps.browserRemux = false
     this.retry()
   }

@@ -61,11 +61,6 @@ test('results and preferences round-trip through storage, and bad stored values 
   assert.equal(prefs['player.volume'], 1)
   assert.equal(prefs['player.muted'], true)
   assert.equal(getPreference('player.volume', null), 1)
-  // Browser conversion is on unless this browser turned it off
-  assert.equal(prefs['playback.browserConvert'], true)
-  assert.equal(setPreference('playback.browserConvert', false, store), true)
-  assert.equal(getPreference('playback.browserConvert', store), false)
-  assert.equal(store.getItem('magplay:playback:browserConvert'), 'false')
 })
 
 test('connection warnings identify download and latency limits independently', () => {
