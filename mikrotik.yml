@@ -20,7 +20,9 @@
   page: https://github.com/kasparsd/magplay
   category: media
   default-credentials: none
-  supported-archs: [arm64, x86]
+  supported-archs:
+    - arm64
+    - x86
   services:
     magplay:
       image: ghcr.io/kasparsd/magplay-core:edge
