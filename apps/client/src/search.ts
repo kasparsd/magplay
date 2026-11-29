@@ -3,6 +3,8 @@ import './lib/topbar.ts'
 import type { RecentTorrent, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
 import { api } from './lib/api.ts'
 import { createCache, sessionStore, takeLatest } from './lib/resource.ts'
+import { hasSources } from './lib/search-prompt.ts'
+import { onStatus } from './lib/status-menu.ts'
 import { $, el, fill, formatBytes, recall, releaseRow, remember, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
 import { urlState } from './lib/url-state.ts'
 import { urls } from './lib/urls.ts'
@@ -76,6 +78,23 @@ form.addEventListener('submit', e => { e.preventDefault(); submit({ push: true }
 // Switching category searches again straight away
 for (const radio of form.querySelectorAll('input[name="cat"]')) radio.addEventListener('change', () => { submit({ push: false }) })
 
+/** False once the server says no source is configured, so the help doesn't promise keyword search. */
+let canSearch = true
+
+/** What to do on a home page with nothing opened yet. */
+function homeHelp (): HTMLParagraphElement {
+  const explore = el('a', { href: urls.explore(), textContent: 'explore what BitMagnet has found' })
+  const start = canSearch
+    ? ['Search every configured source for a film, show or anything else with a torrent, paste a magnet link, or ', explore]
+    : ['Paste a magnet link, ', el('a', { href: '/settings#sources', textContent: 'add a source' }), ' to search by keyword, or ', explore]
+  return el('p', { className: 'help' }, ...start, '. Torrents you open are listed here.')
+}
+onStatus(({ checks, reachable }) => {
+  if (!reachable || canSearch === hasSources(checks)) return
+  canSearch = !canSearch
+  document.querySelector('#recent .help')?.replaceWith(homeHelp())
+})
+
 /** The home page: torrents already in the cache, with where this browser left off. */
 async function showRecent (): Promise<void> {
   const signal = beginSearch() // a search started meanwhile wins
@@ -109,7 +128,7 @@ async function showRecent (): Promise<void> {
         row.append(el('button', { type: 'button', className: 'remove', textContent: '✕', title: 'Remove from this list (the files stay on the server)', ariaLabel: `Remove ${t.name} from this list`, onclick: () => { remove(t, row) } }))
         return row
       }))]
-    : [el('p', { className: 'help' }, 'Search every configured source for a film, show or anything else with a torrent, paste a magnet link, or ', el('a', { href: urls.explore(), textContent: 'explore what BitMagnet has found' }), '. Torrents you open are listed here.')]))
+    : [homeHelp()]))
   $('#recent').hidden = false
 }
 
