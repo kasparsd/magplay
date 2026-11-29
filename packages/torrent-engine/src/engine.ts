@@ -136,26 +136,34 @@ async function parseId (id: string | Uint8Array): Promise<ParsedTorrent> {
   throw new InvalidTorrentError('Not a valid magnet, info hash or torrent file')
 }
 
+/**
+ * `work`, or the signal's reason if it aborts first. Not Promise.race with one promise for the whole read: that promise
+ * keeps every result it was raced against until it settles, which held all the bytes a stream had sent.
+ */
+function abortable<T> (work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = (): void => reject(signal.reason as Error)
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
 /** Bytes start..end (inclusive) of a torrent file. WebTorrent reads end=0 as "to the end", so cap the bytes ourselves. */
 async function * fileBytes (file: WtFile, start: number, end: number, signal: AbortSignal): AsyncGenerator<Uint8Array> {
   let left = end - start + 1
   const iterator = file[Symbol.asyncIterator]({ start, end: Math.max(end, 1) })
-  let abort = (): void => {}
-  const cancelled = new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason as Error) })
-  signal.addEventListener('abort', abort, { once: true })
   try {
-    if (signal.aborted) abort()
     while (left > 0) {
       // WebTorrent's stream wrapper can wait forever for a missing piece even
-      // after destroy(). Race the iterator directly and release its selection.
-      const { value: chunk, done } = await Promise.race([iterator.next(), cancelled])
+      // after destroy(). Stop waiting on abort and release its selection.
+      const { value: chunk, done } = await abortable(iterator.next(), signal)
       if (done) return
       const piece = chunk.length > left ? chunk.subarray(0, left) : chunk
       left -= piece.length
       yield piece
     }
   } finally {
-    signal.removeEventListener('abort', abort)
     await iterator.return?.()
   }
 }
