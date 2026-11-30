@@ -11,12 +11,14 @@
 </head>
 <body class="player-page">
   <header class="topbar">
-    <a class="brand" href="/">magplay</a>
-    <a class="navlink" href="/explore">Explore</a>
-    <form class="topsearch" action="/" role="search"><input name="q" type="search" placeholder="Search or paste a magnet link…" aria-label="Search"></form>
+    <div class="topbar-row">
+      <a class="brand" href="/"><span>mag</span>play</a>
+      <nav class="mainnav" aria-label="Main"><a href="/explore">Explore</a></nav>
+    </div>
   </header>
-  <!-- Theater layout: the stage is sized by the viewport and the video's aspect ratio, in a black band -->
-  <div class="band">
+  <!-- Theater layout: the stage is sized by the viewport and the video's aspect ratio, in a black band.
+       On wide screens player.js puts Stats beside the stage, and the band is what goes fullscreen -->
+  <div id="theater" class="band">
     <div id="stage">
       <video id="video" playsinline></video>
       <div id="screen-title" class="screen-title"><b id="screen-name"></b><span id="screen-sub"></span></div>
@@ -63,6 +65,7 @@
           <dt><kbd>F</kbd></dt><dd>Fullscreen</dd>
           <dt><kbd>C</kbd></dt><dd>Subtitles on or off</dd>
           <dt><kbd>N</kbd></dt><dd>Next file</dd>
+          <dt><kbd>I</kbd></dt><dd>Stats</dd>
           <dt><kbd>&lt;</kbd> <kbd>&gt;</kbd></dt><dd>Slower or faster</dd>
           <dt><kbd>?</kbd></dt><dd>This list</dd>
         </dl>
@@ -77,12 +80,20 @@
       </div>
       <div id="title-actions" class="title-actions">
         <span id="openin"></span>
-        <button id="details-toggle" class="disclosure" type="button" aria-expanded="false" aria-controls="details">ⓘ Details</button>
-        <button id="perf-toggle" class="disclosure" type="button" aria-expanded="false" aria-controls="performance">Performance</button>
+        <button id="stats-toggle" class="disclosure" type="button" aria-expanded="false" aria-controls="stats" aria-keyshortcuts="i" title="Stats (I)">Stats</button>
       </div>
     </div>
-    <section id="details" class="panel" aria-label="Details" hidden><dl id="facts"></dl></section>
-    <section id="performance" class="panel performance" aria-label="Playback performance" hidden></section>
+    <section id="stats" class="stats" aria-labelledby="stats-title" hidden>
+      <div class="stats-head">
+        <h2 id="stats-title">Stats</h2>
+        <button id="stats-close" class="ic" type="button" aria-label="Close stats" title="Close (I)"></button>
+      </div>
+      <div id="stats-body"></div>
+    </section>
+    <details id="details">
+      <summary>Details</summary>
+      <dl id="facts"></dl>
+    </details>
   </main>
   <script type="module" src="/assets/player.js"></script>
 </body>

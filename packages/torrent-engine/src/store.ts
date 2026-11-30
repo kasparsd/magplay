@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import parseTorrent from 'parse-torrent'
 import { badges, contentWarning, listFiles } from '@magplay/release-info'
-import type { PlaybackEffort } from '@magplay/release-info'
+import type { PlaybackEffort, TitleBadges } from '@magplay/release-info'
 
 export interface RecentTorrent {
   infoHash: string
@@ -20,12 +20,13 @@ export interface RecentTorrent {
   badges: string[]
   likelyDirect: boolean
   playbackEffort: PlaybackEffort | null
+  format: TitleBadges['format']
   /** From the saved file list when it has no video, else from the title. */
   warning: string | null
 }
 
 /** What a search result would show for this torrent, judged from the title and the saved file list. */
-function labels (name: string | null, files: Array<{ name: string, path: string, length: number }> | undefined): Pick<RecentTorrent, 'badges' | 'likelyDirect' | 'playbackEffort' | 'warning'> {
+function labels (name: string | null, files: Array<{ name: string, path: string, length: number }> | undefined): Pick<RecentTorrent, 'badges' | 'likelyDirect' | 'playbackEffort' | 'format' | 'warning'> {
   const title = badges(name ?? '')
   const warning = files?.length ? contentWarning(listFiles({ name: name ?? '', files })) : null
   return warning ? { ...title, warning, likelyDirect: false, playbackEffort: null } : title

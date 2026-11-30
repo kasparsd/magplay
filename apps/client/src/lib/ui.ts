@@ -1,5 +1,7 @@
 // Small helpers shared by every page: building DOM, formatting, copying.
+import type { ReleaseFormat } from '@magplay/api-contract'
 import { formatBytes } from './format.ts'
+import { playbackBadge } from './playback-badge.ts'
 
 /** A child for el() and fill(); null, undefined and false are skipped so `cond && node` works. */
 export type Child = Node | string | null | undefined | false
@@ -33,14 +35,23 @@ export const fill = (node: ParentNode, ...children: Child[]): void => node.repla
 
 export type StatusKind = '' | 'busy' | 'empty' | 'problem'
 
+/** The one loading indicator: a spinner and what is being waited for, in the place the result will appear. */
+export const loading = (label: string): HTMLSpanElement => el('span', { className: 'loading', textContent: label })
+
 /**
- * Sets a status line's text and look: kind is '' (plain text), 'busy' (spinner), 'empty' (a card saying there is
+ * Sets a status line's text and look: kind is '' (plain text), 'busy' (the loading indicator), 'empty' (a card saying there is
  * nothing to show) or 'problem' (one line of error-coloured text, for the save bar where a card would not fit).
  * A page-level error is a card and goes through setError.
  */
 export function setStatus (node: HTMLElement, text: string, kind: StatusKind = ''): void {
-  node.textContent = text
-  node.className = `status ${kind}`
+  if (kind !== 'busy') node.textContent = text
+  else {
+    // A label that changes while waiting keeps its element, so the spinner doesn't restart
+    const current = node.firstElementChild
+    if (current?.className === 'loading' && node.childNodes.length === 1) current.textContent = text
+    else node.replaceChildren(loading(text))
+  }
+  node.className = kind && kind !== 'busy' ? `status ${kind}` : 'status'
   node.removeAttribute('role')
 }
 
@@ -174,8 +185,8 @@ export interface ReleaseRowItem {
   /** A caution about the release, such as "Not a video". */
   warning?: string | null | undefined
   badges?: string[] | undefined
-  likelyDirect?: boolean | undefined
-  playbackEffort?: 'direct' | 'remux' | 'transcode' | null | undefined
+  /** What the name says about the video, for the playback estimate. */
+  format?: ReleaseFormat | undefined
   size?: number | null | undefined
   seeders?: number | null | undefined
 }
@@ -197,9 +208,7 @@ export function releaseRow (r: ReleaseRowItem, href: string, { extra = [], meta 
         r.warning && el('span', { className: 'badge note', textContent: r.warning }),
         r.episode && el('span', { className: 'badge note', textContent: r.episode }),
         ...(r.badges ?? []).map(b => el('span', { className: 'badge', textContent: b })),
-        r.playbackEffort === 'direct' && el('span', { className: 'badge good', textContent: 'likely direct', title: 'The title looks like 8-bit H.264 with AAC, or an MP4 that names no codec. Native playback still depends on the container and this browser; otherwise the server remuxes.' }),
-        r.playbackEffort === 'remux' && el('span', { className: 'badge good', textContent: 'likely remux', title: 'The title looks like H.264 video, or an MP4 that names no codec. A cheap pass can repackage the file or convert the audio. The video is not re-encoded.' }),
-        r.playbackEffort === 'transcode' && el('span', { className: 'badge', textContent: 'needs transcode', title: 'The title\'s video codec has to be re-encoded. That stays off unless Convert unsupported video is enabled.' }),
+        playbackBadge(r),
         ...extra),
       note && el('div', { className: 'meta', textContent: note })),
     el('span', { className: 'size' }, [...meta, formatBytes(r.size), r.seeders != null && count(r.seeders, 'seeder')].filter(Boolean).join(' · ')))
@@ -213,7 +222,7 @@ export function setError (node: HTMLElement, { title, message, retry }: { title:
   node.textContent = ''
   node.className = 'status error'
   node.setAttribute('role', 'alert') // the one place an alert role is set
-  node.append(el('strong', { textContent: title }), ` ${message}`)
+  node.append(el('span', {}, el('strong', { textContent: title }), ` ${message}`))
   if (retry) node.append(el('button', { type: 'button', className: 'retry', textContent: 'Try again', onclick: retry }))
 }
 

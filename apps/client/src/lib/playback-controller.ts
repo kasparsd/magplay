@@ -89,7 +89,7 @@ export interface PlayerSnapshot {
   download: number | null
   /** Where a seek past the end of a growing playlist will jump to; 0 when none is waiting. */
   deferredSeek: number
-  /** The last 3 minutes of status polls, for the Performance lanes. */
+  /** The last 3 minutes of status polls, for the Stats lanes. */
   history: readonly PerfSample[]
   remux: BrowserRemuxStats | null
   overlay: Overlay | null

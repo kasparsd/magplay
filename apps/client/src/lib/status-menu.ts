@@ -2,12 +2,13 @@
 // the checks worst first with their fixes, and a gear that links to Settings.
 // Server checks come from GET /api/status (polled every 30 s while the tab is visible); browser checks (the connection test) are merged in here.
 import { byLevel, overallLevel, problems } from '@magplay/api-contract'
-import type { StatusCheck, StatusLevel, StatusResponse } from '@magplay/api-contract'
+import type { StatusCheck, StatusLevel, StatusResponse, StatusSummary } from '@magplay/api-contract'
 import { api } from './api.ts'
+import { setPlaybackSupport } from './device.ts'
 import { STORAGE_KEYS } from './preferences.ts'
 import { poll } from './resource.ts'
 import { connectionLevel, connectionWarning, readConnection } from './speedtest.ts'
-import { el, fill, formatSpeed, menu } from './ui.ts'
+import { el, fill, formatSpeed, loading, menu } from './ui.ts'
 
 const POLL_MS = 30_000
 
@@ -27,7 +28,7 @@ export function connectionCheck (now = Date.now()): StatusCheck {
   }
 }
 
-export interface MergedStatus extends StatusResponse {
+export interface MergedStatus extends StatusSummary {
   /** False when the server couldn't be reached. */
   reachable: boolean
 }
@@ -46,7 +47,7 @@ let inflight: Promise<MergedStatus> | null = null
 /** Fetches /api/status now (sharing a request already in flight) and tells every listener. */
 export function refreshStatus (): Promise<MergedStatus> {
   inflight ??= api<StatusResponse>('/api/status', { cache: 'no-store' })
-    .then(server => { lastServer = server }, () => { lastServer = null })
+    .then(server => { lastServer = server; setPlaybackSupport(server.playback) }, () => { lastServer = null })
     .then(publish)
     .finally(() => { inflight = null })
   return inflight
@@ -108,7 +109,7 @@ function checkRow (c: StatusCheck): HTMLLIElement {
 
 function renderPanel (panel: HTMLElement, status: MergedStatus | null): void {
   if (!status) {
-    fill(panel, el('p', { className: 'status busy', textContent: 'Checking…' }))
+    fill(panel, el('p', { className: 'status' }, loading('Checking…')))
     return
   }
   fill(panel,
@@ -141,8 +142,8 @@ function settingsLink (): HTMLAnchorElement {
   return link
 }
 
-/** Adds the status button (with its panel) and the Settings gear to the page's top bar, once, and starts polling. */
-export function mountStatusMenu (bar: Element | null = document.querySelector('header.topbar')): HTMLDetailsElement | null {
+/** Adds the status button (with its panel) and the Settings gear to the header's first row, once, and starts polling. */
+export function mountStatusMenu (bar: Element | null = document.querySelector('header.topbar .topbar-row')): HTMLDetailsElement | null {
   if (!bar || bar.querySelector('.status-menu')) return null
   const panel = el('div', { className: 'status-panel' })
   const box = menu(el('span'), [panel], { className: 'status-menu' })

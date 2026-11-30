@@ -145,7 +145,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       json(res, closing ? 503 : 200, { ok: !closing, uptimeS: Math.round((Date.now() - startedAt) / 1000) })
     }),
     ...staticRoutes({ pagesDir, distDir }),
-    ...apiRoutes({ engine, hls, tabs, play, search, explore, subtitles, settings: config.settings, status, checks, logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
+    ...apiRoutes({ engine, hls, tabs, play, search, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
   ])
 
   async function handle (req: IncomingMessage, res: ServerResponse): Promise<void> {

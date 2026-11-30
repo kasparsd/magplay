@@ -16,7 +16,7 @@ const nodeBuiltins = {
 }
 const serverOnly = {
   group: ['@magplay/observability', '@magplay/http-kit', '@magplay/seekable-tar', '@magplay/indexers', '@magplay/torrent-engine', '@magplay/playback', '@magplay/server'],
-  message: 'The client may only use api-contract (wire types, settings schema and codec keys).',
+  message: 'The client may only use api-contract (wire types, settings schema and codec keys) and release-info.',
 }
 const restrictImports = (...patterns) => ({ 'no-restricted-imports': ['error', { patterns }] })
 

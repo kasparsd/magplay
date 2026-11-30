@@ -15,10 +15,10 @@ const info: ProbeResult = {
 }
 
 test('before anything is known, Details is empty', () => {
-  assert.deepEqual(factRows({ decision: null, file: null, info: null, audio: 0, status: null, buffered: 0 }), [])
+  assert.deepEqual(factRows({ decision: null, file: null, info: null, audio: 0, status: null }), [])
 })
 
-test('Details names the mode, file, container, tracks, torrent and ffmpeg', () => {
+test('Details names the mode, file, container, tracks and encoder, and no live numbers', () => {
   const status = {
     preparation: null,
     loaded: true,
@@ -31,18 +31,15 @@ test('Details names the mode, file, container, tracks, torrent and ffmpeg', () =
     files: [],
     peers: [{ address: null, client: null, downloadSpeed: 0, uploadSpeed: 0, downloaded: 0, uploaded: 0, share: 1, choking: false }],
     file: { idx: 0, progress: 0.42, ranges: [] },
-    session: { id: 's', mode: 'remux', speed: 3.14, fps: null, cpu: null, produced: 0, readyUntil: 0, ready: [], growing: false, paused: true, running: true, failed: false, error: null },
+    session: { id: 's', mode: 'remux', speed: 3.14, fps: null, cpu: null, produced: 0, readyUntil: 0, ready: [], growing: false, paused: true, running: true, failed: false, error: null, encoder: 'libx264' },
   } satisfies TorrentStatus
   const decision: PlaybackDecision = { mode: 'remux', reason: 'AC-3 audio', duration: 90, url: '/hls/s/index.m3u8', session: 's', growing: false, subtitles: [] }
-  assert.deepEqual(factRows({ decision, file: { name: 'Show/Show.S01E01.mp4', size: 1.5e9 }, info, audio: 0, status, buffered: 12.4 }), [
+  assert.deepEqual(factRows({ decision, file: { name: 'Show/Show.S01E01.mp4', size: 1.5e9 }, info, audio: 0, status }), [
     ['Mode', 'remux: AC-3 audio'],
     ['File', 'Show.S01E01.mp4 (1.5 GB)'],
     ['Container', 'MP4'],
     ['Video', 'h264 High, 1920×800, 2.40:1, 8-bit'],
     ['Audio', 'AAC stereo, English'],
-    ['Peers', '1 · ↓ 2.5 MB/s'],
-    ['On the server', '42% of this file'],
-    ['Buffered', '12 s ahead'],
-    ['ffmpeg', '3.1x, paused far enough ahead'],
+    ['Encoder', 'libx264'],
   ])
 })

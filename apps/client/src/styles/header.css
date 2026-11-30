@@ -1,0 +1,18 @@
+/* The header on every page, two rows aligned with the page column: logo, main menu, status and Settings; then search.
+   It scrolls with the page. */
+.topbar { padding-top: var(--space-2); }
+.topbar > * { width: 100%; max-width: 960px; margin-inline: auto; padding-inline: 16px; }
+.player-page .topbar > * { max-width: 1200px; }
+.player-page .topbar { padding-bottom: var(--space-2); }
+body:has(> main.settings) .topbar > * { max-width: 760px; }
+.topbar-row { display: flex; align-items: center; gap: var(--space-2); }
+.brand { font-weight: 700; font-size: 1.0625rem; color: var(--accent); letter-spacing: -0.01em; margin-right: 4px; }
+.brand span { color: var(--fg); }
+.brand:hover { text-decoration: none; }
+/* The main menu is text, not buttons: quiet until pointed at, and underlined on the page it names */
+.mainnav { display: flex; gap: var(--space-4); margin-left: var(--space-3); }
+.mainnav a { display: flex; align-items: center; min-height: var(--target); color: var(--muted); font-size: 0.9375rem; font-weight: 500; text-underline-offset: 0.45em; text-decoration-thickness: 2px; }
+.mainnav a:hover { color: var(--fg); text-decoration: none; }
+.mainnav a[aria-current="page"] { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); }
+.topsearch { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.topsearch input { flex: 1; min-width: 0; }

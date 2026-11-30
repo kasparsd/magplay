@@ -11,9 +11,14 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">magplay</a>
-    <a class="navlink" href="/explore">Explore</a>
-    <form class="topsearch" action="/" role="search"><input name="q" type="search" placeholder="Search or paste a magnet link…" aria-label="Search"></form>
+    <div class="topbar-row">
+      <a class="brand" href="/"><span>mag</span>play</a>
+      <nav class="mainnav" aria-label="Main"><a href="/explore">Explore</a></nav>
+    </div>
+    <form class="topsearch" action="/" role="search">
+      <input name="q" type="search" placeholder="Search or paste a magnet link…" aria-label="Search" required>
+      <button class="button primary">Search</button>
+    </form>
   </header>
   <main>
     <p class="back"><a id="back" href="/explore">← Explore</a></p>
@@ -21,6 +26,10 @@
     <p id="status" class="status"></p>
     <section id="releases" hidden>
       <h2>Releases</h2>
+      <div id="filters" class="filters" role="group" aria-label="Filter releases"><button id="clear" type="button" class="button quiet" hidden>Clear filters</button></div>
+      <div class="list-summary">
+        <p id="matches" class="status"></p>
+      </div>
       <ul class="releases"></ul>
       <p class="truncated"></p>
     </section>

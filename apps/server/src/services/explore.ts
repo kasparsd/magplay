@@ -39,6 +39,17 @@ export interface Explore {
   cacheStats: () => { used: number, limit: number }
 }
 
+const MOST_VALUES = 50
+
+/** A comma-separated filter, checked, without duplicates and sorted so the same choice is one cache entry. */
+function list<T extends string | number> (value: string | null, parse: (value: string) => T | null): T[] | undefined {
+  if (!value) return undefined
+  const values = [...new Set(value.split(','))]
+  const parsed = values.map(parse)
+  if (values.length > MOST_VALUES || parsed.includes(null)) throw new HttpError(400, 'Bad filter')
+  return (parsed as T[]).sort()
+}
+
 const unavailable = (): HttpError => new HttpError(404, 'Explore needs BitMagnet. Set its address in Settings → Sources.')
 
 export function createExplore ({ url, timeoutMs, logger = noopLogger, metrics = noopMetrics, showAdult, createBrowser = u => createBitmagnetBrowser({ url: u, showAdult: showAdult ?? (() => false) }) }: ExploreOptions): Explore {
@@ -91,12 +102,9 @@ export function createExplore ({ url, timeoutMs, logger = noopLogger, metrics = 
       const type = query.get('type') || 'movie'
       if (!isContentType(type)) throw new HttpError(400, 'type must be a known content type')
       if (type === 'xxx' && !showAdultFn()) throw new HttpError(403, 'Adult content is disabled in Settings')
-      const genre = query.get('genre') || undefined
-      const year = query.get('year') ? Number(query.get('year')) : undefined
-      const resolution = query.get('res') || undefined
-      if ((genre && !/^[\w:.-]+$/.test(genre)) || (year !== undefined && !Number.isInteger(year)) || (resolution && !/^V\d+p$/.test(resolution))) {
-        throw new HttpError(400, 'Bad filter')
-      }
+      const genre = list(query.get('genre'), value => /^[\w:.-]+$/.test(value) ? value : null)
+      const year = list(query.get('year'), value => /^\d{1,4}$/.test(value) ? Number(value) : null)
+      const resolution = list(query.get('res'), value => /^V\d+p$/.test(value) ? value : null)
       return { type, genre, year, resolution, sort: query.get('sort') === 'added' ? 'added' : 'seeders', page: Math.max(1, Number(query.get('page')) || 1) }
     },
     browse (p) {

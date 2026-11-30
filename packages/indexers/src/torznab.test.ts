@@ -42,13 +42,13 @@ test('Jackett: raw magnet from magneturl, /dl/ proxy only when there is no magne
 
 test('numeric titles stay strings and items without a title or any link are dropped', () => {
   const xml = `<rss><channel>
-    <item><title>1917</title><guid isPermaLink="false">fedcba9876543210fedcba9876543210fedcba98</guid></item>
+    <item><title>1234</title><guid isPermaLink="false">fedcba9876543210fedcba9876543210fedcba98</guid></item>
     <item><guid>no title</guid></item>
     <item><title>No links at all</title><guid>https://example/details/1</guid></item>
   </channel></rss>`
   const results = parseTorznabFeed(xml, 'x')
   assert.equal(results.length, 1)
-  assert.equal(results[0]?.title, '1917')
+  assert.equal(results[0]?.title, '1234')
   assert.equal(results[0]?.infoHash, 'fedcba9876543210fedcba9876543210fedcba98')
 })
 

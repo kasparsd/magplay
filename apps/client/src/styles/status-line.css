@@ -1,0 +1,9 @@
+/* Status lines */
+/* One look for what the page tells you: plain text for progress and counts, one bordered card for an error or an empty list. */
+.status { min-height: 1.4em; overflow-wrap: anywhere; }
+p.status.error, p.status.empty { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+/* The action sits to the right of the message, and under it when there isn't room for both */
+p.status.error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); border-color: var(--bad); }
+p.status.error > span { flex: 1 1 18rem; min-width: 0; }
+p.status.error strong { display: block; color: var(--bad); }
+.status.problem { color: var(--bad); }

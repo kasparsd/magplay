@@ -4,7 +4,6 @@
 // menus stay open and focus stays put.
 import { icon } from './lib/icons.ts'
 import { releaseName } from './lib/naming.ts'
-import { performanceView } from './lib/performance.ts'
 import { fileLabel, fileRanges, isLocal, nothingToPlay, PlaybackController, playbackSignals, playRequested, sessionStatus } from './lib/playback-controller.ts'
 import type { Overlay } from './lib/playback-controller.ts'
 import { explainPlayback } from './lib/playback-status.ts'
@@ -15,6 +14,7 @@ import type { PlayerCommand } from './lib/player-keys.ts'
 import { SPEEDS, speedLabel } from './lib/player-speed.ts'
 import { audioTrackLabel, audioTrackName } from './lib/player-tracks.ts'
 import { layerBackground, seekHint, seekOutcome } from './lib/seek.ts'
+import { statsView } from './lib/stats-view.ts'
 import { $, copyButton, el, episodeLabel, fill, formatClock as clock, menu, menuChoice, menuHeading, menuSeparator, requireElement } from './lib/ui.ts'
 import type { Child } from './lib/ui.ts'
 import { baseName, playerApps, streamUrl, urls } from './lib/urls.ts'
@@ -23,6 +23,9 @@ import './lib/topbar.ts'
 
 const video = $<HTMLVideoElement>('#video')
 const stage = $('#stage')
+const theater = $('#theater')
+const stats = $('#stats')
+const details = requireElement('#details', HTMLDetailsElement)
 const seek = $<HTMLInputElement>('#seek')
 const [, , ih = '', idxPart] = location.pathname.split('/')
 const idx = Number(idxPart)
@@ -35,7 +38,7 @@ const linkButton = (label: string, href: string, primary?: boolean): HTMLAnchorE
 
 const { when, forget } = parts()
 /** View state the snapshot doesn't have. Kept here and written to the DOM, never read back from it. */
-const ui = { details: false, performance: false, keys: false }
+const ui = { details: false, stats: false, keys: false }
 
 const showPlaybackStatus = playbackStatusView($('#playback-status'), $('#playback-announcement'), name => {
   if (name === 'retry') return button('Try again', () => { player.retry() }, true)
@@ -61,9 +64,9 @@ function render (): void {
   when('audio', [s.info, s.audio], renderAudioMenu)
   when('subtitles', [s.subtitleOptions, s.subtitles], renderSubtitlesMenu)
   when('speed', [s.media.rate], renderSpeedMenu)
-  when('more', [s.file, s.media.pip, s.media.pipAllowed, s.media.rate], renderMore)
+  when('more', [s.file, s.media.pip, s.media.pipAllowed, s.media.rate, ui.stats], renderMore)
   if (ui.details) when('facts', [s.decision, s.file, s.info, s.audio, s.status], renderFacts)
-  if (ui.performance) when('performance', [s.history, s.decision], renderPerformance)
+  if (ui.stats) when('stats', [s.history, s.decision, s.status], renderStats)
   updateTimeline()
 }
 
@@ -94,8 +97,8 @@ function renderOverlay (overlay: Overlay | null): void {
         button('Cancel', () => { player.cancelCountdown() }))
     case 'missing':
       // Retrying can't help, so offer only the way back and hide the empty controls
-      ui.details = ui.performance = false
-      for (const sel of ['#title-actions', '#details', '#performance', '#chrome']) $(sel).hidden = true
+      ui.details = ui.stats = false
+      for (const sel of ['#title-actions', '#details', '#stats', '#chrome']) $(sel).hidden = true
       return card(overlay.message, linkButton('Back to files', urls.torrent(ih), true))
     case 'busy': case 'notice': case 'warn':
       return fill(box, el('div', { className: `toast ${overlay.kind}` }, overlay.text))
@@ -109,7 +112,7 @@ function renderTitle (): void {
   if (!t) return
   $('#back').textContent = `← ${t.name}`
   if (!file) return
-  // The title is the release's name and episode ("Fleabag · S01E01"); the file name is in Details
+  // The title is the release's name and episode ("Playback fixtures · S01E01"); the file name is in Details
   const title = [releaseName(t.name), episodeLabel(file)].filter(Boolean).join(' · ')
   $('#title').textContent = title
   document.title = `${title} · magplay`
@@ -129,15 +132,21 @@ function renderTitle (): void {
   }
 }
 
-/** The ⓘ panel: how this file is being played, and how the torrent is doing. */
+/** Details: how this file is being played. */
 function renderFacts (): void {
-  const rows = factRows({ decision: snap.decision, file: snap.file ?? undefined, info: snap.info, audio: snap.audio, status: snap.status, buffered: snap.media.ahead })
+  const rows = factRows({ decision: snap.decision, file: snap.file ?? undefined, info: snap.info, audio: snap.audio, status: snap.status })
   fill($('#facts'), ...rows.flatMap(([k, value]) => [el('dt', { textContent: k }), el('dd', { textContent: value })]))
 }
 
-/** Redrawn on each poll, only while the disclosure is open. */
-function renderPerformance (): void {
-  fill($('#performance'), ...performanceView(snap.history, { direct: isLocal(snap.decision) }))
+/** Redrawn on each poll, only while Stats is open. */
+function renderStats (): void {
+  const { history, decision, status } = snap
+  const session = status?.session
+  fill($('#stats-body'), ...statsView(history, {
+    direct: isLocal(decision),
+    onServer: status?.loaded ? status.file?.progress : undefined,
+    finished: !!session && !session.running && !session.paused,
+  }))
 }
 
 // Chrome menus open upward and stay inside the stage, so they work in fullscreen too
@@ -194,6 +203,7 @@ function renderMore (): void {
           menuSeparator(),
         ]
       : []),
+    el('button', { type: 'button', textContent: ui.stats ? 'Hide stats' : 'Show stats', onclick: () => { showStats(!ui.stats) } }),
     pip && el('button', { type: 'button', textContent: snap.media.pip ? 'Exit picture in picture' : 'Picture in picture', onclick: () => { player.togglePip() } }),
     el('button', { type: 'button', textContent: 'Keyboard shortcuts', onclick: () => { showKeys(true) } }),
     narrow(menuSeparator()),
@@ -352,7 +362,7 @@ $<HTMLInputElement>('#volume').addEventListener('input', e => { player.setVolume
 
 function toggleFullscreen (): void {
   if (document.fullscreenElement) document.exitFullscreen().catch(console.error)
-  else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {})
+  else if (theater.requestFullscreen) theater.requestFullscreen().catch(() => {})
   else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.() // iPhone: only the video element can go fullscreen
 }
 function renderFullscreen (): void {
@@ -388,6 +398,7 @@ const commands: Record<PlayerCommand, () => void> = {
   next: () => { player.playNext() },
   slower: () => { player.stepSpeed(-1) },
   faster: () => { player.stepSpeed(1) },
+  stats: () => { showStats(!ui.stats) },
 }
 
 // Keys. Ignored while typing; Space and Enter keep their usual meaning on buttons and links.
@@ -400,41 +411,64 @@ document.addEventListener('keydown', e => {
   wake()
   if (e.key === '?') { showKeys(); return }
   if (ui.keys) return // the dialog owns the keyboard while it is open
-  if (nothingToPlay(snap)) return
   const command = keyCommand(e.key)
-  if (!command) return
+  // Stats is most wanted when playback is stuck, so it works with nothing to play
+  if (!command || (nothingToPlay(snap) && command !== 'stats') || (command === 'stats' && $('#title-actions').hidden)) return
   e.preventDefault() // no page scroll, and the seek slider doesn't also move by one step
   commands[command]()
 })
 
-/** ⓘ Details and other disclosures under the title row: a button that shows and hides its panel. */
-function disclosure (toggle: HTMLElement, panel: HTMLElement, key: 'details' | 'performance', part: string): void {
-  toggle.addEventListener('click', () => {
-    ui[key] = !ui[key]
-    panel.hidden = !ui[key]
-    toggle.setAttribute('aria-expanded', String(ui[key]))
-    forget(part)
-    render()
-  })
+// Stats and Details ---------------------------------------------------------
+
+function showStats (open: boolean): void {
+  // Focus inside the panel would be lost with it
+  if (!open && stats.contains(document.activeElement)) $('#stats-toggle').focus()
+  ui.stats = open
+  stats.hidden = !open
+  $('#stats-toggle').setAttribute('aria-expanded', String(open))
+  forget('stats')
+  render()
 }
-disclosure($('#details-toggle'), $('#details'), 'details', 'facts')
-disclosure($('#perf-toggle'), $('#performance'), 'performance', 'performance')
+$('#stats-toggle').addEventListener('click', () => { showStats(!ui.stats) })
+$('#stats-close').addEventListener('click', () => { showStats(false) })
+fill($('#stats-close'), icon('close'))
+details.addEventListener('toggle', () => {
+  ui.details = details.open
+  forget('facts')
+  render()
+})
+
+// Stats sits beside the video where there is room for both (and so goes fullscreen with it), else under the title row
+const statsBeside = matchMedia('(min-width: 900px) and (min-height: 501px)')
+function placeStats (): void {
+  if (statsBeside.matches) theater.append(stats)
+  else details.before(stats)
+}
+statsBeside.addEventListener('change', placeStats)
+placeStats()
 
 // Theater layout: the stage takes the largest box that fits the band's width and the viewport height
-// left by the top bar and the title row (see #stage in style.css). Phones in landscape give the video
-// the whole height under the top bar; the title row is one scroll away.
+// left by the header and the title row (see #stage in styles/player.css). Short screens (phones in landscape)
+// give the video the whole height: playing scrolls it into view, and the header and title row are one scroll away.
+const shortScreen = matchMedia('(max-height: 500px)')
 const landscapePhone = matchMedia('(orientation: landscape) and (max-height: 500px)')
 function fitStage (): void {
   const root = document.documentElement.style
-  root.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`)
+  root.setProperty('--topbar-h', shortScreen.matches ? '0px' : `${$('.topbar').offsetHeight}px`)
   root.setProperty('--title-row-h', landscapePhone.matches ? '0px' : `${$('#titlerow').offsetHeight}px`)
 }
-// The top bar's status button changes width as checks come in, which can wrap the bar on a phone
+// The header's status button changes width as checks come in, which can wrap the bar on a phone
 const rowObserver = new ResizeObserver(fitStage)
 rowObserver.observe($('#titlerow'))
 rowObserver.observe($('.topbar'))
 addEventListener('resize', fitStage)
 fitStage()
+/** On a short screen the header would push the controls below the fold, so the stage takes the screen. */
+function showStage (): void {
+  if (shortScreen.matches && !document.fullscreenElement) $('#stage').scrollIntoView({ block: 'start' })
+}
+showStage()
+$('#video').addEventListener('play', showStage)
 
 addEventListener('pagehide', () => { player.suspend() })
 addEventListener('pageshow', e => { if (e.persisted) player.activate() })

@@ -75,6 +75,7 @@ test('recently opened rows keep the playability labels and their layout on a pho
       badges: ['1080p', 'H.264', 'AAC', 'WEB-DL'],
       likelyDirect: true,
       playbackEffort: 'direct',
+      format: { resolution: '1080p', video: 'h264', tenBit: false, audio: ['aac'], container: null },
       warning: null,
     }]
   }))
@@ -87,7 +88,7 @@ test('recently opened rows keep the playability labels and their layout on a pho
 })
 
 test('without a search source, the search box asks for a magnet link', async ({ page, app }) => {
-  await page.route('**/api/status', route => route.fulfill({ json: { level: 'error', checks: [{ id: 'sources', label: 'Sources', required: true, level: 'error' }] } }))
+  await page.route('**/api/status', route => route.fulfill({ json: { level: 'error', checks: [{ id: 'sources', label: 'Sources', required: true, level: 'error' }], playback: { serverConversion: true, transcoding: false } } }))
   await page.route('**/api/recent', route => route.fulfill({ json: [] }))
   await page.goto(app.origin)
   await expect(page.locator('#search input[name="q"]')).toHaveAttribute('placeholder', 'Paste a magnet link…')

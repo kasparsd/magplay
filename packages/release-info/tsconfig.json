@@ -4,5 +4,10 @@
     "types": [
       "node"
     ]
-  }
+  },
+  "references": [
+    {
+      "path": "../api-contract"
+    }
+  ]
 }

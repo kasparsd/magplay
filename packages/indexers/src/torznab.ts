@@ -3,6 +3,7 @@ import { XMLParser } from 'fast-xml-parser'
 import { SourceError } from './errors.ts'
 import { asArray, asRecord, asString, isRecord, readText, release, request, statusError } from './release.ts'
 import type { Fetch, Release } from './release.ts'
+import { SOURCE_LIMIT } from './source.ts'
 import type { CheckOptions, SearchOptions, Source } from './source.ts'
 
 const parser = new XMLParser({
@@ -41,7 +42,7 @@ export function createTorznabSource ({ name, url, apiKey }: TorznabOptions, { fe
       const u = new URL(url)
       u.searchParams.set('t', 'search') // never tvsearch+season/ep: it hides season packs
       u.searchParams.set('q', q)
-      u.searchParams.set('limit', '100')
+      u.searchParams.set('limit', String(SOURCE_LIMIT))
       if (cat) u.searchParams.set('cat', cat)
       if (apiKey) u.searchParams.set('apikey', apiKey)
       // Torznab servers report bad keys etc. as <error code description> with a 4xx status

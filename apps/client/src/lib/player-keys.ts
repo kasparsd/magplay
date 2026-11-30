@@ -1,5 +1,5 @@
 // The Player's keys. The page decides when keys are ignored (typing, buttons) and what each command does.
-export type PlayerCommand = 'playPause' | 'back' | 'forward' | 'volumeUp' | 'volumeDown' | 'mute' | 'fullscreen' | 'subtitles' | 'next' | 'slower' | 'faster'
+export type PlayerCommand = 'playPause' | 'back' | 'forward' | 'volumeUp' | 'volumeDown' | 'mute' | 'fullscreen' | 'subtitles' | 'next' | 'slower' | 'faster' | 'stats'
 
 const KEYS: Record<string, PlayerCommand> = {
   ' ': 'playPause',
@@ -18,6 +18,7 @@ const KEYS: Record<string, PlayerCommand> = {
   f: 'fullscreen',
   c: 'subtitles',
   n: 'next',
+  i: 'stats',
   '<': 'slower',
   '>': 'faster',
 }

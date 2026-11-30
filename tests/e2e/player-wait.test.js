@@ -116,7 +116,7 @@ test('short landscape waits keep recovery and details reachable in fullscreen', 
     await page.goto(app.player(remux))
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('stage')
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
     await expect(step(page, 'browser')).toBeInViewport()
     await explanation(page).locator('.playback-why summary').click()
     await expect(explanation(page).locator('.playback-facts')).toContainText('File on the server')
@@ -154,7 +154,7 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
         // Both actions are reachable without scrolling the panel
         const targets = explanation(page).locator('.actions a, .playback-why > summary')
         // Compact like the page's own buttons or smaller, and still tappable over a height of 44 px
-        const pageButton = (await page.getByRole('button', { name: 'Performance' }).boundingBox()).height
+        const pageButton = (await page.getByRole('button', { name: 'Stats' }).boundingBox()).height
         for (const target of await targets.all()) {
           const size = await target.boundingBox()
           expect(size.height).toBeLessThanOrEqual(pageButton)
@@ -199,7 +199,7 @@ test('a wait’s actions work inside fullscreen on a phone-sized window', async 
     await page.goto(app.player(remux))
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('stage')
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
     await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
     await expect(explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')

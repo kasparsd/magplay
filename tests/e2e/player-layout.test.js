@@ -41,8 +41,8 @@ for (const { name, file, width: videoWidth, ratio } of files) {
   })
 }
 
-// Phone portrait and landscape both leave the stage under 600 px wide
-for (const { width, height } of [{ width: 375, height: 812 }, { width: 812, height: 375 }]) {
+// A phone in portrait and a small one in landscape leave the stage under 600 px wide
+for (const { width, height } of [{ width: 375, height: 812 }, { width: 568, height: 320 }]) {
   test(`below 600 px of stage the chrome drops ±10 s, volume and Speed, and keeps 40 px targets at ${width}×${height}`, async ({ page, app }) => {
     await page.setViewportSize({ width, height })
     await openPlayer(page, app, direct)
@@ -74,11 +74,13 @@ test('the title row names the release and episode; the file name moves into Deta
   await openPlayer(page, app, direct)
   await expect(page.locator('h1')).toHaveText('Playback fixtures · S01E01')
   await expect(page.locator('#back')).toHaveText('← Playback fixtures')
-  await page.getByRole('button', { name: 'ⓘ Details' }).click()
+  await expect(page.locator('#facts')).toBeHidden()
+  await page.locator('#details > summary').click()
   await expect(page.locator('#facts')).toContainText('Playback.S01E01.mp4')
   // A readable container name, not the probe's id
   await expect(page.locator('#facts dt:text-is("Container") + dd')).toHaveText('MP4')
-  await expect(page.getByRole('button', { name: 'ⓘ Details' })).toHaveAttribute('aria-expanded', 'true')
+  // Live numbers are in Stats, not here
+  await expect(page.locator('#facts dt:text-is("Peers")')).toHaveCount(0)
 })
 
 test('the Player has the status button and Settings gear in its top bar, and the video still fits', async ({ page, app }) => {

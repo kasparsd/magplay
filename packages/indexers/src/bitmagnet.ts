@@ -15,7 +15,7 @@ const SEARCH = `query($input: TorrentContentSearchQueryInput!) { torrentContent 
 
 // Counts are slow on a big index (tens of seconds for TV), so they're a separate, cacheable query.
 // Within its default aggregation budget BitMagnet answers some counts with Postgres planner estimates, which can be off
-// by 100× (film genres: Drama ≈675 against an exact 82,587). Exact ones cost 35–50 s per type and starve searches while
+// by 100× (one genre: Drama ≈675 against an exact 82,587). Exact ones cost 35–50 s per type and starve searches while
 // they run, so the budget stays and estimated counts are marked for the page to leave out.
 const FACETS = `query($input: TorrentContentSearchQueryInput!) { torrentContent { search(input: $input) {
   aggregations { genre { value label count isEstimate } releaseYear { value count isEstimate } videoResolution { value count isEstimate } } } } }`
@@ -193,7 +193,7 @@ export function toRelease (item: BitmagnetItem): ExploreRelease {
   }
 }
 
-/** What the pages need to know about a film or show. */
+/** What the pages need to know about a title. */
 export function toTitle (content: BitmagnetContent): ExploreTitleInfo {
   return {
     type: content.type,
@@ -212,7 +212,7 @@ export function toTitle (content: BitmagnetContent): ExploreTitleInfo {
 // Adult content goes by BitMagnet's own classification
 const shown = (item: BitmagnetItem, showAdult = false): boolean => !(item.contentType === 'xxx' && !showAdult) && !(item.content?.adult === true && !showAdult)
 
-/** One entry per film or show, in the order BitMagnet returned them, skipping unmatched and adult releases. */
+/** One entry per title, in the order BitMagnet returned them, skipping unmatched and adult releases. */
 export function groupTitles (items: BitmagnetItem[], showAdult = false): ExploreTitle[] {
   const groups = new Map<string, { title: ExploreTitleInfo, releases: ExploreRelease[] }>()
   for (const item of items) {
@@ -231,11 +231,12 @@ export function groupTitles (items: BitmagnetItem[], showAdult = false): Explore
   })
 }
 
+/** Values within one list widen the result: any of those genres, years or resolutions. */
 export interface FacetFilter {
   type?: ContentType
-  genre?: string | undefined
-  year?: number | undefined
-  resolution?: string | undefined
+  genre?: string[] | undefined
+  year?: number[] | undefined
+  resolution?: string[] | undefined
 }
 
 export interface BrowseOptions extends FacetFilter {
@@ -251,29 +252,30 @@ export interface TitleQuery {
   year?: string | number | null
 }
 
-type GraphqlFacets = Record<string, { filter?: string[], aggregate?: true }>
+type GraphqlFacets = Record<string, { filter?: string[], aggregate?: true, logic?: 'or' }>
 
 /** GraphQL facet filters. BitMagnet's Year is a string scalar. */
 function filterFacets ({ type = 'movie', genre, year, resolution }: FacetFilter): GraphqlFacets {
   return {
     contentType: { filter: [type] },
-    ...(genre && { genre: { filter: [genre] } }),
-    ...(year && { releaseYear: { filter: [String(year)] } }),
-    ...(resolution && { videoResolution: { filter: [resolution] } }),
+    // BitMagnet matches every genre unless told otherwise; years and resolutions always match any
+    ...(genre?.length && { genre: { filter: genre, logic: 'or' as const } }),
+    ...(year?.length && { releaseYear: { filter: year.map(String) } }),
+    ...(resolution?.length && { videoResolution: { filter: resolution } }),
   }
 }
 
 export interface BitmagnetBrowser {
   /** A cheap request for the status menu: GraphQL answers at all. */
   check: (options?: CheckOptions) => Promise<void>
-  /** A page of titles. Filters: genre (e.g. tmdb:35), year, resolution (e.g. V1080p); sort 'seeders' or 'added'. */
+  /** A page of titles. Filters: genres (e.g. tmdb:35), years, resolutions (e.g. V1080p); sort 'seeders' or 'added'. */
   browse: (options?: BrowseOptions, request?: CheckOptions) => Promise<{ titles: ExploreTitle[], hasMore: boolean }>
   /** How many releases each genre, year and resolution has under the current filters. Slow; cache it. */
   facets: (filter?: FacetFilter, request?: CheckOptions) => Promise<Facets>
   /** The newest releases, matched or not (adult ones hidden). */
   latest: (options?: { type?: ContentType, limit?: number }, request?: CheckOptions) => Promise<LatestRelease[]>
   /**
-   * A film or show with its releases, found by searching its name and keeping exact matches.
+   * A title with its releases, found by searching its name and keeping exact matches.
    * Only the TITLE_SEARCH_LIMIT most-seeded search hits are read; `truncated` says there were more.
    */
   title: (query: TitleQuery, request?: CheckOptions) => Promise<TitleReleases | null>
@@ -319,6 +321,7 @@ export function createBitmagnetBrowser ({ url, showAdult }: { url: string, showA
     async facets ({ type = 'movie', genre, year, resolution } = {}, { signal } = {}) {
       const facets = filterFacets({ type, genre, year, resolution })
       for (const name of ['genre', 'releaseYear', 'videoResolution']) facets[name] = { ...facets[name], aggregate: true }
+      facets.genre!.logic = 'or'
       const agg = (await search({ input: { facets, limit: 1, cached: true } }, signal, FACETS)).aggregations
       // Any count still estimated is marked, so the page can say so instead of showing it as exact
       const entry = ({ value, count, isEstimate }: Aggregation): FacetCount => ({ value, count, ...(isEstimate && { estimate: true as const }) })

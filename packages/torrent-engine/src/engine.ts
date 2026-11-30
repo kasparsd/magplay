@@ -63,7 +63,7 @@ const PLAYBACK_UPLOAD_BYTES_PER_SEC = 128 * 1024
 /** A seeded torrent with no peers and no upload for this long is unloaded; its data stays. */
 const SEED_IDLE_MS = 24 * 60 * 60_000
 /**
- * A torrent used this recently is not deleted. Players read in bursts, so a film being watched often has no stream open;
+ * A torrent used this recently is not deleted. Players read in bursts, so a video being watched often has no stream open;
  * the player's status poll keeps it in use, and a background tab may be throttled to one poll a minute.
  */
 const RECENT_USE_MS = 2 * 60_000

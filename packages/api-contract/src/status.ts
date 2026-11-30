@@ -25,10 +25,22 @@ export interface StatusCheck {
   at?: number
 }
 
-/** GET /api/status. */
-export interface StatusResponse {
+/** What the server does for a file the browser can't play as it is. */
+export interface PlaybackSupport {
+  /** ffmpeg runs, so the server converts audio and containers. Without it, only repackaging happens. */
+  serverConversion: boolean
+  /** Video is re-encoded when the browser can't decode it. */
+  transcoding: boolean
+}
+
+export interface StatusSummary {
   level: StatusLevel
   checks: StatusCheck[]
+}
+
+/** GET /api/status. */
+export interface StatusResponse extends StatusSummary {
+  playback: PlaybackSupport
 }
 
 const SEVERITY: Record<StatusLevel, number> = { error: 3, warn: 2, unknown: 1, ok: 0 }

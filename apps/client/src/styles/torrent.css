@@ -1,0 +1,26 @@
+/* Torrent page */
+p.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+p.actions:empty { display: none; }
+ul.files { list-style: none; margin: 0; padding: 0; }
+li.file { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+li.file .main { flex: 1; min-width: 0; }
+li.file .label { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+li.file .filename { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+li.file .badge { margin-left: 8px; }
+@media (max-width: 560px) { li.file .badge { display: table; margin: 2px 0 0; } }
+a.play { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--bg); font-size: 0.75rem; }
+a.play:hover { text-decoration: none; filter: brightness(1.1); }
+details.file-menu > summary { padding: 2px 8px; border-radius: 6px; color: var(--muted); font-weight: 700; }
+details.file-menu > summary:hover, details.file-menu[open] > summary { background: var(--hover); }
+details.others { margin-top: 8px; color: var(--muted); }
+details.others > summary { cursor: pointer; padding: 6px 0; }
+.live { margin: 8px 0; font-size: 0.8125rem; color: var(--muted); }
+.live details > summary { cursor: pointer; padding: 2px 0; font-variant-numeric: tabular-nums; }
+.live p { margin: 0; }
+table.peers { font-size: 0.75rem; font-variant-numeric: tabular-nums; margin-top: 4px; }
+table.peers th, table.peers td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+table.peers td:first-child, table.peers th:first-child { text-align: left; white-space: nowrap; }
+table.peers td:nth-child(2), table.peers th:nth-child(2) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+table.peers tr.choking { opacity: 0.55; }
+.bar { height: 3px; margin-top: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.5s; }

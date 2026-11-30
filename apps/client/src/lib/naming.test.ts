@@ -14,8 +14,8 @@ test('human language names and audio formats', () => {
 })
 
 test('release names lose years, episodes and technical tags', () => {
-  assert.equal(releaseName('Fleabag.S01.1080p.BluRay.x264-SHORTBREHD'), 'Fleabag')
-  assert.equal(releaseName('Fleabag.S01E01.1080p.BluRay.x264-SHORTBREHD.mkv'), 'Fleabag')
+  assert.equal(releaseName('Open.Content.S01.1080p.BluRay.x264-OpenContent'), 'Open Content')
+  assert.equal(releaseName('Open.Content.S01E01.1080p.BluRay.x264-OpenContent.mkv'), 'Open Content')
   assert.equal(releaseName('Big_Buck_Bunny_(2008)_1080p.mov'), 'Big Buck Bunny')
   assert.equal(releaseName('[Group] Some Show - 03 [1080p].mkv'), 'Some Show - 03')
   assert.equal(releaseName('Sintel.2010.2160p.UHD.HEVC'), 'Sintel')

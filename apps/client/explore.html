@@ -11,43 +11,20 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">magplay</a>
-    <a class="navlink" href="/explore" aria-current="page">Explore</a>
-    <form class="topsearch" action="/" role="search"><input name="q" type="search" placeholder="Search or paste a magnet link…" aria-label="Search"></form>
+    <div class="topbar-row">
+      <a class="brand" href="/"><span>mag</span>play</a>
+      <nav class="mainnav" aria-label="Main"><a href="/explore" aria-current="page">Explore</a></nav>
+    </div>
+    <form class="topsearch" action="/" role="search">
+      <input name="q" type="search" placeholder="Search or paste a magnet link…" aria-label="Search" required>
+      <button class="button primary">Search</button>
+    </form>
   </header>
   <main>
-    <form id="filters" class="toolbar">
-      <select name="type" aria-label="Type">
-        <optgroup label="Video">
-          <option value="movie" selected>Movies</option>
-          <option value="tv_show">TV shows</option>
-        </optgroup>
-        <optgroup label="Audio">
-          <option value="music">Music</option>
-          <option value="audiobook">Audiobooks</option>
-        </optgroup>
-        <optgroup label="Reading">
-          <option value="ebook">Books</option>
-          <option value="comic">Comics</option>
-        </optgroup>
-        <optgroup label="Software">
-          <option value="game">Games</option>
-          <option value="software">Software</option>
-        </optgroup>
-        <optgroup label="Other">
-          <option value="xxx">Adult</option>
-          <option value="unknown">Uncategorized</option>
-        </optgroup>
-      </select>
-      <div class="seg" role="radiogroup" aria-label="Sort">
-        <label><input type="radio" aria-label="Most seeded" name="sort" value="seeders" checked><span>Most seeded</span></label>
-        <label><input type="radio" aria-label="Newest" name="sort" value="added"><span>Newest</span></label>
-      </div>
-      <select name="year" aria-label="Year"><option value="">Any year</option></select>
-      <select name="res" aria-label="Quality"><option value="">Any quality</option></select>
-    </form>
-    <div id="genres" class="chips" role="group" aria-label="Genre"></div>
-    <p id="status" class="status"></p>
+    <div id="filters" class="filters" role="group" aria-label="Filter Explore"><button id="clear" type="button" class="button quiet" hidden>Clear filters</button></div>
+    <div class="list-summary">
+      <p id="status" class="status"></p>
+    </div>
     <div id="tiles" class="tiles"></div>
     <p class="actions"><button id="more" type="button" class="button" hidden>Show more</button></p>
     <section id="latest" hidden>

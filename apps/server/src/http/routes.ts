@@ -8,7 +8,7 @@ import type { HlsSessions } from '@magplay/playback'
 import type { TorrentEngine } from '@magplay/torrent-engine'
 import type {
   DebugInfo, ExploreFacets, ExploreResponse, LatestRelease, PlaybackDecision, ProbeResult, RecentTorrent, SearchResponse, SettingsErrorResponse,
-  SettingsResponse, StatusCheck, StatusResponse, TitleResponse, TorrentInfo, TorrentStatus,
+  PlaybackSupport, SettingsResponse, StatusCheck, StatusResponse, TitleResponse, TorrentInfo, TorrentStatus,
 } from '@magplay/api-contract'
 import { sourceConfigs } from '../config.ts'
 import type { SettingsStore } from '../settings-store.ts'
@@ -41,6 +41,7 @@ export interface RouteDeps {
   settings: SettingsStore
   status: StatusRegistry
   checks: StatusChecks
+  playbackSupport: () => PlaybackSupport
 }
 
 /**
@@ -67,11 +68,11 @@ const requestOrigin = (req: IncomingMessage): string =>
 
 const index = (value: string): number => Number(value)
 
-export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles, settings, status, checks, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
+export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
   return [
 
     // Settings, status and debugging
-    route('GET', '/api/status', async ({ res }) => json<StatusResponse>(res, 200, await status.snapshot())),
+    route('GET', '/api/status', async ({ res }) => json<StatusResponse>(res, 200, { ...await status.snapshot(), playback: playbackSupport() })),
     route('GET', '/api/settings', ({ res }) => json<SettingsResponse>(res, 200, settings.response())),
     route('PATCH', '/api/settings', async ({ req, res }) => {
       const result = settings.update(await readJson(req))

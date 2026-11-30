@@ -1,5 +1,8 @@
-// File-kind detection, episode parsing and release-title badges. Pure helpers:
+// File-kind detection, episode parsing, release-title badges and playback estimates. Pure helpers:
 // strings and file lists in, data out. No I/O, no Node APIs, no indexer or HTTP knowledge.
+import type { ReleaseFormat } from '@magplay/api-contract'
+
+export * from './playability.ts'
 
 /** A torrent's file as this package needs it: a name, a path and a size. */
 export interface InputFile {
@@ -40,6 +43,8 @@ export interface TitleBadges {
   likelyDirect: boolean
   /** Relative ffmpeg effort to make it playable: direct (none), remux (cheap), transcode (expensive), or null when it isn't video. */
   playbackEffort: PlaybackEffort | null
+  /** What the name says about the video, for playability() and filtering. */
+  format: ReleaseFormat
   /** A note for programs and archives, or null. */
   warning: string | null
 }
@@ -65,7 +70,7 @@ export function detectEpisode (path: string, torrentName = ''): Episode {
 
 /** The torrent's files with video/subtitle/program flags and episode numbers, playable videos first. */
 export function listFiles (torrent: TorrentLike): ListedFile[] {
-  // Skip samples, extras and small files, unless that leaves nothing (a torrent that is just a trailer or a short film)
+  // Skip samples, extras and small files, unless that leaves nothing (a torrent that is just a trailer or a short clip)
   const all = torrent.files.filter(f => VIDEO_EXT.test(f.name))
   const main = all.filter(f => !EXTRAS.test(f.path))
   const videos = main.length ? main : all
@@ -100,10 +105,14 @@ const MP4_EXT = /\.(mp4|m4v)$/i
 const OTHER_VIDEO = /\b(xvid|divx|mpeg-?[24]|vp9|vc-?1)\b/i
 
 const RULES: ReadonlyArray<readonly [kind: 'res' | 'video' | 'hdr' | 'tenBit' | 'audio' | 'source', re: RegExp, label: string]> = [
-  ['res', /\b(2160p|4k|uhd)\b/i, '2160p'],
+  // The first match wins: a stated line count beats "4K" or "UHD" ("4K Remaster 1080p" is 1080p)
+  ['res', /\b2160p\b/i, '2160p'],
+  ['res', /\b1440p\b/i, '1440p'],
   ['res', /\b1080[pi]\b/i, '1080p'],
   ['res', /\b720p\b/i, '720p'],
-  ['res', /\b(480p|576p|dvdrip|sd)\b/i, '480p'],
+  ['res', /\b(480p|576p)\b/i, '480p'],
+  ['res', /\b(4k|uhd)\b/i, '2160p'],
+  ['res', /\b(dvdrip|sd)\b/i, '480p'],
   ['video', /\b(x\.?264|h\.?264|avc)\b/i, 'H.264'],
   ['video', /\b(x\.?265|h\.?265|hevc)\b/i, 'HEVC'],
   ['video', /\bav1\b/i, 'AV1'],
@@ -120,6 +129,11 @@ const RULES: ReadonlyArray<readonly [kind: 'res' | 'video' | 'hdr' | 'tenBit' | 
   ['source', /\bweb-?dl\b/i, 'WEB-DL'],
   ['source', /\bwebrip\b/i, 'WEBRip'],
 ]
+
+const RESOLUTIONS: Record<string, ReleaseFormat['resolution']> = { '2160p': '2160p', '1440p': '1440p', '1080p': '1080p', '720p': '720p', '480p': 'sd' }
+const VIDEO: Record<string, ReleaseFormat['video']> = { 'H.264': 'h264', HEVC: 'hevc', AV1: 'av1' }
+const AUDIO: Record<string, ReleaseFormat['audio'][number]> = { AAC: 'aac', AC3: 'ac3', 'E-AC3': 'eac3', DTS: 'dts', TrueHD: 'truehd' }
+const CONTAINERS: Record<string, ReleaseFormat['container']> = { mp4: 'mp4', m4v: 'mp4', mov: 'mp4', webm: 'webm', mkv: 'matroska', ts: 'mpegts', m2ts: 'mpegts', mts: 'mpegts' }
 
 /** Badges parsed from a release title, a note for programs and archives, and a title-only playback estimate. */
 export function badges (title: string): TitleBadges {
@@ -154,7 +168,17 @@ export function badges (title: string): TitleBadges {
       playbackEffort = 'transcode'
     }
   }
+  const extension = title.match(VIDEO_EXT)?.[1]?.toLowerCase()
+  const unbadged = words.match(OTHER_VIDEO)?.[1]?.toLowerCase()
+  const format: ReleaseFormat = {
+    resolution: RESOLUTIONS[found.res ?? ''] ?? null,
+    video: VIDEO[found.video ?? ''] ?? (unbadged ? (unbadged === 'vp9' ? 'vp9' : 'other') : plainMp4 ? 'h264' : null),
+    tenBit: !!found.tenBit,
+    audio: (found.audio ?? []).flatMap(label => AUDIO[label] ?? []),
+    container: extension ? CONTAINERS[extension] ?? 'other' : null,
+  }
   return {
+    format,
     badges: labels.filter((label): label is string => label !== undefined),
     likelyDirect: playbackEffort === 'direct',
     playbackEffort,

@@ -1,9 +1,12 @@
-// The explore page, /explore?type=&genre=&year=&res=&sort=: films and shows from BitMagnet, one tile per title.
+// The explore page, /explore?type=&genre=&year=&res=&sort=: titles from BitMagnet, one tile each.
+// Genre, year and quality take comma-separated lists: any of them matches.
 import './lib/topbar.ts'
 import type { ExploreFacets, ExploreResponse, ExploreTitle, FacetCount, LatestRelease } from '@magplay/api-contract'
 import { api } from './lib/api.ts'
+import { filterMenu } from './lib/filter-menu.ts'
+import type { FilterOption } from './lib/filter-menu.ts'
 import { takeLatest } from './lib/resource.ts'
-import { $, count, el, fill, posterTile, releaseRow, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
+import { $, count, el, fill, loading, posterTile, recall, releaseRow, remember, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
 import { urlState } from './lib/url-state.ts'
 import type { StateOf } from './lib/url-state.ts'
 import { urls } from './lib/urls.ts'
@@ -22,16 +25,17 @@ const url = urlState(schema)
 const beginBrowse = takeLatest()
 const beginFacets = takeLatest()
 const beginLatest = takeLatest()
-const form = requireElement('#filters', HTMLFormElement)
-const field = <E extends Element | RadioNodeList>(name: string): E => form.elements.namedItem(name) as E
-const typeSelect = field<HTMLSelectElement>('type')
-const yearSelect = field<HTMLSelectElement>('year')
-const resSelect = field<HTMLSelectElement>('res')
-const sortRadios = field<RadioNodeList>('sort')
 const status = $('#status')
+const clear = requireElement('#clear', HTMLButtonElement)
 let filters = url.get()
 let page = 1
 let shown = new Set<string>() // titles already on the page, so "Show more" doesn't repeat them
+
+const choices = (...pairs: Array<[value: string, label: string]>): FilterOption[] => pairs.map(([value, label]) => ({ value, label }))
+const TYPES = choices(['movie', 'Movies'], ['tv_show', 'TV shows'], ['music', 'Music'], ['audiobook', 'Audiobooks'], ['ebook', 'Books'],
+  ['comic', 'Comics'], ['game', 'Games'], ['software', 'Software'], ['xxx', 'Adult'], ['unknown', 'Uncategorized'])
+const SORTS = choices(['seeders', 'Most seeded'], ['added', 'Newest'])
+const split = (value: string): string[] => value.split(',').filter(Boolean)
 
 const RESOLUTIONS: Record<string, string> = { V2160p: '4K', V1440p: '1440p', V1080p: '1080p', V720p: '720p', V576p: '576p', V480p: '480p' }
 
@@ -47,34 +51,54 @@ function renderTile (t: ExploreTitle): HTMLAnchorElement {
         t.seeders != null && el('span', { className: 'badge', textContent: count(t.seeders, 'seeder') }))))
 }
 
-// BitMagnet's estimated counts can be 100× off (film genres), so only exact ones are shown
+// BitMagnet's estimated counts can be 100× off (some genre counts), so only exact ones are shown
 const exact = (o: FacetCount): string => o.estimate || o.count == null ? '' : o.count.toLocaleString()
-const optionLabel = (label: string, o: FacetCount): string => exact(o) ? `${label} (${exact(o)})` : label
-const TOP_GENRES = 14
 
-/** Genre chips, year and quality options, from BitMagnet's counts for the current filters. */
-function renderFacets ({ genres, years, resolutions }: ExploreFacets): void {
-  const chip = (label: string, value: string): HTMLButtonElement => el('button', {
-    type: 'button',
-    className: `chip${filters.genre === value ? ' on' : ''}`,
-    textContent: label,
-    ariaPressed: String(filters.genre === value),
-    onclick: () => { apply({ genre: value }) },
-  })
-  // The chosen genre always has a chip, even when it isn't among the most common ones
-  const top = genres.slice(0, TOP_GENRES)
-  const chosen = filters.genre && !top.some(g => g.value === filters.genre) && (genres.find(g => g.value === filters.genre) ?? { value: filters.genre, label: filters.genre, count: 0, estimate: true as const })
-  fill($('#genres'), chip('All genres', ''), ...[...top, chosen].flatMap(g => g ? [chip(exact(g) ? `${g.label} ${exact(g)}` : g.label ?? '', String(g.value))] : []))
-  const options = (select: HTMLSelectElement, list: FacetCount[], label: (o: FacetCount) => string): void => {
-    const current = filters[select.name as 'year' | 'res']
-    const choices = list.map(o => new Option(label(o), String(o.value)))
-    if (current && !list.some(o => String(o.value) === current)) choices.unshift(new Option(current, current))
-    fill(select, select.options[0], ...choices)
-    select.value = current
-  }
-  options(yearSelect, years.slice(0, 40), y => optionLabel(String(y.value), y))
+// One query for each change of filters: several choices apply when their dialog closes
+const type = filterMenu({ name: 'Type', bare: true, onChange: ([value = 'movie']) => { apply({ type: value }) } })
+const several = (name: string, key: 'genre' | 'year' | 'res'): ReturnType<typeof filterMenu> =>
+  filterMenu({ name, multiple: true, onClose: true, onChange: values => { apply({ [key]: values.join(',') }) } })
+const genre = several('Genre', 'genre')
+const year = several('Year', 'year')
+const quality = several('Quality', 'res')
+const sort = filterMenu({ name: 'Sort', bare: true, onChange: ([value = 'seeders']) => { apply({ sort: value }) } })
+$('#filters').prepend(...[type, genre, year, quality, sort].map(m => m.button)) // before Clear filters
+
+/** The counts for the current filters; null while they are on their way or after they failed. */
+let facets: ExploreFacets | null = null
+/** The last counts for this type: they name the options while new counts are on their way. */
+let known: ExploreFacets | null = null
+let facetsFailed = false
+
+// Genre names arrive with the counts; remembering them labels a chosen genre at once next time
+const genreNames = (): Record<string, string> => (recall('genres') ?? {}) as Record<string, string>
+
+/** The filters as the dialogs show them, with BitMagnet's options and exact counts once known. */
+function showFilters (): void {
+  type.update({ options: TYPES, selected: [filters.type] })
+  sort.update({ options: SORTS, selected: [filters.sort] })
+  const listed = facets ?? known
+  // A node of its own for each dialog: one node can only be in one place
+  const note = (): HTMLElement | null => facetsFailed
+    ? el('span', {}, 'Counts didn’t arrive in time. ', el('button', { type: 'button', className: 'button', textContent: 'Try again', onclick: () => { loadFacets(apiQuery()).catch(console.error) } }))
+    : facets ? null : loading('Counting…')
+  const counted = (o: FacetCount, label: string): FilterOption => ({ value: String(o.value), label, count: facets ? exact(o) : '' })
+  const names = genreNames()
+  const genres = (listed?.genres ?? []).map(g => counted(g, g.label ?? String(g.value)))
+  for (const value of split(filters.genre)) if (!genres.some(g => g.value === value)) genres.push({ value, label: names[value] ?? '' })
+  genre.update({ options: genres.sort((a, b) => a.label.localeCompare(b.label)), selected: split(filters.genre), note: note() })
+  const years = (listed?.years ?? []).slice(0, 40).map(y => counted(y, String(y.value)))
+  for (const value of split(filters.year)) if (!years.some(y => y.value === value)) years.push({ value, label: value })
+  year.update({ options: years.sort((a, b) => Number(b.value) - Number(a.value)), selected: split(filters.year), note: note() })
   const order = Object.keys(RESOLUTIONS) // highest first
-  options(resSelect, resolutions.filter(r => RESOLUTIONS[String(r.value)]).sort((a, b) => order.indexOf(String(a.value)) - order.indexOf(String(b.value))), r => optionLabel(RESOLUTIONS[String(r.value)]!, r))
+  const found = new Map((listed?.resolutions ?? []).map(r => [String(r.value), r]))
+  const chosen = split(filters.res)
+  quality.update({
+    options: order.filter(value => found.has(value) || chosen.includes(value)).map(value => counted(found.get(value) ?? { value, count: 0, estimate: true }, RESOLUTIONS[value]!)),
+    selected: chosen,
+    note: note(),
+  })
+  clear.hidden = !(filters.genre || filters.year || filters.res)
 }
 
 const apiQuery = (): URLSearchParams => new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), page: String(page) })
@@ -129,18 +153,18 @@ async function loadLatest (): Promise<void> {
 /** Counts arrive separately (they can take a while), so the tiles don't wait for them. */
 async function loadFacets (q: URLSearchParams): Promise<void> {
   const signal = beginFacets()
-  if (!$('#genres').children.length) fill($('#genres'), el('span', { className: 'chip', textContent: 'Counting genres…' }))
-  const facets = await api<ExploreFacets>(`/api/explore/facets?${q}`, { signal }).catch(() => null)
+  facets = null
+  facetsFailed = false
+  showFilters()
+  const answer = await api<ExploreFacets>(`/api/explore/facets?${q}`, { signal }).catch(() => null)
   if (signal.aborted) return
-  if (facets) {
-    renderFacets(facets)
-    return
+  facets = answer
+  facetsFailed = !answer
+  if (answer) {
+    known = answer
+    remember('genres', { ...genreNames(), ...Object.fromEntries(answer.genres.flatMap(g => g.label ? [[String(g.value), g.label]] : [])) })
   }
-  if ($('#genres').textContent === 'Counting genres…') {
-    const note = el('p')
-    setError(note, { title: 'Genre counts didn\'t load', message: 'They didn\'t arrive in time.', retry: () => { fill($('#genres')); loadFacets(q).catch(console.error) } })
-    fill($('#genres'), note)
-  }
+  showFilters()
 }
 
 /**
@@ -151,10 +175,9 @@ function apply (changes: Partial<Filters>, { push = true } = {}): void {
   const typeChanged = changes.type !== undefined && changes.type !== filters.type
   filters = { ...filters, ...changes }
   if (typeChanged) {
-    filters = { ...filters, genre: changes.genre ?? '', year: changes.year ?? '', res: changes.res ?? '' } // genres differ between films and shows
+    filters = { ...filters, genre: changes.genre ?? '', year: changes.year ?? '', res: changes.res ?? '' } // genres differ between content types
     beginFacets() // drop the previous type's counts if they arrive late
-    fill($('#genres'))
-    for (const select of [yearSelect, resSelect]) fill(select, select.options[0])
+    facets = known = null
   }
   if (push) url.set(filters, { push: true })
   showFilters()
@@ -162,26 +185,11 @@ function apply (changes: Partial<Filters>, { push = true } = {}): void {
   if (typeChanged) loadLatest().catch(console.error)
 }
 
-/** Puts the filters into the form. The selects get their options from the facets; until then the choice is a lone option. */
-function showFilters (): void {
-  typeSelect.value = filters.type
-  sortRadios.value = filters.sort
-  for (const select of [yearSelect, resSelect]) {
-    const value = filters[select.name as 'year' | 'res']
-    if (value && ![...select.options].some(o => o.value === value)) select.append(new Option(value, value))
-    select.value = value
-  }
-}
-
 // Back and Forward between filter entries: show what that URL asks for
 url.onChange(state => { apply(state, { push: false }) })
 
 showFilters()
-typeSelect.addEventListener('change', () => { apply({ type: typeSelect.value }) })
-for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="sort"]')) radio.addEventListener('change', () => { apply({ sort: radio.value }) })
-yearSelect.addEventListener('change', () => { apply({ year: yearSelect.value }) })
-resSelect.addEventListener('change', () => { apply({ res: resSelect.value }) })
-form.addEventListener('submit', e => { e.preventDefault() })
+clear.addEventListener('click', () => { apply({ genre: '', year: '', res: '' }) })
 $('#more').addEventListener('click', () => { page++; load({ append: true }).catch(console.error) })
 
 load().catch(console.error)
