@@ -2,9 +2,9 @@
 
 `ghcr.io/kasparsd/magplay-core` is meant for RouterOS's container runtime: no ffmpeg, about 107 MB unpacked and 37 MB to pull, and nothing it plays is transcoded. The full `magplay` image runs too, but a router's CPU cannot transcode, so there is no reason to use it there.
 
-There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21; a custom store like this repository's [app store file](#install-as-an-app-custom-stores-from-routeros-722) needs 7.22), where RouterOS builds the networking and port redirects for you, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for RouterOS before 7.21, for a device not on 7.22 yet, or for fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull, and as the smallest boards they are usually short on RAM as well.
+There are two ways to install it: **as an app** through the `/app` menu (RouterOS 7.21; a custom store like this repository's [app store file](#install-as-an-app-custom-stores-from-routeros-722) needs 7.22), where RouterOS builds the networking and port redirects for you, or **as a manual container**, where you wire the veth, bridge and NAT yourself ([Setup](#setup-with-manual-containers-routeros-74-or-without-the-app-layer)). The app route is the simpler one; the manual route is for RouterOS before 7.21, for a device not on 7.22 yet, or for fine-grained control. Both run on `arm64` and `x86` devices; a 32-bit `arm` router has no image to pull ([which routers can run it](#which-routers-can-run-it)).
 
-**Status: setup checked on an emulated router; the app has since run on an RB5009 (RouterOS 7.25.2), where [its streaming memory was measured](checkpoints/2026-11-29-stream-memory.md).** The image was pulled from GHCR, started and used on RouterOS 7.25.1 (an ARM64 CHR virtual machine under QEMU on a Mac, see [Testing without a router](#testing-without-a-router)). That settled the image's metadata, user, permissions and DNS questions below. Still open, and the reason roadmap item 4 stays open: memory on hardware with the fixed streaming path, and `/raw` throughput over the LAN (an emulated CPU says nothing about speed).
+**Status: setup checked on an emulated router; the app has since run on an RB5009 (RouterOS 7.25.2), where [its streaming memory was measured](checkpoints/2026-11-29-stream-memory.md).** The image was pulled from GHCR, started and used on RouterOS 7.25.1 (an ARM64 CHR virtual machine under QEMU on a Mac, see [Testing without a router](#testing-without-a-router)). That settled the image's metadata, user, permissions and DNS questions below. Still open, and the reason roadmap item 4 stays open: memory on hardware while downloading, and `/raw` throughput over the LAN (an emulated CPU says nothing about speed).
 
 ## Does the image need special metadata?
 
@@ -24,9 +24,30 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 - RouterOS 7 with the `container` package, on an `arm64` or `x86` device. Containers need RouterOS 7.4 or later; tested on 7.25.1. 7.20 added per-container memory limits, `name` and `/container/log`; `restart-policy` needs 7.23. A registry host inside `remote-image` (used below) needs 7.18.
 - Container mode, enabled once, with a physical confirmation and a reboot: `/system/device-mode/update container=yes`, then press the reset button briefly (or cold-reboot on x86 and CHR) while the command waits. A long reset press resets the configuration instead of confirming. Until this is done, enabling an app or adding a container fails with `container device-mode needs to be enabled`.
 - **An external disk** for the container's root directory and temporary extraction, ideally 100 MB/s sequential and 10,000 random IOPS. MikroTik warns against the internal flash, and pulling needs free RAM for extraction.
-- Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured peaks of up to about 340 MiB while downloading, streaming or remuxing, in a 384 MiB limit on arm64 Docker. Versions up to 0.5.0 grow with every byte streamed (over 1 GiB on an RB5009, [checkpoint](checkpoints/2026-11-29-stream-memory.md)), so update before setting a limit. The memory RouterOS shows for the container also includes reclaimable file cache. A device with 256 MB total has little room beyond RouterOS itself.
+- Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured peaks of up to about 340 MiB while downloading, streaming or remuxing, in a 384 MiB limit on arm64 Docker. Versions up to 0.5.0 grow with every byte streamed (over 1 GiB on an RB5009, [checkpoint](checkpoints/2026-11-29-stream-memory.md)), so update before setting a limit. The memory RouterOS shows for the container also includes reclaimable file cache. The app manual gives no minimum; plan on a router with 1 GiB.
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
 - A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps, so a router can host its own indexer; that is a second container's RAM on top of the server's ([Enough RAM](#what-the-router-needs)).
+
+### Which routers can run it
+
+Checked on 2026-11-30 against MikroTik's product pages. This is a selection, not the full range.
+
+| Model | RAM | CPU | magplay |
+| --- | --- | --- | --- |
+| [hAP ax lite](https://mikrotik.com/product/hap_ax_lite) | 256 MB | 32-bit ARM | No image |
+| [hEX refresh](https://mikrotik.com/product/hex_2024) | 512 MB | 32-bit ARM, `arm32v5` images only | No image |
+| [hAP ax S](https://mikrotik.com/product/hap_ax_s) | 512 MB | 32-bit ARM | No image |
+| [L009](https://mikrotik.com/product/l009uigs_rm) | 512 MB | 32-bit ARM | No image |
+| [hAP ax²](https://mikrotik.com/product/hap_ax2) | 1 GB | `arm64` | Runs, but the page lists no USB port for the external disk |
+| [hAP ax³](https://mikrotik.com/product/hap_ax3) | 1 GB | `arm64` | Runs, with a USB disk |
+| [RB5009](https://mikrotik.com/product/rb5009ug_s_in) | 1 GB | `arm64` | Runs, with a USB disk; the one model measured here |
+| [hAP be³ Media](https://mikrotik.com/product/hap_be3_media) | 2 GB | `arm64` | Runs, with the most room among these home models |
+| [CCR2004-16G-2S+](https://mikrotik.com/product/ccr2004_16g_2splus) | 4 GB | `arm64` | Runs |
+| [RDS2216](https://mikrotik.com/product/rds2216) | 32 GB | `arm64` | Runs |
+
+"Runs" means the architecture and RAM fit; only the RB5009 has been tried. [MikroTik's app manual](https://manual.mikrotik.com/docs/containers/apps/) lists `arm64`, `arm32` and `x86` devices for `/app`, so a 32-bit router can run other apps, just not this image. It also says enabling the first app creates a swap file of about 1 GiB on the app disk.
+
+On a 1 GiB router the RAM is shared with RouterOS and every other app. Forum users report [running several light containers on a hAP ax³](https://forum.mikrotik.com/t/ssd-virtual-ram-request-for-container/267463), with 1 GB too little in some cases, and [an app install exhausting an RB5009's memory](https://forum.mikrotik.com/t/v7-22-1-stable-is-released/269391) until its interfaces dropped. These are single reports, not measurements.
 
 ## Install as an app (custom stores from RouterOS 7.22)
 
@@ -81,8 +102,8 @@ MikroTik's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/
    For `<jackett-address>` use the indexer app's own `ip-address` from `/app/print detail`: apps on the internal network share RouterOS's internal bridge, so the veth address reaches the service without a port mapping. The router IP with the mapped port works only where the dstnat rule matches the traffic and hairpin source NAT applies for same-subnet clients, so test that path on the device. Setting several values in one `environment="..."` string matches the documented `service:key=value` form but is unverified on a store entry; if the CLI arg rejects it, add the sources in magplay's own **Settings** UI instead.
 
 - The one-service app's container is named `app-magplay`; the [Verify](#verify) and [If it does not start](#if-it-does-not-start) sections apply with that name, reading `/health` from the app's `ui-url`. A memory limit is not part of the app YAML; `/container/set [find name=app-magplay] memory-max=402653184` is the shape, but whether RouterOS accepts the change on an app-managed container and keeps it across app updates is unverified. The manual container route shows the limit being applied directly.
-- The store file declares `arm64` and `x86` under `supported-archs`, which is what the published image supports; a 32-bit `arm` router is excluded for the reasons at the top of this page. Catalog filtering is documented for MikroTik's own catalog, not guaranteed for a custom store, so treat the entry as visible on any device.
-- Not yet run this way on hardware; the app route was written from the RouterOS 7.22 app manual against the image metadata the manual container route verified.
+- The store file declares `arm64` and `x86` under `supported-archs`, which is what the published image supports; a 32-bit `arm` router is excluded because there is [no image for it](#which-routers-can-run-it). Catalog filtering is documented for MikroTik's own catalog, not guaranteed for a custom store, so treat the entry as visible on any device.
+- The app route was written from the RouterOS 7.22 app manual against the image metadata the manual container route verified. It has since run as an app on an RB5009 ([checkpoint](checkpoints/2026-11-29-stream-memory.md)); the individual steps above were not re-checked there.
 
 ## Setup with manual containers (RouterOS 7.4, or without the app layer)
 
