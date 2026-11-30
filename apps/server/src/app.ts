@@ -195,6 +195,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
 
   const management = http.createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store')
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value)
     if (req.method !== 'GET' || req.url !== '/metrics') { res.writeHead(404); res.end(); return }
     telemetry.registry.metrics().then(body => {
       if (res.destroyed) return

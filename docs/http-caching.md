@@ -17,13 +17,7 @@ too.
 
 ## Security headers
 
-Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (the back links read the same-origin referrer) and a `Permissions-Policy`
-that turns off camera, microphone, geolocation, payment, USB, serial and Bluetooth. HTML pages add a
-`Content-Security-Policy` that allows only this origin (plus `blob:` for media and workers and `'wasm-unsafe-eval'`
-for the browser remux encoders), no inline script or style, `object-src 'none'`, `base-uri 'none'` and
-`frame-ancestors 'none'`. Pages also send `Speculation-Rules: "/speculation-rules.json"`, a prefetch rule limited to the
-page routes. A reverse proxy must pass these headers through. Anything the client starts loading from another origin
-fails under the policy, which is intended. `Connection-Allowlist` is not used: it is Chrome-only.
+Every response, including the metrics port, carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (the back links read the same-origin referrer) and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment, USB, serial and Bluetooth. HTML pages add a `Content-Security-Policy` that allows only this origin (plus `blob:` for media and workers and `'wasm-unsafe-eval'` for the browser remux encoders), no inline script or style, `object-src 'none'`, `base-uri 'none'` and `frame-ancestors 'none'`. Raw files and tar downloads send `Content-Security-Policy: sandbox; default-src 'none'`, so a torrent's own `.html` or `.svg` opened directly cannot run script on the app's origin, while `<video>` playback is unaffected. Pages also send `Speculation-Rules: "/speculation-rules.json"`, a prefetch rule limited to the page routes. A reverse proxy must pass these headers through, and a proxy that injects scripts or styles into pages will be blocked by the policy. Anything the client starts loading from another origin fails under the policy, which is intended. `Connection-Allowlist` is not used: it is Chrome-only.
 
 Conditional GET/HEAD supports weak/list/wildcard `If-None-Match`, which takes
 precedence over `If-Modified-Since`. A matching validator returns a bodyless 304.

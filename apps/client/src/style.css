@@ -36,7 +36,7 @@ html { touch-action: manipulation; }
 
 /* Base */
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 0.9375rem/1.45 system-ui, sans-serif; }
 main { max-width: 960px; margin: 0 auto; padding: 16px 16px 48px; }
 main.wide { max-width: 1200px; }
 a { color: var(--accent); text-decoration: none; }
@@ -91,9 +91,9 @@ details.menu.button[open] > summary, details.menu.button > summary:hover { backg
 .badge.note { color: var(--fg); }
 .meta { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 0.75rem; color: var(--muted); }
 .meta code { font-size: 0.75rem; overflow-wrap: anywhere; }
-button.copy { padding: 0; border: 0; background: none; color: var(--accent); font: 12px ui-monospace, monospace; cursor: pointer; }
+button.copy { padding: 0; border: 0; background: none; color: var(--accent); font: 0.75rem ui-monospace, monospace; cursor: pointer; }
 .external { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.8125rem; vertical-align: baseline; }
-.external button.copy { font: 13px system-ui, sans-serif; }
+.external button.copy { font: 0.8125rem system-ui, sans-serif; }
 .size { color: var(--muted); white-space: nowrap; }
 .back { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
 
@@ -130,7 +130,7 @@ a.tile:hover .poster { filter: brightness(1.05); outline: 2px solid var(--accent
 .tint-6 { background: var(--tint-6); color: var(--tint-6-fg); }
 a.tile .info { padding-top: 6px; font-size: 0.8125rem; }
 /* Without posters a 2:3 tile is mostly empty colour, so tiles are short cards: about twice as many titles fit */
-a.tile .poster { aspect-ratio: auto; height: 88px; padding: 8px 10px; font-size: 0.875rem; }
+a.tile .poster { aspect-ratio: auto; min-height: 5.5rem; padding: 8px 10px; font-size: 0.875rem; }
 a.tile .meta { margin-top: 0; }
 #latest h2, #releases h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin: 20px 0 4px; }
 ul.releases { list-style: none; margin: 0; padding: 0; }
@@ -243,7 +243,7 @@ table.peers tr.choking { opacity: 0.55; }
 #overlay .card p.actions { margin: 0; }
 #overlay .card .button { color: var(--ov-focus); border-color: #57534e; }
 #overlay .card .button.primary { background: var(--ov-accent); border-color: var(--ov-accent); color: #111; }
-#overlay .card button.copy { font: 14px system-ui, sans-serif; color: var(--ov-focus); padding: 6px 4px; }
+#overlay .card button.copy { font: 0.875rem system-ui, sans-serif; color: var(--ov-focus); padding: 6px 4px; }
 
 /* The title on the video, in fullscreen only; it fades with the chrome */
 .screen-title { display: none; align-self: start; z-index: 2; padding: 16px 20px 48px; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); font-size: 0.8125rem; transition: opacity 0.2s; pointer-events: none; }
@@ -323,7 +323,7 @@ a.pill-link:hover { text-decoration: none; background: var(--ov-hover); }
 .keysheet h2 { margin: 0; font-size: 0.9375rem; }
 .keysheet dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 4px 10px 0 0; }
 .keysheet dd { margin: 0; color: var(--ov-muted); }
-kbd { display: inline-block; min-width: 1.7em; padding: 1px 5px; border: 1px solid #57534e; border-bottom-width: 2px; border-radius: 4px; font: 12px ui-monospace, monospace; text-align: center; }
+kbd { display: inline-block; min-width: 1.7em; padding: 1px 5px; border: 1px solid #57534e; border-bottom-width: 2px; border-radius: 4px; font: 0.75rem ui-monospace, monospace; text-align: center; }
 
 @media (prefers-reduced-motion: reduce) { .chrome, .screen-title, .seekbar .track { transition: none; } }
 
@@ -474,7 +474,7 @@ fieldset.list-item { margin: 0; padding: 0; border: 1px solid var(--line); borde
 .speed-numbers { margin: 0 0 6px; color: var(--muted); }
 .speed-numbers strong { font-size: 1.5rem; color: var(--fg); }
 .speed p { margin: 0; color: var(--fg); }
-.log { margin-top: 8px; max-height: 320px; overflow: auto; font: 12px/1.6 ui-monospace, monospace; color: var(--fg); }
+.log { margin-top: 8px; max-height: 320px; overflow: auto; font: 0.75rem/1.6 ui-monospace, monospace; color: var(--fg); }
 .log-line { display: grid; grid-template-columns: max-content 5ch minmax(0, 1fr); gap: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-line time { color: var(--muted); }
 .log-line.lvl-warn { color: var(--warn); }

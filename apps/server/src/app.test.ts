@@ -81,8 +81,14 @@ test('HTTP server serves pages and modules, rejects bad routes and remains healt
   }
   const rules = await fetch(`${origin}/speculation-rules.json`)
   assert.equal(rules.headers.get('content-type'), 'application/speculationrules+json')
-  const listed = JSON.stringify(await rules.json())
-  for (const unsafe of ['/api', '/raw', '/hls', '/subs', '.m3u']) assert.ok(!listed.includes(unsafe), `${unsafe} is not prefetched`)
+  assert.equal(rules.headers.get('x-content-type-options'), 'nosniff')
+  const listed = (await rules.json() as { prefetch: Array<{ where: { or: Array<{ href_matches: string }> } }> }).prefetch.flatMap(rule => rule.where.or.map(match => match.href_matches))
+  assert.deepEqual(listed, ['/', '/explore', '/settings', '/title/*', '/t/*', '/play/*'], 'only the page routes are prefetched')
+  const missing = await fetch(`${origin}/api/explore`)
+  assert.equal(missing.headers.get('x-content-type-options'), 'nosniff', 'errors carry the security headers')
+  assert.equal(missing.headers.get('content-security-policy'), null, 'the page policy is for HTML only')
+  const script = await fetch(`${origin}/assets/player.js`)
+  assert.equal(script.headers.get('content-security-policy'), null)
   for (const [url, status] of [['/t/%ZZ', 400], ['/playlistXm3u', 404], ['/search.js', 404], ['/style.css', 404], ['/index.html', 404], ['/src/search.js', 404], ['/src/style.css', 404], ['/assets/api.js', 404], ['/assets/player.js.map', 404], [`${chunks[0]!}.map`, 404], ['/assets/search-ABCDEFGH.js', 404], ['/assets/..%2Fexplore.html', 404], ['/api/search', 400], ['/api/torrents/bad', 400], ['/api/explore', 404], ['/lib/api.js', 404], ['/lib/api-types.js', 404], ['/vendor/hls.min.js', 404], ['/lib/api.test.js', 404], ['/lib/requests.test.js', 404], ['/lib/capabilities.test.js', 404], ['/lib/subtitles.test.js', 404], ['/lib/progress.test.js', 404]] as const) {
     const res = await fetch(origin + url)
     assert.equal(res.status, status, url)
