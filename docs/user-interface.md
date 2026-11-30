@@ -61,9 +61,11 @@ Numbers shown side by side must mean the same thing. A seeder count, a release c
 - Every playback mode (direct, remux, transcode) uses the same player chrome, and every control, including Audio and Subtitles, works in fullscreen (see [One player chrome](#1-one-player-chrome-for-every-mode)).
 - Technical detail stays out of the way until asked for: file facts (codecs, container) in [Details](#player-details-and-stats), live numbers (peers, conversion, buffer) in Stats. It uses human labels ("MP4", "MP3 stereo"), not raw probe strings. During a playback wait, show the evidence that explains the wait directly on the video, including file availability, conversion speed and buffered seconds.
 
-### Pause stops the work
+### Pause
 
-Pause means stop: the server session and its ffmpeg, the browser's own requests and repackaging, a playback request not yet answered and with them the file download all end. The play control reads Pause from the moment playback is requested, so a long wait can be stopped. The video keeps its last frame (on a canvas over it, since the source is released) and position; seeking and choosing audio while stopped change where and how Play starts, which is a new session. A pause from picture in picture, the system's media controls or an iPhone's fullscreen player does the same. Seeding of a complete torrent is a separate setting and continues. A shared file probe or an embedded subtitle extraction already running on the server finishes within its own deadline.
+A paused video stays loaded for a minute: the frame stays on screen, Play carries on at once, and the download and conversion keep going, so a short pause also builds up the buffer. After that minute the playback is released: the server session and its ffmpeg, the browser's own requests and repackaging, and with them the file download all end, and the video area goes blank. Play then starts a new session from the same position. Seeking while paused restarts the minute; choosing another audio track releases at once, as does leaving the page.
+
+Pausing before the video has started to move calls the start off immediately, so a long wait can be stopped; the play control reads Pause from the moment playback is requested. A pause from picture in picture, the system's media controls or an iPhone's fullscreen player behaves the same. Seeding of a complete torrent is a separate setting and continues. A shared file probe or an embedded subtitle extraction already running on the server finishes within its own deadline.
 
 ### Playback wait explanations
 

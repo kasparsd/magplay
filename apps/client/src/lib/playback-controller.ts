@@ -113,8 +113,6 @@ export interface PlaybackOptions {
   ih: string
   idx: number
   video: HTMLVideoElement
-  /** Shows the last frame over the video while playback is stopped. */
-  still?: HTMLCanvasElement
   /** Leaves for another file's page (the next episode). */
   navigate?: (url: string) => void
   deps?: Partial<PlaybackDeps>
@@ -152,6 +150,8 @@ const median = (values: number[]): number => {
 }
 /** Download speed readings kept for their median: about 12 s of polls, so one quiet sample isn't a verdict. */
 const RATE_SAMPLES = 6
+/** How long a paused video stays loaded, its download and conversion running, before they are released. */
+export const PAUSE_GRACE_MS = 60_000
 
 /** The diagnosis inputs for explainPlayback(). */
 export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
@@ -178,7 +178,6 @@ export class PlaybackController {
   readonly ih: string
   readonly idx: number
   private readonly video: HTMLVideoElement
-  private readonly still: HTMLCanvasElement | undefined
   private readonly deps: PlaybackDeps
   private readonly navigate: (url: string) => void
   private readonly listeners = new Set<() => void>()
@@ -194,8 +193,12 @@ export class PlaybackController {
   private subtitleLife: AbortController | null = null
   /** Aborted by stop(): the probe and playback requests still waiting for an answer. */
   private halt = new AbortController()
-  /** Paused by the viewer: nothing is loaded, and Play starts again from pendingPosition. */
+  /** Released after a pause: nothing is loaded, and Play starts again from pendingPosition. */
   private stopped = false
+  /** Set while a paused video is still loaded: when it fires, the playback is released. */
+  private grace: ReturnType<typeof setTimeout> | undefined
+  /** This attempt has shown moving video, so there is something to keep while paused. */
+  private played = false
   private cancelNext = (): void => {}
   private lastProgressSave = 0
   private resumeAt = 0
@@ -230,11 +233,10 @@ export class PlaybackController {
   private snapshot: PlayerSnapshot | null = null
   private notifying = false
 
-  constructor ({ ih, idx, video, still, navigate = url => { location.href = url }, deps = {} }: PlaybackOptions) {
+  constructor ({ ih, idx, video, navigate = url => { location.href = url }, deps = {} }: PlaybackOptions) {
     this.ih = ih
     this.idx = idx
     this.video = video
-    this.still = still
     this.navigate = navigate
     this.deps = {
       api,
@@ -257,7 +259,7 @@ export class PlaybackController {
     this.setSpeed(savedSpeed(recall(PREF.speed)), false)
     this.mediaActions({
       play: () => { video.play().catch(console.error) },
-      pause: () => { this.stop() },
+      pause: () => { this.pause() },
       seekbackward: d => { this.seekBy(-(d.seekOffset || 10)) },
       seekforward: d => { this.seekBy(d.seekOffset || 10) },
     })
@@ -356,6 +358,7 @@ export class PlaybackController {
   /** Leaves the page (pagehide, or the view going away): saves progress, stops all work and closes the server session. */
   suspend (): void {
     if (!this.active) return
+    if (this.grace) this.stop() // a page restored from the back/forward cache stays paused
     this.persistProgress(true)
     this.resumeAt = this.position()
     this.active = false
@@ -381,13 +384,18 @@ export class PlaybackController {
     on('timeupdate', () => { this.persistProgress(); this.changed() })
     on('progress', update)
     on('durationchange', update)
-    on('play', update)
+    on('play', () => {
+      // Resumed within the grace, here or from picture in picture or the system's media controls. The event
+      // arrives late, so a video paused again in the meantime keeps its countdown.
+      if (this.grace && !this.video.paused) this.setPhase('buffering')
+      this.changed()
+    })
     on('enterpictureinpicture', update)
     on('leavepictureinpicture', update)
     on('pause', () => {
       this.persistProgress(true)
       // Also pauses the viewer makes outside this page's controls: picture in picture, fullscreen, headphones
-      if (this.video.readyState >= 2 && !this.video.ended && ['playing', 'buffering'].includes(this.phase)) this.stop()
+      if (this.video.readyState >= 2 && !this.video.ended && ['playing', 'buffering'].includes(this.phase)) this.pause()
       else this.changed()
     })
     on('seeked', () => { this.persistProgress(true); this.changed() })
@@ -398,10 +406,11 @@ export class PlaybackController {
       this.setPhase('buffering')
     })
     on('playing', () => {
-      if (this.activation.signal.aborted || this.phase === 'error') return
+      // A late event from before a pause must not call off the pause's countdown
+      if (this.activation.signal.aborted || this.phase === 'error' || this.video.paused) return
       this.starting = ''
       this.stalled = false
-      if (this.still) this.still.hidden = true
+      this.played = true
       this.persistProgress(true)
       this.problem = null
       this.setPhase('playing')
@@ -434,6 +443,7 @@ export class PlaybackController {
   // State helpers ---------------------------------------------------------------
 
   private setPhase (phase: PlaybackPhase): void {
+    if (phase !== 'paused') this.endGrace()
     const settled = ['playing', 'paused', 'idle', 'error']
     if (!settled.includes(phase) && settled.includes(this.phase)) this.waitingAt = Date.now()
     this.phase = phase
@@ -608,6 +618,8 @@ export class PlaybackController {
   // Playback ----------------------------------------------------------------------
 
   private teardown (): void {
+    this.endGrace()
+    this.played = false
     this.attempt?.abort()
     this.subtitleLife?.abort()
     this.cancelNext()
@@ -618,18 +630,6 @@ export class PlaybackController {
     if (this.decision?.session) this.deps.beacon(`/api/play/${this.decision.session}`)
     this.video.removeAttribute('src')
     this.video.load()
-  }
-
-  /**
-   * Copies the frame on screen to the canvas over the video, so a stopped video doesn't turn blank when its source
-   * is released. A canvas rather than a `data:` poster, which the page's `img-src 'self'` policy blocks.
-   */
-  private holdFrame (): void {
-    const { videoWidth: width, videoHeight: height, readyState } = this.video
-    if (!this.still || readyState < 2 || !width || !height) return
-    Object.assign(this.still, { width, height })
-    this.still.getContext('2d')?.drawImage(this.video, 0, 0)
-    this.still.hidden = false
   }
 
   /**
@@ -855,15 +855,39 @@ export class PlaybackController {
     this.loadInfo().catch(console.error)
   }
 
+  private endGrace (): void {
+    clearTimeout(this.grace)
+    this.grace = undefined
+  }
+
+  /** Releases the playback a minute from now, unless it resumes first. */
+  private startGrace (): void {
+    this.endGrace()
+    this.grace = setTimeout(() => { this.stop() }, PAUSE_GRACE_MS)
+  }
+
   /**
-   * Pause: releases everything made for this playback — the server session and its ffmpeg, the browser's own
+   * Pause: a video that has been playing stays loaded for a minute, so Play carries on at once, and is then
+   * released. A start still being waited for is called off straight away.
+   */
+  pause (): void {
+    if (!this.active || this.stopped) return
+    if (!this.played || !['playing', 'buffering', 'paused'].includes(this.phase)) return this.stop()
+    this.persistProgress(true)
+    this.stalled = false
+    this.setPhase('paused')
+    this.startGrace()
+    this.video.pause()
+  }
+
+  /**
+   * Releases everything made for this playback — the server session and its ffmpeg, the browser's own
    * requests and repackaging, and with them the torrent download. Play starts again from the same position.
    */
   stop (): void {
     if (!this.active || this.stopped) return
     this.persistProgress(true)
     this.pendingPosition = this.deferredSeek || this.position()
-    this.holdFrame()
     this.stopped = true
     this.rates = []
     this.halt.abort()
@@ -886,7 +910,7 @@ export class PlaybackController {
     const snapshot = this.getSnapshot()
     if (nothingToPlay(snapshot)) return
     if (this.stopped) return this.info ? this.playFrom(this.pendingPosition) : this.retry()
-    if (playRequested(snapshot)) return this.stop()
+    if (playRequested(snapshot)) return this.pause()
     if (this.phase === 'blocked') this.setPhase('buffering')
     this.video.play().catch((err: unknown) => {
       if (this.activation.signal.aborted) return
@@ -915,6 +939,7 @@ export class PlaybackController {
     }
     if (!this.decision) return
     this.deferredSeek = 0
+    if (this.grace) this.startGrace() // still in use
     this.video.currentTime = seekTarget(at, this.growingEnd())
   }
 
@@ -927,6 +952,7 @@ export class PlaybackController {
     if (index === this.audio) return
     this.audio = index
     remember(PREF.audio, this.info?.audio[index]?.language ?? null)
+    if (this.grace) this.stop() // the loaded session has the other track; Play makes a new one
     if (this.stopped) return this.changed()
     this.start(this.position(), 'Switching audio…').catch(console.error)
   }

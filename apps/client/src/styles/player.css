@@ -19,13 +19,10 @@
 .band:has(> .stats:not([hidden])) { grid-template-columns: minmax(0, 1fr) 320px; }
 .band > #stage { align-self: center; }
 #stage > * { grid-area: 1 / 1; }
-/* The last frame, over the video while playback is stopped and until it plays again; clicks go to the video */
-#stage > .still { pointer-events: none; }
-#stage > .still[hidden] { display: none; }
-#stage > video, #stage > .still { display: block; width: 100%; height: auto; aspect-ratio: var(--ar); object-fit: contain; align-self: center; background: #000; }
+#stage > video { display: block; width: 100%; height: auto; aspect-ratio: var(--ar); object-fit: contain; align-self: center; background: #000; }
 #theater:fullscreen { grid-template-rows: minmax(0, 1fr); }
 #theater:fullscreen > #stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); width: 100%; height: 100%; }
-#theater:fullscreen > #stage > :is(video, .still) { height: 100%; aspect-ratio: auto; }
+#theater:fullscreen > #stage > video { height: 100%; aspect-ratio: auto; }
 #stage.idle { cursor: none; }
 #stage :focus-visible { outline: 2px solid var(--ov-focus); outline-offset: -2px; }
 /* One outline set (lib/icons.ts): 2 px rounded strokes, solid parts filled too */

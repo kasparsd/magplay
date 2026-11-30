@@ -58,21 +58,27 @@ test('Audio and Subtitles menus work in fullscreen and stay inside the stage', a
 })
 
 for (const [mode, file] of [['direct', direct], ['remux', remux]]) {
-  test(`a paused ${mode} video keeps its last frame until it plays again`, async ({ page, app }) => {
-    await page.addInitScript(() => { window.blocked = []; document.addEventListener('securitypolicyviolation', e => window.blocked.push(e.violatedDirective)) })
+  test(`a paused ${mode} video stays loaded for a minute, then is released`, async ({ page, app }) => {
+    await page.clock.install()
     await openPlayer(page, app, file)
+    const video = page.locator('#video')
+    const loaded = () => video.evaluate(v => ({ src: v.src, width: v.videoWidth, paused: v.paused }))
     await page.keyboard.press('k')
-    await expect(page.locator('#video')).not.toHaveAttribute('src', /./)
-    const still = page.locator('#still')
-    await expect(still).toBeVisible()
-    // The fixture is a bright test card, so a held frame is far from black
-    const brightest = () => still.evaluate(canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.reduce((top, v, i) => i % 4 === 3 ? top : Math.max(top, v), 0))
-    expect(await brightest()).toBeGreaterThan(200)
-    const [shown, video] = [await still.boundingBox(), await page.locator('#video').boundingBox()]
-    expect(shown).toEqual(video)
-    expect(await page.evaluate(() => window.blocked)).toEqual([])
+    await page.clock.fastForward(50_000)
+    const held = await loaded()
+    expect(held).toMatchObject({ paused: true, width: expect.any(Number) })
+    expect(held.width).toBeGreaterThan(0)
+    // Play carries on with the same source: no new session
+    const plays = countPlays(page)
     await page.keyboard.press('k')
-    await expect(still).toBeHidden()
+    // The button says Pause once the page has heard that the video resumed
+    await expect(page.locator('#playpause')).toHaveAttribute('aria-label', 'Pause')
+    await expect.poll(async () => (await loaded()).paused).toBe(false)
+    expect((await loaded()).src).toBe(held.src)
+    await page.keyboard.press('k')
+    await page.clock.fastForward(61_000)
+    await expect(video).not.toHaveAttribute('src', /./)
+    expect(plays).toHaveLength(0)
   })
 }
 

@@ -1,7 +1,7 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PlaybackDecision, ProbeResult, TorrentInfo } from '@magplay/api-contract'
-import { PlaybackController, playRequested } from './playback-controller.ts'
+import { PlaybackController, playRequested, PAUSE_GRACE_MS } from './playback-controller.ts'
 import type { PlaybackDeps, PlayerSnapshot } from './playback-controller.ts'
 import { ApiError } from './api.ts'
 
@@ -245,7 +245,29 @@ test('the end of a video counts down to the next one; playing again cancels it',
 
 const hls = (session: string): PlaybackDecision => ({ mode: 'remux', reason: 'r', duration: 90, url: `/hls/${session}/index.m3u8`, session, growing: false, subtitles: [] })
 
-test('pausing stops the session and the media requests; Play starts again from the same position', async () => {
+test('a pause keeps the video loaded for a minute, and Play carries on without a new request', async t => {
+  const { server, video, beacons, player } = setup()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', direct())
+  await until(player, s => s.phase === 'playing')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  player.togglePlay()
+  assert.equal(player.getSnapshot().phase, 'paused')
+  assert.equal(playRequested(player.getSnapshot()), false)
+  t.mock.timers.tick(PAUSE_GRACE_MS - 1)
+  assert.ok(player.getSnapshot().decision, 'still loaded')
+  assert.equal(video.src, `/raw/${ih}/0`)
+  assert.deepEqual(beacons, [])
+  player.togglePlay()
+  assert.equal(player.getSnapshot().phase, 'playing')
+  t.mock.timers.tick(PAUSE_GRACE_MS)
+  assert.ok(player.getSnapshot().decision, 'resuming called off the release')
+  assert.equal(server.pending.filter(r => r.url === '/api/play').length, 0)
+  player.dispose()
+})
+
+test('a minute into a pause the session and the media requests stop; Play starts again from the same position', async t => {
   const { server, video, beacons, player } = setup()
   video.canPlayType = () => ''
   player.activate()
@@ -254,7 +276,10 @@ test('pausing stops the session and the media requests; Play starts again from t
   first.resolve(direct())
   await until(player, s => s.phase === 'playing')
   video.currentTime = 30
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   player.togglePlay()
+  t.mock.timers.tick(PAUSE_GRACE_MS)
+  t.mock.timers.reset()
   let s = player.getSnapshot()
   assert.equal(s.phase, 'paused')
   assert.equal(s.decision, null)
@@ -276,13 +301,16 @@ test('pausing stops the session and the media requests; Play starts again from t
   player.dispose()
 })
 
-test('a pause the page did not ask for, as from picture in picture, stops the HLS session too', async () => {
+test('a pause the page did not ask for, as from picture in picture, releases the HLS session too', async t => {
   const { server, video, beacons, player } = setup()
   player.activate()
   await server.respond('/api/probe/', info)
   await server.respond('/api/play', { ...hls('one'), mode: 'direct', url: `/raw/${ih}/0` })
   await until(player, s => s.phase === 'playing')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   video.pause()
+  assert.equal(player.getSnapshot().phase, 'paused')
+  t.mock.timers.tick(PAUSE_GRACE_MS)
   assert.equal(player.getSnapshot().decision, null)
   assert.ok(beacons.includes('/api/play/one'))
   player.dispose()
@@ -301,6 +329,41 @@ test('stopping while the playback request is unanswered cancels it and closes th
   player.togglePlay()
   await server.respond('/api/play', direct())
   await until(player, s => s.phase === 'playing')
+  player.dispose()
+})
+
+test('pausing again before the resume is reported still releases the playback', async t => {
+  const { server, video, player } = setup()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', direct())
+  await until(player, s => s.phase === 'playing')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  player.togglePlay()
+  player.togglePlay()
+  player.togglePlay()
+  // The second Play's events, arriving after the pause
+  video.dispatchEvent(new Event('play'))
+  video.dispatchEvent(new Event('playing'))
+  assert.equal(player.getSnapshot().phase, 'paused')
+  t.mock.timers.tick(PAUSE_GRACE_MS)
+  assert.equal(player.getSnapshot().decision, null)
+  player.dispose()
+})
+
+test('leaving during the pause releases at once, and the restored page stays paused', async () => {
+  const { server, video, player } = setup()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', direct())
+  await until(player, s => s.phase === 'playing')
+  player.togglePlay()
+  player.suspend()
+  assert.equal(video.src, '')
+  player.activate()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(player.getSnapshot().phase, 'paused')
+  assert.equal(server.pending.filter(r => r.url === '/api/play').length, 0)
   player.dispose()
 })
 

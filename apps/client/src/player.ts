@@ -29,7 +29,7 @@ const details = requireElement('#details', HTMLDetailsElement)
 const seek = $<HTMLInputElement>('#seek')
 const [, , ih = '', idxPart] = location.pathname.split('/')
 const idx = Number(idxPart)
-const player = new PlaybackController({ ih, idx, video, still: $<HTMLCanvasElement>('#still') })
+const player = new PlaybackController({ ih, idx, video })
 let snap = player.getSnapshot()
 let dragging = false
 
