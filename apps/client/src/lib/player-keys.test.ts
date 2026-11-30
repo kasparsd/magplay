@@ -12,6 +12,7 @@ test('the documented keys map to their commands in either case', () => {
   assert.equal(keyCommand('f'), 'fullscreen')
   assert.equal(keyCommand('c'), 'subtitles')
   assert.equal(keyCommand('N'), 'next')
+  assert.equal(keyCommand('i'), 'stats')
   assert.equal(keyCommand('<'), 'slower')
   assert.equal(keyCommand('>'), 'faster')
   assert.equal(keyCommand('x'), undefined)

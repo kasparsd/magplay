@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { badges, contentWarning, detectEpisode, listFiles, playbackRank } from './index.ts'
-import type { Episode } from './index.ts'
+import { badges, contentWarning, detectEpisode, listFiles, playability, playbackRank } from './index.ts'
+import type { Episode, PlaybackDevice } from './index.ts'
+
+/** The badges without the parsed format, which has its own tests. */
+const estimateOf = ({ format: _, ...rest }: ReturnType<typeof badges>): Omit<ReturnType<typeof badges>, 'format'> => rest
 
 test('episode patterns', () => {
   const cases: Array<[string, Episode]> = [
@@ -36,7 +39,9 @@ test('file list: samples, extras and small files are not videos; episodes sorted
 })
 
 test('title badges and playback effort estimates', () => {
-  assert.deepEqual(badges('Big Buck Bunny.S01.720p.BluRay.x264-OpenContent'), { badges: ['720p', 'H.264', 'AAC', 'BluRay'], likelyDirect: true, playbackEffort: 'direct', warning: null })
+  const { format, ...bunny } = badges('Big Buck Bunny.S01.720p.BluRay.x264-OpenContent')
+  assert.deepEqual(bunny, { badges: ['720p', 'H.264', 'AAC', 'BluRay'], likelyDirect: true, playbackEffort: 'direct', warning: null })
+  assert.deepEqual(format, { resolution: '720p', video: 'h264', tenBit: false, audio: ['aac'], container: null })
   assert.deepEqual(
     { effort: badges('Show.S01.1080p.WEB-DL.DDP5.1.H.264').playbackEffort, direct: badges('Show.S01.1080p.WEB-DL.DDP5.1.H.264').likelyDirect },
     { effort: 'remux', direct: false }
@@ -105,7 +110,7 @@ test('content note from the file list', () => {
 })
 
 test('OpenContent releases count as H.264 with AAC', () => {
-  assert.deepEqual(badges('It Was Just An Accident (2025) [1080p] [WEBRip] [5.1] [OpenContent]'), { badges: ['1080p', 'H.264', 'AAC', 'WEBRip'], likelyDirect: true, playbackEffort: 'direct', warning: null })
+  assert.deepEqual(estimateOf(badges('It Was Just An Accident (2025) [1080p] [WEBRip] [5.1] [OpenContent]')), { badges: ['1080p', 'H.264', 'AAC', 'WEBRip'], likelyDirect: true, playbackEffort: 'direct', warning: null })
   assert.equal(badges('Movie.2020.1080p.BluRay.x265-OpenContent').badges.includes('HEVC'), true) // an explicit codec wins
 })
 
@@ -123,10 +128,53 @@ test('audio, books and disk images remain downloadable without claiming browser 
 
 test('an MP4 that names no codec is estimated as H.264', () => {
   const effort = (title: string) => badges(title).playbackEffort
-  assert.deepEqual(badges('[ site.example ] Film.2024.Multi.WEBRIP.mp4'), { badges: ['WEBRip'], likelyDirect: true, playbackEffort: 'direct', warning: null })
+  assert.deepEqual(estimateOf(badges('[ site.example ] Film.2024.Multi.WEBRIP.mp4')), { badges: ['WEBRip'], likelyDirect: true, playbackEffort: 'direct', warning: null })
   assert.equal(effort('Film.2024.M4V'), 'direct')
   assert.equal(effort('Film.2024.DDP5.1.mp4'), 'remux')
   assert.equal(effort('Film.2024.HEVC.mp4'), 'transcode')
   assert.equal(effort('Film.2024.10bit.mp4'), 'transcode')
   for (const title of ['Film.2024.HDR.mp4', 'Film.2024.XviD.mp4', 'Film_2024_VP9.mp4', 'Film.2024.WEBRip', 'Film.2024.mkv', 'Film.mp4.zip']) assert.equal(effort(title), null, title)
+})
+
+test('resolution: a stated line count wins over 4K or UHD, and 1440p and SD are known', () => {
+  const resolution = (title: string): string | null => badges(title).format.resolution
+  assert.equal(resolution('Film.4K.Remaster.1080p.x264'), '1080p')
+  assert.equal(resolution('Film.UHD.BluRay.HEVC'), '2160p')
+  assert.equal(resolution('Film.1440p.AV1'), '1440p')
+  assert.equal(resolution('Film.DVDRip'), 'sd')
+  assert.equal(resolution('Film.SURROUND'), null)
+})
+
+test('format names the video, audio and container the title states', () => {
+  assert.deepEqual(badges('Show.2160p.HEVC.10bit.TrueHD.Atmos.mkv').format, { resolution: '2160p', video: 'hevc', tenBit: true, audio: ['truehd'], container: 'matroska' })
+  assert.equal(badges('Film.XviD.avi').format.video, 'other')
+  assert.equal(badges('Film.VP9.webm').format.video, 'vp9')
+  assert.equal(badges('Film.mp4').format.video, 'h264') // an MP4 that names no codec
+  assert.equal(badges('Film.HDR.mp4').format.video, null)
+})
+
+test('playability follows the playback decision for what a name states', () => {
+  const caps = { h264: true, aac: true }
+  const full: PlaybackDevice = { caps, serverConversion: true, transcoding: false }
+  const core: PlaybackDevice = { caps, serverConversion: false, transcoding: false }
+  const on = (title: string, device: PlaybackDevice): string => {
+    const { format, warning } = badges(title)
+    const result = playability(format, device, warning)
+    return result.outcome === 'yes' ? result.how : result.outcome
+  }
+  assert.equal(on('Film.1080p.x264.AAC', full), 'direct')
+  assert.equal(on('Film.1080p.x264.AAC.mkv', full), 'remux')
+  assert.equal(on('Film.1080p.x264.DTS', full), 'remux')
+  assert.equal(on('Film.1080p.x264.DTS', core), 'remux') // the browser or Node converts DTS
+  assert.equal(on('Film.1080p.x264.TrueHD', core), 'no')
+  assert.equal(on('Film.1080p.x264.TrueHD.AC3', core), 'remux') // another track plays
+  assert.equal(on('Film.1080p.x264.avi', core), 'no')
+  assert.equal(on('Film.1080p.HEVC', full), 'no')
+  assert.equal(on('Film.1080p.HEVC', { ...full, caps: { ...caps, hevc: true } }), 'direct')
+  assert.equal(on('Film.1080p.HEVC', { ...full, transcoding: true }), 'transcode')
+  assert.equal(on('Film.1080p.HEVC', { ...core, transcoding: true }), 'no') // nothing to transcode with
+  assert.equal(on('Film.1080p.x264.10bit', full), 'no')
+  assert.equal(on('Film.XviD.avi', full), 'no')
+  assert.equal(on('Film.1080p', full), 'unknown')
+  assert.equal(on('Film.x264.exe', full), 'unknown')
 })

@@ -14,7 +14,7 @@ import { connectionLevel, connectionWarning, measureConnection, readConnection, 
 import { onStatus, refreshStatus, updateBrowserChecks } from './lib/status-menu.ts'
 import type { MergedStatus } from './lib/status-menu.ts'
 import './lib/topbar.ts'
-import { $, copy, el, fill, formatSpeed, setError, setStatus, timeAgo } from './lib/ui.ts'
+import { $, copy, el, fill, formatSpeed, loading, setError, setStatus, timeAgo } from './lib/ui.ts'
 import type { Child } from './lib/ui.ts'
 
 const body = $('#settings-body')
@@ -71,7 +71,7 @@ function logView (): HTMLElement {
         el('time', { textContent: new Date(l.time).toLocaleTimeString([], { hour12: false }) }),
         el('span', { className: 'log-level', textContent: l.level }),
         el('details', {}, el('summary', { textContent: l.msg !== l.event ? l.msg : l.event.replace(/[._-]+/g, ' ').replace(/^./, c => c.toUpperCase()) }), el('pre', { textContent: JSON.stringify(l, null, 2) }))))
-      : [el('span', { className: 'muted', textContent: debug ? 'No log entries at this level.' : 'Loading…' })]))
+      : [debug ? el('span', { className: 'muted', textContent: 'No log entries at this level.' }) : loading('Loading…')]))
   return el('div', {}, el('p', { className: 'muted', textContent: `Server log level: ${debug?.logging.level ?? '…'} · Dropped entries: ${debug?.logging.dropped ?? 0}. Filter the recorded entries below.` }), filter, pre)
 }
 
@@ -100,15 +100,15 @@ const READOUTS: Record<string, () => ReadoutValue> = {
   },
   'cache.usage': () => {
     const disk = debug?.disk
-    if (!disk) return debug ? 'Can’t read the cache folder.' : 'Loading…'
+    if (!disk) return debug ? 'Can’t read the cache folder.' : loading('Loading…')
     // GB here are the same binary gigabytes the limit settings use
     return { text: `Torrent cache: ${gb(disk.cacheBytes)} / ${gb(disk.cacheMaxBytes)} · Free disk space: ${gb(disk.free)}`, fraction: disk.cacheBytes / disk.cacheMaxBytes }
   },
   'debug.server': () => debug
     ? infoList([['Version', debug.version], ['Uptime', uptime(debug.uptimeS)], ['Node', debug.node], ['ffmpeg', debug.ffmpeg ?? 'not installed'], ['Conversion', debug.serverConversion ? 'on the server (ffmpeg)' : 'in the browser when it can and this browser allows it, otherwise in Node; nothing is re-encoded'], ['Encoders', (debug.encoders ?? []).join(', ') || 'none'], ['Transcode encoder', debug.transcodeEncoder ?? 'auto']])
-    : 'Loading…',
+    : loading('Loading…'),
   'debug.resources': () => {
-    if (!debug) return 'Loading…'
+    if (!debug) return loading('Loading…')
     const resources = debug.resources
     const capacity = new Set(['conversions', 'torrentLoads', 'torrents', 'probes', 'subtitles'])
     const resourceGrid = (active: boolean): HTMLElement => infoList(resources.filter(r => capacity.has(r.id) === active).map(r => [r.label, r.unit === 'bytes'
@@ -452,7 +452,7 @@ async function refresh (): Promise<void> {
 }
 
 async function load (): Promise<void> {
-  fill(body, el('p', { className: 'status busy', textContent: 'Loading settings…' }))
+  fill(body, el('p', { className: 'status' }, loading('Loading settings…')))
   try {
     saved = await api<SettingsResponse>('/api/settings', { cache: 'no-store' })
   } catch (err) {

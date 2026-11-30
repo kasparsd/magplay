@@ -16,11 +16,20 @@ test('Explore keeps facet choices while refreshing filters', async ({ page, app 
   await page.route('**/api/explore?*', route => route.fulfill({ json: { titles: [], hasMore: false } }))
   await page.route('**/api/explore/latest?*', route => route.fulfill({ json: [] }))
   await page.goto(`${app.origin}/explore`)
-  await page.getByRole('button', { name: 'Drama 2', exact: true }).click()
+  const filters = page.getByRole('group', { name: 'Filter Explore' })
+  const genre = page.getByRole('dialog', { name: 'Genre' })
+  await filters.getByRole('button', { name: 'Genre' }).click()
+  await genre.getByRole('checkbox', { name: 'Drama 2' }).check()
+  expect(refreshing).toBe(false) // several choices apply together, when the dialog closes
+  await genre.getByRole('button', { name: 'Done' }).click()
   await expect.poll(() => refreshing).toBe(true)
-  await expect(page.getByRole('button', { name: 'Drama 2', exact: true })).toBeVisible()
-  await expect(page.getByLabel('Year', { exact: true }).locator('option')).toHaveCount(2)
-  await expect(page.getByLabel('Quality', { exact: true }).locator('option')).toHaveCount(2)
+  await expect(page).toHaveURL(`${app.origin}/explore?genre=Drama`)
+  await expect(filters.getByRole('button', { name: 'Genre: Drama' })).toBeFocused()
+  // The options stay while the counts for the new filters are on their way
+  await filters.getByRole('button', { name: 'Year' }).click()
+  await expect(page.getByRole('dialog', { name: 'Year' }).getByRole('checkbox')).toHaveCount(1)
+  await expect(page.getByRole('dialog', { name: 'Year' })).toContainText('Counting…')
+  await page.keyboard.press('Escape')
   release()
 })
 
@@ -172,7 +181,7 @@ test('Settings reentry refreshes server fields and mounted focus refresh preserv
 })
 
 test('returning through Title after playback retains the filtered Explore destination', async ({ page, app }) => {
-  const title = { type: 'movie', source: 'tmdb', id: '1', title: 'Return film', year: 2026, genres: [], links: [], releases: [{ infoHash: app.ih, name: 'Playback fixtures', seeders: 2, badges: [] }] }
+  const title = { type: 'movie', source: 'tmdb', id: '1', title: 'Return film', year: 2026, genres: [], links: [], releases: [{ infoHash: app.ih, name: 'Playback fixtures', seeders: 2, badges: [], format: { resolution: null, video: null, tenBit: false, audio: [], container: null } }] }
   await page.route('**/api/explore?*', route => route.fulfill({ json: { titles: [title], hasMore: false } }))
   await page.route('**/api/explore/facets?*', route => route.fulfill({ json: { genres: [{ value: 'Drama', label: 'Drama', count: 1 }], years: [], resolutions: [] } }))
   await page.route('**/api/explore/latest?*', route => route.fulfill({ json: [] }))
@@ -188,5 +197,5 @@ test('returning through Title after playback retains the filtered Explore destin
   await expect(page.locator('#back')).toHaveText('← Explore')
   await page.locator('#back').click()
   await expect(page).toHaveURL(`${app.origin}/explore?genre=Drama`)
-  await expect(page.getByRole('button', { name: 'Drama 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Genre: Drama' })).toBeVisible()
 })

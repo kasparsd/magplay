@@ -1,4 +1,4 @@
-// The Player's Performance disclosure: three lanes on one 3-minute axis (swarm → transcoder → buffer),
+// The Player's Stats panel: three lanes on one 3-minute axis (swarm → transcoder → buffer),
 // so a stall lines up with the stage that caused it. Samples come from the page's 2 s status poll and
 // live only in memory; a reload starts empty.
 
@@ -18,17 +18,27 @@ function lane (name: string, value: string, sub: string, layers: SparkLayer[], m
 
 const swatch = (className: string, text: string): HTMLSpanElement => el('span', {}, el('i', { className: `swatch ${className}` }), text)
 
+export interface StatsOptions {
+  /** No ffmpeg: the browser plays the file itself. */
+  direct: boolean
+  /** How much of the file the server has (0–1), once the torrent is loaded. */
+  onServer?: number | undefined
+  /** ffmpeg has exited: the whole file is converted. */
+  finished?: boolean
+}
+
 /**
  * The lanes, axis and legend for `history`. Direct mode has no ffmpeg, so the Transcoder lane and the
  * converted-ahead area are left out; the CPU area is left out while the server can't measure CPU.
+ * Before the first sample the same charts are drawn empty, so nothing moves when data arrives.
  */
-export function performanceView (history: readonly PerfSample[], { direct }: { direct: boolean }): HTMLElement[] {
+export function statsView (history: readonly PerfSample[], { direct, onServer, finished }: StatsOptions): HTMLElement[] {
+  const server = el('p', { className: 'on-server', textContent: `${onServer === undefined ? '…' : `${Math.round(onServer * 100)}%`} of this file is on the server` })
   const last = history.at(-1)
-  if (!last) return [el('p', { className: 'muted', textContent: 'Collecting samples. The graph fills in over 3 minutes.' })]
   const download = history.map(s => s.download)
   const stalls = history.reduce((n, s, i) => n + (s.stalled && !history[i - 1]?.stalled ? 1 : 0), 0)
   const lanes = [
-    lane('Swarm', formatSpeed(last.download), count(last.peers, 'peer'),
+    lane('Swarm', last ? formatSpeed(last.download) : '—', last ? count(last.peers, 'peer') : 'waiting for data',
       [{ data: download, kind: 'area', className: 'dl' }, { data: download, kind: 'line', className: 'dl' }], top(download, 1e6)),
   ]
   const hasCpu = history.some(s => s.cpu != null)
@@ -42,8 +52,8 @@ export function performanceView (history: readonly PerfSample[], { direct }: { d
     ]
     const refLabel = el('span', { className: 'ref-label', textContent: '1× realtime' })
     refLabel.style.bottom = `${(1 / max) * 100}%`
-    const sub = [last.cpu != null && `CPU ${Math.round(last.cpu * 100)}%`, last.fps && `${Math.round(last.fps)} fps`].filter(Boolean).join(' · ')
-    lanes.push(lane('Transcoder', last.paused ? 'Paused' : last.speed ? `${last.speed.toFixed(1)}×` : '…', sub || 'ffmpeg', layers, max,
+    const sub = [finished && 'finished', last?.cpu != null && `CPU ${Math.round(last.cpu * 100)}%`, last?.fps && `${Math.round(last.fps)} fps`].filter(Boolean).join(' · ')
+    lanes.push(lane('Transcoder', !last ? '—' : last.paused ? 'Paused' : last.speed ? `${last.speed.toFixed(1)}×` : '…', sub || 'ffmpeg', layers, max,
       { bands: [{ on: history.map(s => s.paused), className: 'paused' }], refs: [{ value: 1, className: 'realtime' }] },
       refLabel))
   }
@@ -53,8 +63,8 @@ export function performanceView (history: readonly PerfSample[], { direct }: { d
     ...(direct ? [] : [{ data: ahead, kind: 'area' as const, className: 'ahead' }]),
     { data: buffer, kind: 'line', className: 'buf' },
   ]
-  const bufferSub = [!direct && last.ahead != null && `ffmpeg ${Math.round(last.ahead)} s ahead`, stalls > 0 && count(stalls, 'stall')].filter(Boolean).join(' · ')
-  lanes.push(lane('Buffer', `${Math.round(last.buffer)} s`, bufferSub || 'in the browser', bufferLayers, top([...ahead, ...buffer], 30),
+  const bufferSub = [!direct && last?.ahead != null && `ffmpeg ${Math.round(last.ahead)} s ahead`, stalls > 0 && count(stalls, 'stall')].filter(Boolean).join(' · ')
+  lanes.push(lane('Buffer', last ? `${Math.round(last.buffer)} s` : '—', bufferSub || 'in the browser', bufferLayers, top([...ahead, ...buffer], 30),
     { bands: [{ on: history.map(s => s.stalled), className: 'stall' }] }))
   const legend = [
     swatch('dl', 'Download'),
@@ -66,6 +76,7 @@ export function performanceView (history: readonly PerfSample[], { direct }: { d
     swatch('stall', 'Stalled'),
   ]
   return [
+    server,
     el('div', { className: 'lanes' }, ...lanes,
       el('div', { className: 'lane axis', ariaHidden: 'true' }, el('span'), el('div', {}, el('span', { textContent: '3 min ago' }), el('span', { textContent: 'now' })))),
     el('div', { className: 'legend' }, ...legend),

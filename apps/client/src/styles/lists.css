@@ -1,0 +1,78 @@
+/* Source chips and failures */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-3) 0 0; font-size: 0.75rem; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; color: var(--muted); cursor: default; }
+.chip.error { color: var(--bad); border-color: currentColor; }
+.chips:empty { display: none; }
+.chips > p.status { flex: 1 1 100%; margin: 0; font-size: 1rem; }
+
+/* Explore */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+a.tile { color: var(--fg); min-width: 0; }
+a.tile:hover { text-decoration: none; }
+a.tile:hover .poster { filter: brightness(1.05); outline: 2px solid var(--accent); outline-offset: 2px; }
+.poster { aspect-ratio: 2 / 3; border-radius: 8px; display: flex; align-items: flex-end; padding: 10px; font-weight: 650; font-size: 0.9375rem; line-height: 1.2; overflow: hidden; overflow-wrap: anywhere; }
+.poster.large { width: 120px; flex: none; font-size: 1.0625rem; }
+.tint-1 { background: var(--tint-1); color: var(--tint-1-fg); }
+.tint-2 { background: var(--tint-2); color: var(--tint-2-fg); }
+.tint-3 { background: var(--tint-3); color: var(--tint-3-fg); }
+.tint-4 { background: var(--tint-4); color: var(--tint-4-fg); }
+.tint-5 { background: var(--tint-5); color: var(--tint-5-fg); }
+.tint-6 { background: var(--tint-6); color: var(--tint-6-fg); }
+a.tile .info { padding-top: 6px; font-size: 0.8125rem; }
+/* Without posters a 2:3 tile is mostly empty colour, so tiles are short cards: about twice as many titles fit.
+   The title starts at the top left, where reading does. */
+a.tile .poster { aspect-ratio: auto; align-items: flex-start; min-height: 5.5rem; padding: 8px 10px; font-size: 0.875rem; }
+a.tile .meta { margin-top: 0; }
+#latest h2, #releases h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin: var(--space-5) 0 var(--space-2); }
+ul.releases { list-style: none; margin: 0; padding: 0; }
+ul.releases li { content-visibility: auto; contain-intrinsic-size: auto 3.5rem; display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+ul.releases li .main { min-width: 0; }
+ul.releases .size { font-size: 0.8125rem; text-align: right; }
+.title-header { display: flex; gap: var(--space-4); align-items: flex-start; margin-top: var(--space-2); }
+.title-header .about { min-width: 0; }
+.title-header h1 { margin-top: 0; }
+.title-header .year { color: var(--muted); font-weight: 400; }
+.title-header .overview { max-width: 65ch; line-height: 1.55; }
+.title-header .best-note { margin-top: 0; }
+#releases .truncated { color: var(--muted); font-size: 0.8125rem; }
+#releases .truncated:empty { display: none; }
+/* An empty status line under a heading would leave a blank band; it appears when there is something to say */
+h1 + .status:empty, .title-header + .status:empty { display: none; }
+@media (max-width: 480px) { .poster.large { width: 84px; font-size: 0.875rem; } }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+td:nth-child(n+2), th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+a.title { color: var(--fg); overflow-wrap: anywhere; }
+
+/* Search page: results, failed sources, recently opened */
+#results { margin-top: var(--space-3); }
+.source-errors { list-style: none; margin: 8px 0; padding: 10px 14px; border: 1px solid var(--bad); border-radius: var(--radius); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.source-errors strong { color: var(--bad); }
+/* "Search again" to the right of the failures, as in other notices; under them on a narrow screen */
+.source-errors { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-4); }
+.source-errors li { grid-column: 1; align-self: center; }
+.source-errors li:has(button) { grid-column: 2; grid-row: 1 / span 20; }
+@media (max-width: 560px) {
+  .source-errors li:has(button) { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--space-2); }
+}
+.source-errors:empty { display: none; }
+#recent h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin: 0 0 var(--space-1); }
+#recent .help + h2, #recent ul + h2 { margin-top: var(--space-5); }
+#recent ul { list-style: none; margin: 0; padding: 0; }
+#recent li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+#recent li .main { flex: 1; min-width: 0; }
+#recent .size { font-size: 0.8125rem; text-align: right; }
+#recent button.remove { flex: none; min-width: 32px; min-height: 32px; padding: 2px 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
+#recent button.remove:hover { color: var(--fg); background: var(--hover); }
+#recent .help { color: var(--muted); max-width: 60ch; line-height: 1.55; }
+/* Release rows put size and seeders under the name on narrow screens, so names don't break mid-word */
+@media (max-width: 560px) {
+  ul.releases li { flex-direction: column; gap: 2px; }
+  ul.releases .size { text-align: left; white-space: normal; }
+  /* Recently opened: the size drops under the name and the remove button stays at the top right */
+  #recent li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  #recent li .main { grid-column: 1; grid-row: 1; }
+  #recent li .size { grid-column: 1; grid-row: 2; text-align: left; white-space: normal; }
+  #recent button.remove { grid-column: 2; grid-row: 1; }
+}

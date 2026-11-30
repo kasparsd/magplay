@@ -8,7 +8,7 @@ const origin = 'http://server:8080'
 test('search results, Explore, titles and the home list are worth going back to', () => {
   assert.deepEqual(backTarget(`${origin}/?q=bunny&cat=2000`, origin), { label: '← Results', href: '/?q=bunny&cat=2000', history: true })
   assert.deepEqual(backTarget(`${origin}/explore?type=tv_show`, origin), { label: '← Explore', href: '/explore?type=tv_show', history: true })
-  assert.equal(backTarget(`${origin}/title/movie/tmdb/98?title=Gladiator&year=2000`, origin)?.label, '← Gladiator')
+  assert.equal(backTarget(`${origin}/title/movie/tmdb/98?title=Sintel&year=2010`, origin)?.label, '← Sintel')
   assert.equal(backTarget(`${origin}/`, origin)?.label, '← Recently opened')
 })
 

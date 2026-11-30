@@ -2,6 +2,7 @@
 // Prowlarr has no aggregate Torznab feed (only /{id}/api per indexer), so this uses /api/v1/search instead.
 import { asArray, asRecord, asString, readJson, release, request } from './release.ts'
 import type { Fetch, Release } from './release.ts'
+import { SOURCE_LIMIT } from './source.ts'
 import type { CheckOptions, SearchOptions, Source } from './source.ts'
 
 export interface ProwlarrOptions {
@@ -21,7 +22,7 @@ export function createProwlarrSource ({ name, url, apiKey, indexerIds = ['-2'] }
       const u = new URL('api/v1/search', base)
       u.searchParams.set('query', q)
       u.searchParams.set('type', 'search')
-      u.searchParams.set('limit', '100')
+      u.searchParams.set('limit', String(SOURCE_LIMIT))
       for (const id of indexerIds) u.searchParams.append('indexerIds', id)
       if (cat) u.searchParams.append('categories', cat)
       const res = await request(fetchImpl, u, { signal, headers })

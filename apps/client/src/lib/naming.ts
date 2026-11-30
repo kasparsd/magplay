@@ -5,7 +5,7 @@
 const TITLE_END = /[ ([](?:(?:19|20)\d{2}|s\d{1,2}(?:e\d{1,3})?|season|complete|\d{3,4}p|4k|uhd|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|web|hdtv|dvdrip|x26[45]|h\.?26[45]|hevc|remux|proper|repack)\b/i
 const VIDEO_EXT = /\.(?:mkv|mp4|m4v|mov|webm|avi|ts|m2ts|wmv|flv|mpe?g)$/i
 
-/** "Fleabag.S01.1080p.BluRay.x264-GRP" → "Fleabag"; "Big_Buck_Bunny_(2008).mov" → "Big Buck Bunny". Falls back to the cleaned name. */
+/** "Open.Content.S01.1080p.WEB.x264-GRP" → "Open Content"; "Big_Buck_Bunny_(2008).mov" → "Big Buck Bunny". Falls back to the cleaned name. */
 export function releaseName (name: string): string {
   const base = (name.split('/').pop() ?? name).replace(VIDEO_EXT, '')
   const spaced = base.replace(/^\[[^\]]*\]\s*/, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()

@@ -5,6 +5,7 @@
   "type": "module",
   "devDependencies": {
     "@magplay/api-contract": "*",
+    "@magplay/release-info": "*",
     "@mediabunny/aac-encoder": "1.61.6",
     "@mediabunny/ac3": "1.61.6",
     "@mediabunny/dts": "1.61.6",

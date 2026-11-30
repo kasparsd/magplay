@@ -3,7 +3,7 @@
 type Id = string | number
 type Optional = string | null | undefined
 
-/** A film or show from Explore. */
+/** A title from Explore. */
 export interface TitleRef {
   type: string
   source: string
@@ -37,7 +37,7 @@ export const urls = {
     const q = params(filters)
     return `/explore${q.size ? `?${q}` : ''}`
   },
-  /** A film or show from Explore. The name and year let the page find its releases. */
+  /** A title from Explore. The name and year let the page find its releases. */
   title: (t: TitleRef): string => `/title/${t.type}/${t.source}/${enc(t.id)}?${new URLSearchParams({ title: t.title, ...(t.year ? { year: String(t.year) } : {}) })}`,
 }
 

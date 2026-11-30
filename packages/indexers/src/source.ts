@@ -1,6 +1,9 @@
 // What every search source adapter provides.
 import type { Release } from './release.ts'
 
+/** Results asked of each source for one search. */
+export const SOURCE_LIMIT = 100
+
 export interface SearchOptions {
   /** A Torznab category id, e.g. 5000 for TV. */
   cat?: string | undefined

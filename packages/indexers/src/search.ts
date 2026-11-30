@@ -4,6 +4,7 @@ import type { Logger, Metrics, OperationContext } from '@magplay/observability'
 import { createHash } from 'node:crypto'
 import { LinkExpired, NoSourcesError, SourceError, errorMessage, isAbort } from './errors.ts'
 import type { Release } from './release.ts'
+import { SOURCE_LIMIT } from './source.ts'
 import type { Source } from './source.ts'
 
 const MAX_LINKS = 5000
@@ -20,7 +21,8 @@ export function decodeEntities (s: string): string {
 export type SearchResult = Omit<Release, 'link'> & { linkId: string | null }
 
 export type SourceReport =
-  | { name: string, ok: true, count: number, ms: number }
+  /** `truncated`: the source returned as many results as were asked for, so it may have more. */
+  | { name: string, ok: true, count: number, ms: number, truncated?: true }
   | { name: string, ok: false, error: string, ms: number }
 
 export interface SearchResponse {
@@ -55,7 +57,7 @@ export function createSearch (sources: readonly Source[], { timeoutMs = 30_000, 
       const started = Date.now()
       try {
         const items = await observeJob(logger, metrics, 'source', async () => await source.search(q, { cat: cat ?? undefined, signal: AbortSignal.timeout(timeoutMs) }), { sourceId: sourceIds[index] ?? `source-${index}` }, context)
-        return { report: { name: source.name, ok: true as const, count: items.length, ms: Date.now() - started }, items }
+        return { report: { name: source.name, ok: true as const, count: items.length, ms: Date.now() - started, ...(items.length >= SOURCE_LIMIT && { truncated: true as const }) }, items }
       } catch (err) {
         const timedOut = isAbort(err)
         const error = timedOut ? `timed out after ${timeoutMs / 1000} s` : err instanceof SourceError ? err.message : `failed: ${errorMessage(err)}`

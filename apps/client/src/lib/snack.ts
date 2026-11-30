@@ -15,7 +15,7 @@ export function snack (message: string, kind: 'success' | 'error' = 'success'): 
   const item = el('div', { className: `snack ${kind}` }, el('span', { textContent: message }))
   if (kind === 'error') {
     item.setAttribute('role', 'alert')
-    const dismiss = el('button', { type: 'button', textContent: '×', onclick: () => { item.remove() } })
+    const dismiss = el('button', { type: 'button', className: 'close', textContent: '×', onclick: () => { item.remove() } })
     dismiss.setAttribute('aria-label', 'Dismiss')
     item.append(dismiss)
   } else {

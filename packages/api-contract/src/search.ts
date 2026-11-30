@@ -1,5 +1,16 @@
 export type PlaybackEffort = 'direct' | 'remux' | 'transcode'
 
+/** What a release name says about its video, for estimating playback and filtering. Null or empty: the name doesn't say. */
+export interface ReleaseFormat {
+  resolution: '2160p' | '1440p' | '1080p' | '720p' | 'sd' | null
+  /** 'other' is a format no browser plays, such as XviD. */
+  video: 'h264' | 'hevc' | 'vp9' | 'av1' | 'other' | null
+  tenBit: boolean
+  audio: Array<'aac' | 'ac3' | 'eac3' | 'dts' | 'truehd'>
+  /** From a file extension in the name. */
+  container: 'mp4' | 'webm' | 'matroska' | 'mpegts' | 'other' | null
+}
+
 // GET /api/search and the torrent endpoints: POST /api/torrents, GET /api/torrents/:ih, GET /api/recent.
 
 /** One merged result. Download links stay on the server; `linkId` adds the torrent by it. */
@@ -19,12 +30,14 @@ export interface SearchResult {
   likelyDirect: boolean
   /** Relative ffmpeg effort to make it playable, or null when it isn't video. */
   playbackEffort: PlaybackEffort | null
+  format: ReleaseFormat
   /** A note for programs and archives, or a warning from a file list seen earlier. */
   warning: string | null
 }
 
 export type SourceReport =
-  | { name: string, ok: true, count: number, ms: number }
+  /** `truncated`: the source returned as many results as were asked for, so it may have more. */
+  | { name: string, ok: true, count: number, ms: number, truncated?: true }
   | { name: string, ok: false, error: string, ms: number }
 
 /** GET /api/search?q&cat. A magnet query returns one result without querying sources. */
@@ -74,5 +87,6 @@ export interface RecentTorrent {
   badges: string[]
   likelyDirect: boolean
   playbackEffort: PlaybackEffort | null
+  format: ReleaseFormat
   warning: string | null
 }

@@ -18,7 +18,7 @@ Arrows show domain dependencies; nothing points back up, and no package imports 
 
 ```
 apps/server ──► indexers ──────► release-info
-     │      ──► torrent-engine ─► release-info
+     │      ──► torrent-engine ─► release-info ─► api-contract
      │      ──► seekable-tar
      │      ──► playback ───────► api-contract (track, capability and session types; codec keys)
      │      ──► http-kit
@@ -28,7 +28,7 @@ apps/server ──► indexers ──────► release-info
 
 | Package | Responsibility | Takes in | Never knows about |
 | --- | --- | --- | --- |
-| `release-info` | Pure helpers: release badges, episode detection, file kinds, executable warning | Strings and file lists | Anything else |
+| `release-info` | Pure helpers: release badges and name-based format fields, whether a device can play a release (`playability`, shared by the browser’s badges and filters), episode detection, file kinds, executable warning | Strings, file lists, device capabilities (`api-contract` types) | Anything else |
 | `indexers` | Torznab/Jackett/Prowlarr/BitMagnet adapters, normalized `Release`, parallel search with timeouts, deduplication, private link IDs | Source configs, `fetch` | Env vars, HTTP status codes |
 | `torrent-engine` | `createTorrentEngine(options)`: add/get/status/recent torrents, metadata store, cache eviction, discovery/checking deadlines; files expose cancellable range reads | Cache dir, ports, DHT/LSD, trackers, limits | HTTP request/response objects |
 | `seekable-tar` | PAX tar layout computed from file sizes, any byte range produced on demand | Sizes, a `read(range)` callback | Torrents, Node streams |
@@ -51,7 +51,7 @@ Torrent detail requests use `torrent-engine.info()` to describe a ready torrent 
   - `main.ts`: the process: config, app, startup checks (sources, ffmpeg, Explore's counts), listening, and graceful shutdown on SIGTERM/SIGINT.
   - `services/`: play (probe → decide → direct URL, a browser-remux `/raw` URL, or an HLS session), tabs (one session per player tab, and fencing for closed tabs; "tab" is a browser concept), Explore (cache, parameter checks), search (rebuilt when sources change; recognizes magnets before contacting sources, using torrent-engine parsing to return one release without fetching metadata), torrents (adding by private link id), playlists, subtitles, and the status registry and checks.
   - `http/`: routes typed against `api-contract`, request parsing from `unknown`, the error→status mapping, static and built-client serving, `/raw`/`/tar`, `/hls` and the speed test.
-- **`apps/client`**: the HTML pages, their entry scripts in `src/` (search, explore, title, torrent, player, settings), the stylesheet and UI helpers. Imports API types and codec keys from `api-contract`. The Player's playback engine is `src/lib/playback-controller.ts`, which has no DOM rendering; `player.ts` draws its snapshots.
+- **`apps/client`**: the HTML pages, their entry scripts in `src/` (search, explore, title, torrent, player, settings), the stylesheet and UI helpers. Imports API types and codec keys from `api-contract`, and the playback estimate from `release-info`. `/api/status` carries `playback` (whether the server converts and transcodes); `lib/device.ts` combines it with the browser’s codecs, and the pure filtering and counting live in `lib/filters.ts`. Explore’s `genre`, `year` and `res` parameters take comma lists, validated, sorted and de-duplicated so cache keys match. The Player's playback engine is `src/lib/playback-controller.ts`, which has no DOM rendering; `player.ts` draws its snapshots.
 
 The player's pure `lib/playback-status.ts` diagnoses the current wait: the verdict, the measurement behind it, the chain of steps and any measurable progress. `lib/playback-status-view.ts` updates retained nodes, so Details, menus and focus survive polling. The signals are the status poll, the browser's buffer and the controller's median of recent download rates. For the download, the player tags its reads of `/raw` (`?r=<tab>`, also on the URL ffmpeg reads; the probe's reads are tagged `probe`), the torrent engine tracks where each tagged read is waiting for a missing piece (`waits.ts`), and status reports the newest such wait and how much of the stretch from there has arrived. Untagged readers, such as external players and downloads, are never reported. See [UI behavior](user-interface.md#playback-wait-explanations).
 

@@ -34,7 +34,7 @@ test('Audio and Subtitles menus work in fullscreen and stay inside the stage', a
   await openPlayer(page, app, remux)
   await showChrome(page)
   await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('stage')
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
   await chooseSubtitles(page, 'embedded:0')
   await expectCues(page, 'First subtitle')
   await expect(page.locator('#subs-slot summary')).toHaveAttribute('aria-label', 'Subtitles: English')
@@ -50,12 +50,37 @@ test('Audio and Subtitles menus work in fullscreen and stay inside the stage', a
   const switching = playResponse(page)
   await page.locator('#audio-slot .menu-items [data-value="1"]').click()
   expect((await (await switching).json()).mode).toBe('remux')
-  expect(await page.evaluate(() => document.fullscreenElement?.id)).toBe('stage')
+  expect(await page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
   await expectPlaying(page)
   await showChrome(page)
   await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click()
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
 })
+
+for (const [mode, file] of [['direct', direct], ['remux', remux]]) {
+  test(`a paused ${mode} video stays loaded for a minute, then is released`, async ({ page, app }) => {
+    await page.clock.install()
+    await openPlayer(page, app, file)
+    const video = page.locator('#video')
+    const loaded = () => video.evaluate(v => ({ src: v.src, width: v.videoWidth, paused: v.paused }))
+    await page.keyboard.press('k')
+    await page.clock.fastForward(50_000)
+    const held = await loaded()
+    expect(held).toMatchObject({ paused: true, width: expect.any(Number) })
+    expect(held.width).toBeGreaterThan(0)
+    // Play carries on with the same source: no new session
+    const plays = countPlays(page)
+    await page.keyboard.press('k')
+    // The button says Pause once the page has heard that the video resumed
+    await expect(page.locator('#playpause')).toHaveAttribute('aria-label', 'Pause')
+    await expect.poll(async () => (await loaded()).paused).toBe(false)
+    expect((await loaded()).src).toBe(held.src)
+    await page.keyboard.press('k')
+    await page.clock.fastForward(61_000)
+    await expect(video).not.toHaveAttribute('src', /./)
+    expect(plays).toHaveLength(0)
+  })
+}
 
 test('menus close with Escape', async ({ page, app }) => {
   await openPlayer(page, app, remux)

@@ -27,7 +27,7 @@ The saved `meta.torrent` stays, a few KB to a few MB each. The torrent remains u
 
 **Free space.** Eviction starts when less than `MIN_FREE_GB` plus a headroom is free, and restores that much; the headroom is 1 GiB, or a tenth of a disk smaller than 10 GiB. Conversions stop only below `MIN_FREE_GB` itself, so old torrents go before a conversion does, and a cache limit larger than the disk is safe. The cache gives way first: if other files fill the disk, every torrent not in use loses its data, even when that doesn't free enough. On a disk with little more than 1 GiB free, lower `MIN_FREE_GB`. The status check warns once free space is well inside the headroom, which means eviction isn't keeping up.
 
-**In use.** A torrent being streamed or loaded, or used in the last two minutes, is never deleted. Players read in bursts, so the second rule is what protects a film being watched or paused with its page open: the page's status poll counts as use. A paused external player, or a hidden tab that the browser has stopped, is protected for two minutes only. A torrent that is loaded but not seeding is also kept from the minute-by-minute limits until it has been idle for `IDLE_TORRENT_MIN`, and seeded torrents go after all others.
+**In use.** A torrent being streamed or loaded, or used in the last two minutes, is never deleted. Players read in bursts, so the second rule is what protects a video being watched or paused with its page open: the page's status poll counts as use. A paused external player, or a hidden tab that the browser has stopped, is protected for two minutes only. A torrent that is loaded but not seeding is also kept from the minute-by-minute limits until it has been idle for `IDLE_TORRENT_MIN`, and seeded torrents go after all others.
 
 The order is the folder's modification time, which use refreshes at most once a minute, so it survives restarts. A folder that can't be deleted is logged (`cache.eviction.failed`) and passed over. Both limits are soft: a torrent in use can grow past them, and downloads continue between checks.
 
@@ -48,7 +48,7 @@ Long-running servers keep a few answers in memory. Each one is bounded, and Sett
 
 These are fixed constants rather than settings: none has needed tuning, and the Debug numbers show whether one ever does.
 
-Keep `HLS_MAX_GB` large enough for expected remux output: HLS retains past segments to support seeking, so pause-ahead throttling alone does not bound a long film's total output. Raising the budget may be preferable to server transcoding; external players use no HLS storage. Observe representative files on the actual server before tuning the defaults.
+Keep `HLS_MAX_GB` large enough for expected remux output: HLS retains past segments to support seeking, so pause-ahead throttling alone does not bound a long video's total output. Raising the budget may be preferable to server transcoding; external players use no HLS storage. Observe representative files on the actual server before tuning the defaults.
 
 ## Container memory
 

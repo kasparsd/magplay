@@ -1,0 +1,200 @@
+/* Player */
+/* The stage is one grid cell: video, overlay, chrome and key sheet stack, so a tall message card makes the stage taller instead of spilling out.
+   Everything on the stage sits on video, so it uses fixed light-on-dark colours in both themes. */
+#stage {
+  --controls-h: 66px; /* the seek bar and the button row, which nothing may cover */
+  --ov-fg: #f5f5f4; --ov-muted: #d6d3d1; --ov-accent: #60a5fa; --ov-focus: #93c5fd; --ov-panel: rgb(20 18 16 / 0.96); --ov-line: #44403c; --ov-hover: rgb(255 255 255 / 0.12);
+  --seek-track: rgb(255 255 255 / 0.12); --seek-server: rgb(255 255 255 / 0.26); --seek-conv: rgb(255 255 255 / 0.42); --seek-buf: rgb(255 255 255 / 0.7);
+  position: relative; display: grid; grid-template: minmax(0, auto) / minmax(0, 1fr); container-type: inline-size; background: #000; color: var(--ov-fg);
+  /* Theater layout: the largest box that fits both the band's width and the viewport height left by the top bar and title row.
+     --ar comes from the probe (16:9 until then); --topbar-h and --title-row-h are measured by player.js */
+  --ar: 16 / 9;
+  width: min(100%, calc((100dvh - var(--topbar-h, 0px) - var(--title-row-h, 0px)) * var(--ar)));
+  margin-inline: auto;
+}
+/* The band holds the stage and, on wide screens, Stats beside it (player.js moves it). The band is what goes fullscreen,
+   so Stats comes along. contain: size lets the stage alone decide the row's height, and a long Stats scrolls. */
+.band { background: #000; }
+.band:has(> .stats:not([hidden])), .band:fullscreen { display: grid; grid-template: auto / minmax(0, 1fr); }
+.band:has(> .stats:not([hidden])) { grid-template-columns: minmax(0, 1fr) 320px; }
+.band > #stage { align-self: center; }
+#stage > * { grid-area: 1 / 1; }
+#stage > video { display: block; width: 100%; height: auto; aspect-ratio: var(--ar); object-fit: contain; align-self: center; background: #000; }
+#theater:fullscreen { grid-template-rows: minmax(0, 1fr); }
+#theater:fullscreen > #stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); width: 100%; height: 100%; }
+#theater:fullscreen > #stage > video { height: 100%; aspect-ratio: auto; }
+#stage.idle { cursor: none; }
+#stage :focus-visible { outline: 2px solid var(--ov-focus); outline-offset: -2px; }
+/* One outline set (lib/icons.ts): 2 px rounded strokes, solid parts filled too */
+.icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon .solid { fill: currentColor; }
+.icon text { font-family: system-ui, sans-serif; fill: currentColor; stroke: none; }
+#stage .icon { width: 24px; height: 24px; }
+
+/* Messages on the video: notices top left, a spinner in the middle, cards centred */
+#overlay { position: relative; z-index: 3; pointer-events: none; display: grid; align-self: stretch; min-height: 0; padding-bottom: var(--controls-h); }
+#overlay > * { pointer-events: auto; }
+.toast { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 20px); padding: 6px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.72); color: #eee; font-size: 0.8125rem; }
+.toast.busy { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 8px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast button.link { margin-left: 8px; padding: 0; border: 0; background: none; color: #bfdbfe; text-decoration: underline; font: inherit; }
+#theater:fullscreen .toast:not(.busy) { top: 72px; }
+#overlay .card { place-self: center; margin: 6px 12px; max-width: min(520px, calc(100% - 24px)); padding: 12px 14px; border-radius: 8px; background: rgb(12 10 9 / 0.9); border: 1px solid var(--ov-line); color: #eee; font-size: 0.875rem; }
+#overlay .card p { margin: 0 0 8px; }
+#overlay .card p.actions { margin: 0; }
+#overlay .card .button { color: var(--ov-focus); border-color: #57534e; background: none; }
+#overlay .card .button.primary { background: var(--ov-accent); border-color: var(--ov-accent); color: #111; }
+#overlay .card button.copy { font: 0.875rem system-ui, sans-serif; color: var(--ov-focus); padding: 6px 4px; }
+
+/* The title on the video, in fullscreen only; it fades with the chrome */
+.screen-title { display: none; align-self: start; z-index: 2; padding: 16px 20px 48px; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); font-size: 0.8125rem; transition: opacity 0.2s; pointer-events: none; }
+.screen-title b { display: block; font-size: 1.25rem; font-weight: 650; }
+.screen-title span { color: var(--ov-muted); }
+#theater:fullscreen .screen-title { display: block; }
+
+/* The chrome: seek bar and one row of controls over the bottom of the video */
+.chrome { align-self: end; z-index: 4; padding: 36px 6px 4px; background: linear-gradient(transparent, rgb(0 0 0 / 0.55) 35%, rgb(0 0 0 / 0.8)); font-size: 0.8125rem; transition: opacity 0.2s; }
+#stage.idle .chrome, #stage.idle .screen-title { opacity: 0; pointer-events: none; }
+.chrome .controls { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.chrome .gap { flex: 1; min-width: 4px; }
+.chrome .ic, .chrome details.menu > summary { flex: none; display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
+.chrome .ic:hover, .chrome details.menu > summary:hover, .chrome details.menu[open] > summary { background: var(--ov-hover); }
+/* Something chosen (subtitles on): a short straight bar under the icon */
+.chrome details.menu > summary.on { position: relative; }
+.chrome details.menu > summary.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 4px; height: 2px; border-radius: 1px; background: var(--ov-accent); }
+.chrome .time { padding: 0 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chrome .label { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chrome details.menu > summary:has(.label) { padding: 0 6px; }
+a.pill-link { flex: none; display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 6px; border-radius: 6px; color: inherit; }
+a.pill-link:hover { text-decoration: none; background: var(--ov-hover); }
+#stage .keysheet .ic { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; }
+#stage .keysheet .ic:hover { background: var(--ov-hover); }
+
+/* Volume: a slim slider next to Mute */
+#volume { width: 64px; height: 40px; margin: 0 6px 0 0; padding: 0; border: 0; background: none; appearance: none; cursor: pointer; --vol: 100%; }
+#volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--vol), rgb(255 255 255 / 0.3) var(--vol)); }
+#volume::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--vol), rgb(255 255 255 / 0.3) var(--vol)); }
+#volume::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; }
+#volume::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+
+/* Seek bar: four layers on one track (on the server, converted, in the browser, played) under a transparent range input.
+   The track is inset by half the thumb so the played layer ends where the thumb's centre is. */
+.seekbar { position: relative; height: 22px; margin: 0 4px; }
+.seekbar .track { position: absolute; left: 7px; right: 7px; top: 9px; height: 4px; border-radius: 2px; background: var(--seek-track); overflow: hidden; transition: top 0.1s, height 0.1s; }
+.seekbar:hover .track { top: 8px; height: 6px; }
+.seekbar .layer { position: absolute; inset: 0; }
+.seekbar .layer.played { right: auto; width: 0; background: var(--ov-accent); }
+#seek { position: absolute; inset: 0; width: 100%; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; appearance: none; cursor: pointer; }
+#seek::-webkit-slider-runnable-track { height: 22px; background: none; }
+#seek::-moz-range-track { background: none; }
+#seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: 4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25); }
+#seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+#seek:focus-visible { outline-offset: 0; border-radius: 4px; }
+.seektip { position: absolute; bottom: 26px; left: 0; z-index: 1; transform: translateX(-50%); padding: 6px 9px; border-radius: 6px; background: var(--ov-panel); border: 1px solid var(--ov-line); font-size: 0.75rem; line-height: 1.35; white-space: nowrap; pointer-events: none; }
+.seektip b { display: block; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.seektip span:empty { display: none; }
+
+/* Chrome menus open upward inside the stage, as dark panels */
+.chrome .menu-items { min-width: 200px; background: var(--ov-panel); border-color: var(--ov-line); color: var(--ov-fg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.chrome .menu-items > a, .chrome .menu-items > button, .chrome .menu-items > button.copy { position: relative; padding: 9px 14px 9px 34px; color: var(--ov-fg); }
+.chrome .menu-items > a:hover, .chrome .menu-items > button:hover { background: var(--ov-hover); }
+.chrome .menu-items > button:disabled { opacity: 0.5; cursor: default; background: none; }
+.chrome .menu-heading { color: #a8a29e; padding-left: 34px; }
+.chrome .menu-items hr { border-top-color: var(--ov-line); }
+.menu-items .choice[aria-checked="true"]::before { content: ""; position: absolute; left: 15px; top: 50%; width: 5px; height: 10px; margin-top: -7px; border: solid var(--ov-accent, var(--accent)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* Below 600 px of stage width: no ±10 s, volume slider, Speed or Next label; Speed moves into More */
+@container (max-width: 599.98px) {
+  .chrome .wide-only { display: none !important; }
+  /* Seven 40 px targets and the time fit in 375 px only without gaps */
+  .chrome { padding-inline: 2px; }
+  .chrome .controls { gap: 0; }
+  .chrome .time { padding: 0 4px; font-size: 0.75rem; }
+}
+/* The smallest phones can't fit the time beside every button; the seek bar still shows and announces it */
+@container (max-width: 359.98px) {
+  .chrome .time { display: none; }
+}
+@container (min-width: 600px) {
+  .chrome .narrow-only { display: none !important; }
+}
+
+/* The ? key sheet, over the video so it works in fullscreen */
+.keysheet { width: min(460px, calc(100% - 24px)); margin: auto; color: var(--ov-fg); padding: 6px 8px 12px 18px; border-radius: 10px; background: var(--ov-panel); border: 1px solid var(--ov-line); font-size: 0.8125rem; }
+.keysheet::backdrop { background: rgb(0 0 0 / 0.5); }
+.keysheet-head { display: flex; align-items: center; justify-content: space-between; }
+.keysheet h2 { margin: 0; font-size: 0.9375rem; }
+.keysheet dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 4px 10px 0 0; }
+.keysheet dd { margin: 0; color: var(--ov-muted); }
+kbd { display: inline-block; min-width: 1.7em; padding: 1px 5px; border: 1px solid #57534e; border-bottom-width: 2px; border-radius: 4px; font: 0.75rem ui-monospace, monospace; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) { .chrome, .screen-title, .seekbar .track { transition: none; } }
+
+/* Title row under the band: back link and title on the left, Open in and Stats on the right of the title.
+   Where they don't fit beside it, they wrap to a row of their own under it, on the left. */
+.player-main { padding-top: 0; }
+.titlerow { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; padding: 10px 0; }
+.titlerow .titles { flex: 1 1 280px; min-width: 0; }
+.titlerow h1 { margin: 0; font-size: 1.1875rem; }
+.title-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.title-actions details.menu.button > summary { font-size: 0.875rem; }
+#stats-toggle { width: var(--target); padding: 0; }
+#details { margin-bottom: var(--space-4); font-size: 0.8125rem; }
+#details > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--target); cursor: pointer; font-size: 0.875rem; font-weight: 500; }
+#details > summary::before { content: ""; width: 6px; height: 6px; margin: 0 2px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+#details[open] > summary::before { transform: rotate(135deg); }
+.muted { color: var(--muted); }
+
+/* Stats: three lanes on one 3-minute axis (lib/stats-view.ts), coloured by these tokens */
+.stats {
+  --c-dl: #2563eb; --c-ff: #c2410c; --c-cpu: #a8a29e; --c-buf: #7c3aed; --c-ahead: #c4b5fd; --c-stall: var(--bad);
+  margin-bottom: var(--space-2); font-size: 0.8125rem;
+}
+.stats-head { display: flex; align-items: center; justify-content: space-between; }
+.stats-head h2 { margin: 0; font-size: 0.875rem; }
+.stats-head .ic { display: inline-grid; place-items: center; width: var(--target); height: var(--target); padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
+.stats-head .ic:hover { background: var(--hover); color: var(--fg); }
+.stats .on-server { margin: 0 0 var(--space-2); color: var(--muted); }
+@media (prefers-color-scheme: dark) {
+  .stats { --c-dl: #60a5fa; --c-ff: #fb923c; --c-cpu: #57534e; --c-buf: #a78bfa; --c-ahead: #4c3a7a; }
+}
+.lanes { display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.lane { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px; }
+.lane-label { display: flex; flex-direction: column; justify-content: center; line-height: 1.3; }
+.lane-label span, .lane-label small { color: var(--muted); font-size: 0.75rem; }
+.lane-label b { font-size: 1rem; font-weight: 650; }
+.lane-plot { position: relative; height: 64px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.lane.axis { font-size: 0.6875rem; color: var(--muted); }
+.lane.axis div { display: flex; justify-content: space-between; }
+.ref-label { position: absolute; right: 4px; margin-bottom: 2px; font-size: 0.6875rem; color: var(--muted); line-height: 1; }
+svg.spark { display: block; width: 100%; height: 100%; overflow: visible; }
+.spark path.line { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.spark path.area { stroke: none; }
+.spark .dl.line { stroke: var(--c-dl); } .spark .dl.area { fill: var(--c-dl); opacity: 0.3; }
+.spark .ff.line { stroke: var(--c-ff); stroke-width: 2; }
+.spark .cpu.area { fill: var(--c-cpu); opacity: 0.45; }
+.spark .buf.line { stroke: var(--c-buf); stroke-width: 2; }
+.spark .ahead.area { fill: var(--c-ahead); opacity: 0.7; }
+.spark rect.paused { fill: var(--muted); opacity: 0.16; }
+.spark rect.stall { fill: var(--c-stall); opacity: 0.3; }
+.spark line.realtime { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.stats .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 0.75rem; color: var(--muted); }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
+.swatch.dl { background: var(--c-dl); } .swatch.ff { background: var(--c-ff); } .swatch.cpu { background: var(--c-cpu); }
+.swatch.paused { background: var(--muted); opacity: 0.4; } .swatch.ahead { background: var(--c-ahead); } .swatch.buf { background: var(--c-buf); } .swatch.stall { background: var(--c-stall); opacity: 0.6; }
+@media (max-width: 520px) { .lane { grid-template-columns: 92px minmax(0, 1fr); gap: 8px; } }
+#facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; padding-top: var(--space-1); }
+#facts dt { color: var(--muted); }
+#facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* Beside the video, Stats is dark in both themes, like the rest of the band, and each lane's label sits over its plot */
+.band > .stats {
+  --fg: #e7e5e4; --muted: #a8a29e; --line: #44403c; --hover: #292522; --bad: #f87171; --focus: #93c5fd;
+  --c-dl: #60a5fa; --c-ff: #fb923c; --c-cpu: #57534e; --c-buf: #a78bfa; --c-ahead: #4c3a7a;
+  contain: size; overflow: auto; margin: 0; padding: var(--space-1) var(--space-3) var(--space-3); border-left: 1px solid var(--line); background: #161412; color: var(--fg); color-scheme: dark;
+}
+.band > .stats[hidden] { display: none; }
+.band > .stats :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.band > .stats .lane { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.band > .stats .lane-label { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0 var(--space-2); }
+.band > .stats .lane-plot { height: 44px; }
+.band > .stats .lane.axis > span { display: none; }

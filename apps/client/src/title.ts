@@ -1,12 +1,27 @@
-// A film or show from Explore, /title/<type>/<source>/<id>?title=&year=: what it is, and its releases in BitMagnet.
+// A title from Explore, /title/<type>/<source>/<id>?title=&year=&play=&res=&size=&sort=: what it is, and its
+// releases in BitMagnet.
 import './lib/topbar.ts'
 import type { ExploreRelease, TitleResponse } from '@magplay/api-contract'
 import { api } from './lib/api.ts'
 import { requireElement, count, el, fill, posterTile, releaseRow, setError, setStatus } from './lib/ui.ts'
 import { urls } from './lib/urls.ts'
 import { returnTarget, sessionReturns } from './lib/back.ts'
+import { device, onDeviceChange } from './lib/device.ts'
+import { applyFilters, isFiltered, parseFilters } from './lib/filters.ts'
+import { estimate } from './lib/playback-badge.ts'
+import { NO_FILTERS, releaseFilters } from './lib/release-filters.ts'
+import { urlState } from './lib/url-state.ts'
 
 const [, , type = '', source = '', id = ''] = location.pathname.split('/')
+// The title and year stay in the URL beside the filters, which replace its history entry
+const url = urlState({
+  title: { default: '' },
+  year: { default: '' },
+  play: { default: '' },
+  res: { default: '' },
+  size: { default: '' },
+  sort: { default: 'seeders' },
+})
 const params = new URLSearchParams(location.search)
 const status = requireElement('#status', HTMLParagraphElement)
 
@@ -19,21 +34,30 @@ if (back.history) requireElement('#back', HTMLAnchorElement).addEventListener('c
 
 const LINK_NAMES: Record<string, string> = { imdb: 'IMDb', tmdb: 'TMDB', tvdb: 'TheTVDB' }
 
-const playbackRank = (effort: ExploreRelease['playbackEffort'] | undefined): number =>
-  effort === 'direct' ? 0 : effort === 'remux' ? 1 : 2
+/** Least work to play it first; a release that may play ranks above one that can't. */
+function rank (release: ExploreRelease): number {
+  const result = estimate(release)
+  if (result.outcome === 'yes') return result.how === 'direct' ? 0 : result.how === 'remux' ? 1 : 2
+  return result.outcome === 'unknown' ? 3 : 4
+}
+const playsWithoutReencoding = (release: ExploreRelease): boolean => rank(release) < 2
 
 /** Most seeded first, the same order as Explore's "Most seeded" and the seeders on its tile. */
 const bySeeders = (releases: ExploreRelease[]): ExploreRelease[] => releases.toSorted((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0))
-/** The lowest-effort title estimate, breaking ties by seeders. Unknown and transcode rank equally. */
+/** The release that takes this device the least work, breaking ties by seeders. */
 const bestOf = (releases: ExploreRelease[]): ExploreRelease | undefined =>
-  releases.toSorted((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || (b.seeders ?? 0) - (a.seeders ?? 0))[0]
+  releases.toSorted((a, b) => rank(a) - rank(b) || (b.seeders ?? 0) - (a.seeders ?? 0))[0]
 
 /** What Best release chose and why, since it isn't always the top of the list. */
-const bestNote = (best: ExploreRelease): string => best.playbackEffort === 'direct' || best.playbackEffort === 'remux'
-  ? `Best release: the lowest-effort title that looks playable without re-encoding video (${count(best.seeders ?? 0, 'seeder')}).`
-  : `Best release: the most seeded one (${count(best.seeders ?? 0, 'seeder')}).`
+function bestNote (best: ExploreRelease, hidden: boolean): string {
+  const seeders = count(best.seeders ?? 0, 'seeder')
+  const why = playsWithoutReencoding(best)
+    ? `Best release: the lowest-effort one that looks playable without re-encoding video (${seeders}).`
+    : rank(best) === 2 ? `Best release: one the server can re-encode to play here (${seeders}).` : `Best release: the most seeded one (${seeders}).`
+  return hidden ? `${why} The filters hide it below.` : why
+}
 
-function renderHeader (t: TitleResponse, best: ExploreRelease | undefined): HTMLElement[] {
+function renderHeader (t: TitleResponse, best: ExploreRelease | undefined, bestHidden: boolean): HTMLElement[] {
   const query = [t.title, t.year].filter(Boolean).join(' ')
   return [
     posterTile(t.title, 'large'),
@@ -48,11 +72,40 @@ function renderHeader (t: TitleResponse, best: ExploreRelease | undefined): HTML
       t.overview && el('p', { className: 'overview', textContent: t.overview }),
       el('p', { className: 'actions' },
         best && el('a', { className: 'button primary', href: urls.torrent(best.infoHash, { title: best.name }), title: best.name },
-          (best.playbackEffort === 'direct' || best.playbackEffort === 'remux') ? '▶ Best release' : 'Open best release'),
+          playsWithoutReencoding(best) ? '▶ Best release' : 'Open best release'),
         el('a', { className: 'button', href: urls.search(query), textContent: 'Search all sources' })),
-      best && el('p', { className: 'meta best-note', textContent: bestNote(best) })),
+      best && el('p', { className: 'meta best-note', textContent: bestNote(best, bestHidden) })),
   ]
 }
+
+/** The loaded title; null until it arrives. */
+let loaded: TitleResponse | null = null
+const filtersRow = requireElement('#filters', HTMLDivElement)
+const clear = requireElement('#clear', HTMLButtonElement)
+const narrow = releaseFilters(changes => { url.set(changes); showReleases() })
+filtersRow.prepend(...narrow.buttons) // before Clear filters
+clear.addEventListener('click', () => { url.set(NO_FILTERS); showReleases() })
+
+/** The header and the releases that pass the filters. */
+function showReleases (): void {
+  const t = loaded
+  if (!t) return
+  const releases = bySeeders(t.releases)
+  const best = bestOf(releases)
+  const filters = parseFilters(url.get())
+  const shown = applyFilters(releases, filters, device())
+  const filtered = isFiltered(filters)
+  fill(requireElement('#header', HTMLDivElement), ...renderHeader(t, best, !!best && !shown.includes(best)))
+  narrow.update(releases, filters, device())
+  const matches = requireElement('#matches', HTMLParagraphElement)
+  if (!shown.length && filtered) setStatus(matches, 'No releases match these filters.', 'empty')
+  else setStatus(matches, filtered ? `${shown.length} of ${count(releases.length, 'release')}` : '')
+  clear.hidden = !filtered
+  fill(requireElement('#releases ul', HTMLUListElement), ...shown.map(r => releaseRow(r, urls.torrent(r.infoHash, { title: r.name }), {
+    extra: [r === best && el('span', { className: 'badge good', textContent: 'best' })],
+  })))
+}
+onDeviceChange(showReleases)
 
 async function load (): Promise<void> {
   const title = params.get('title') || 'Title'
@@ -67,13 +120,9 @@ async function load (): Promise<void> {
     return
   }
   setStatus(status, '')
-  const releases = bySeeders(t.releases)
-  const best = bestOf(releases)
-  fill(requireElement('#header', HTMLDivElement), ...renderHeader(t, best))
-  requireElement('#releases h2', HTMLHeadingElement).textContent = count(releases.length, 'release')
-  fill(requireElement('#releases ul', HTMLUListElement), ...releases.map(r => releaseRow(r, urls.torrent(r.infoHash, { title: r.name }), {
-    extra: [r === best && el('span', { className: 'badge good', textContent: 'best' })],
-  })))
+  loaded = t
+  requireElement('#releases h2', HTMLHeadingElement).textContent = count(t.releases.length, 'release')
+  showReleases()
   // BitMagnet's search for the name returned more hits than were read, so this list may be incomplete
   fill(requireElement('#releases .truncated', HTMLParagraphElement), ...(t.truncated
     ? ['These are the releases among the 100 most-seeded matches for its name; BitMagnet has more. ', el('a', { href: urls.search([t.title, t.year].filter(Boolean).join(' ')), textContent: 'Search all sources' }), ' for the rest.']

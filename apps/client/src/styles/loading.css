@@ -1,0 +1,6 @@
+/* Loading. One spinner everywhere something is waited for: before a label (loading() in lib/ui.ts), in the Player's
+   busy chip, and over a button's label while its action runs. */
+.loading::before, .toast.busy::before, button.button[aria-busy="true"]::after { content: ""; display: inline-block; box-sizing: border-box; width: 0.8em; height: 0.8em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+.loading::before, .toast.busy::before { margin-right: 0.5em; vertical-align: -0.1em; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading::before, .toast.busy::before, button.button[aria-busy="true"]::after { animation: none; } }

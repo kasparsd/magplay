@@ -1,0 +1,39 @@
+/* Fields (where you type or pick a value) have a strong border and no fill. Buttons (what you press) are a flat fill
+   with a visible border. No shadows. Both are at least var(--target) tall. */
+input:not([type="range"], [type="radio"], [type="checkbox"]), select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: var(--radius); padding: 0 12px; min-height: var(--target); }
+textarea { padding-block: 10px; }
+
+/* `.button` on a <details> styles its summary, not the box around its menu.
+   Every button looks like one unless it is its own kind of control. :where() keeps this at no specificity, so any
+   class rule adjusts it; the excluded controls start from the browser's button instead. */
+:where(button) { font: inherit; color: inherit; cursor: pointer; }
+:where(button:not(.switch, .copy, .ic, .remove, .link, .close, .menu-items > button)), :where(details.menu.button > summary), .button:not(details) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--target); padding: var(--button-pad); border: 1px solid var(--btn-line); border-radius: var(--radius); background: var(--btn); color: var(--fg); font-size: 0.875rem; font-weight: 500; line-height: 1.25; }
+:where(button:not(.switch, .copy, .ic, .remove, .link, .close, .menu-items > button):hover), :where(details.menu.button > summary:hover) { background: var(--btn-hover); }
+.button:not(details):hover, a.button:hover { background: var(--btn-hover); color: var(--fg); text-decoration: none; }
+:where(button:not(.switch, .copy, .ic, .remove, .link, .close, .menu-items > button):active), :where(details.menu.button > summary:active, details.menu.button[open] > summary, button.disclosure[aria-expanded="true"]), .button:not(details):active { background: var(--btn-pressed); }
+.button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.button.primary:hover, a.button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.button.primary:active { background: var(--primary-hover); }
+.button.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+.button.danger:active { background: var(--bad); color: var(--bg); }
+/* Light: no border or fill until the pointer is on it (main menu, status, Settings) */
+.button.light { background: transparent; border-color: transparent; color: var(--fg); }
+.button.light:hover, a.button.light:hover { background: var(--btn-hover); border-color: var(--btn-line); }
+/* Quiet: a text action beside something else, such as Clear filters */
+.button.quiet { background: transparent; border-color: transparent; color: var(--accent); }
+.button.quiet:hover { background: var(--btn-hover); color: var(--accent); }
+:where(button:disabled), .button:disabled, .button:disabled:hover { opacity: 0.5; cursor: default; }
+.button:disabled:hover { background: var(--btn); }
+.button.primary:disabled:hover { background: var(--primary); }
+
+/* Menus (lib/ui.js menu()) */
+details.menu { position: relative; display: inline-block; }
+details.menu > summary { list-style: none; cursor: pointer; user-select: none; }
+details.menu > summary::-webkit-details-marker { display: none; }
+.menu-items { position: absolute; left: 0; top: calc(100% + 4px); z-index: 10; min-width: 220px; max-width: min(320px, 90vw); display: flex; flex-direction: column; padding: 4px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); font-size: 0.875rem; }
+.menu-items.up { top: auto; bottom: calc(100% + 6px); overflow-y: auto; }
+.menu-items > a, .menu-items > button { display: block; cursor: pointer; font-weight: 400; width: 100%; text-align: left; padding: 7px 14px; color: var(--fg); background: none; border: 0; border-radius: 0; font: inherit; }
+.menu-items > a:hover, .menu-items > button:hover { background: var(--hover); text-decoration: none; }
+.menu-items > button.copy { padding: 7px 14px; font: inherit; color: var(--fg); }
+.menu-heading { padding: 6px 14px 2px; font-size: 0.6875rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; overflow-wrap: anywhere; }
+.menu-items hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }

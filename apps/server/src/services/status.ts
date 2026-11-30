@@ -3,7 +3,7 @@
 import { noopLogger } from '@magplay/observability'
 import type { Logger } from '@magplay/observability'
 import { overallLevel } from '@magplay/api-contract'
-import type { StatusAction, StatusCheck, StatusLevel, StatusResponse } from '@magplay/api-contract'
+import type { StatusAction, StatusCheck, StatusLevel, StatusSummary } from '@magplay/api-contract'
 
 export interface CheckResult {
   level: StatusLevel
@@ -37,7 +37,7 @@ export interface StatusRegistry {
   /** Forgets a cached result, so the next snapshot runs the check again. */
   invalidate: (id: string) => void
   /** Runs stale checks and waits up to `wait` ms; checks still running report unknown and finish in the background. */
-  snapshot: (opts?: { wait?: number }) => Promise<StatusResponse>
+  snapshot: (opts?: { wait?: number }) => Promise<StatusSummary>
 }
 
 export function createStatus ({ now = Date.now, timeoutMs = 10_000, logger = noopLogger }: { now?: () => number, timeoutMs?: number, logger?: Logger } = {}): StatusRegistry {

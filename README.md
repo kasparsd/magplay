@@ -21,6 +21,7 @@ For sample media to try it with, Blender’s [Open Movies](https://studio.blende
 
 - Searches every configured source in parallel and merges results, deduplicating
   by infohash.
+- Narrows release lists by whether they play on your device, quality and size.
 - Opens a torrent and lists its files; nothing is downloaded until a file is
   streamed.
 - Plays in the browser (direct / browser remux / remux / transcode) or hands
@@ -112,15 +113,18 @@ a prerelease (such as `vX.Y.Z-rc.1`) gets only its exact version. Every push to
 Each page has its own URL, so Back, reload, bookmarks and new tabs all work.
 
 - **Search** (`/?q=…`). Paste a magnet link to look up that torrent directly,
-  without a configured indexer, or enter text to search every source.
+  without a configured indexer, or enter text to search every source. Filter
+  the results by category, playback on this device, quality and size, and sort
+  them. Each source returns at most 100 results.
 - **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds
   while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For
   torrents with videos, one **Play** button (or **Resume S01E04 at 12:34**
   where you left off), plus per-file rows.
 - **Player** (`/play/<infohash>/<file>`). Messages appear on the video; Audio,
-  subtitles, **Open in** (external players) and **ⓘ Details** sit below. A
-  **Next** bar links to the next episode, and at the end of one the next starts
-  after 10 s unless you cancel.
+  subtitles and **Next** are in the controls; **Open in** (external players),
+  **Stats** (live download, conversion and buffer) and **Details** (the file)
+  sit below. At the end of a video the next starts after 10 s unless you
+  cancel.
 
 During a playback wait the video says what is holding it up, along **Download →
 Convert → Browser**, with the measurement behind that and **Details**.
@@ -157,8 +161,8 @@ Sources can also be added in **Settings**.
 - **Any Torznab feed**: NZBHydra2, a single Prowlarr indexer at `/<id>/api`,
   and so on.
 
-Searches always use free-text `t=search` (or `type=search`), never season/episode
-filters, which hide season packs.
+Searches always use free-text `t=search` (or `type=search`), never season or episode
+parameters, which hide packs.
 
 Some results have no magnet or infohash, only a download link through the
 indexer's proxy. These links contain the indexer's API key in plain text, so
@@ -175,7 +179,7 @@ function for its responses, adding its config to the `SourceConfig` union in
 
 ### Settings page
 
-Open **Settings** from the gear at the right of the top bar (`/settings`). It
+Open **Settings** from the gear at the right of the header (`/settings`). It
 edits sources, playback and storage limits, saved to `settings.json` in the data
 folder (`CACHE_DIR`, `./data` by default), and they apply without a restart. The
 rest of the variables (ports, cache folder, job limits, timeouts, trackers,
@@ -275,7 +279,7 @@ Each video can be played these ways:
   with all audio and subtitle tracks and no ffmpeg on the server. The links
   offered depend on the device:
   - `.m3u`: works with any player on any OS (the OS opens your default video
-    player). For packs, **More → Play all (.m3u)** puts every episode in one
+    player). For packs, **More → Play all (.m3u)** puts every video in one
     playlist, so the next episode plays automatically.
   - **IINA** (macOS) `iina://weblink?url=…`, **Infuse** (macOS/iOS/tvOS)
     `infuse://x-callback-url/play?url=…`, **VLC** (iOS/Android) `vlc://…`,
@@ -301,8 +305,9 @@ cheaply, but HEVC is refused, so use an external player or pick an x264
 release. **Safari** plays HEVC (remuxed and tagged `hvc1`). **Chrome** plays
 HEVC where the OS has a decoder.
 
-**ⓘ Details** in the player shows the mode, codecs, peers, how much of the file
-is on the server, how much is buffered, and ffmpeg's speed (e.g. `85x`). If
+**Details** in the player shows the mode, file, codecs and encoder. **Stats**
+(or the **I** key) shows peers, download speed, how much of the file is on the
+server, how much is buffered, and ffmpeg's speed (e.g. `85×`). If
 ffmpeg runs below 1.0x and playback catches up with it, a warning appears on
 the video. A file the browser can't play gets a card on the video with the
 first external player for your device, **Copy stream link** and **Back to

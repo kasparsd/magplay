@@ -1,24 +1,47 @@
-// The search page, /?q=…&cat=…: results from every source, each linking to its torrent page.
+// The search page, /?q=…&cat=…&play=…&res=…&size=…&sort=…: results from every source, each linking to its torrent page.
 import './lib/topbar.ts'
 import type { RecentTorrent, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
 import { api } from './lib/api.ts'
 import { createCache, sessionStore, takeLatest } from './lib/resource.ts'
+import { device, onDeviceChange } from './lib/device.ts'
+import { filterMenu } from './lib/filter-menu.ts'
+import { applyFilters, isFiltered, parseFilters } from './lib/filters.ts'
+import { NO_FILTERS, releaseFilters } from './lib/release-filters.ts'
 import { hasSources } from './lib/search-prompt.ts'
 import { onStatus } from './lib/status-menu.ts'
 import { $, el, fill, recall, releaseRow, remember, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
 import { urlState } from './lib/url-state.ts'
 import { urls } from './lib/urls.ts'
 
-const CATEGORIES = ['', '2000', '5000', '3000', '4000', '7000', '8000'] as const
-const url = urlState({ q: { default: '' }, cat: { default: '', values: CATEGORIES } })
+const CATEGORIES = [
+  { value: '', label: 'All' }, { value: '2000', label: 'Movies' }, { value: '5000', label: 'TV' }, { value: '3000', label: 'Audio' },
+  { value: '4000', label: 'Software' }, { value: '7000', label: 'Books' }, { value: '8000', label: 'Other' },
+]
+const url = urlState({
+  q: { default: '' },
+  cat: { default: '', values: CATEGORIES.map(c => c.value) },
+  play: { default: '' },
+  res: { default: '' },
+  size: { default: '' },
+  sort: { default: 'seeders' },
+})
 // Per tab, so Back from a torrent page shows the same results at once instead of searching again
 const cache = createCache(sessionStore())
 const beginSearch = takeLatest()
 const form = requireElement('#search', HTMLFormElement)
 const query = form.elements.namedItem('q') as HTMLInputElement
-const categories = form.elements.namedItem('cat') as RadioNodeList
 const status = $('#status')
 const results = $('#results')
+const clear = requireElement('#clear', HTMLButtonElement)
+/** The results on show; null while searching and on the home page. */
+let found: SearchResponse | null = null
+
+// Category asks the sources again; the other filters narrow what they returned
+const category = filterMenu({ name: 'Category', neutral: '', onChange: ([cat = '']) => { changeCategory(cat) } })
+const narrow = releaseFilters(changes => { url.set(changes); showResults() })
+$('#filters').prepend(category.button, ...narrow.buttons) // before Clear filters
+
+const isMagnet = (q: string): boolean => /^magnet:/i.test(q)
 
 /** One result. Where it came from is only worth a line when more than one source is configured. */
 function renderResult (item: SearchResult, sourceCount: number): HTMLLIElement {
@@ -36,11 +59,30 @@ function renderSources (sources: SourceReport[], retry: () => void): void {
     failed.length > 0 && el('li', {}, el('button', { type: 'button', className: 'retry', textContent: 'Search again', onclick: retry })))
 }
 
-function show ({ results: items, sources }: SearchResponse, retry: () => void): void {
-  setStatus(status, items.length ? `${items.length} result${items.length === 1 ? '' : 's'}` : 'Nothing found.', items.length ? '' : 'empty')
-  renderSources(sources, retry)
-  fill(results, ...items.map(item => renderResult(item, sources.length)))
-  results.hidden = !items.length
+/** The results that pass the filters, with the count, the filters' choices and any source that held some back. */
+function showResults (): void {
+  if (!found) return
+  const { results: items, sources } = found
+  const filters = parseFilters(url.get())
+  const shown = applyFilters(items, filters, device())
+  const filtered = isFiltered(filters)
+  const total = `${items.length} result${items.length === 1 ? '' : 's'}`
+  if (!items.length) setStatus(status, 'Nothing found.', 'empty')
+  else if (!shown.length) setStatus(status, 'No results match these filters.', 'empty')
+  else setStatus(status, filtered ? `${shown.length} of ${total}` : total)
+  clear.hidden = !filtered || !items.length
+  narrow.update(items, filters, device())
+  narrow.setDisabled(false)
+  const held = sources.flatMap(s => s.ok && s.truncated ? [s.name] : [])
+  $('#limit').textContent = held.length ? `Only the first 100 results ${held.length === 1 ? 'from' : 'from each of'} ${held.join(', ')} are included. A more specific search finds others.` : ''
+  fill(results, ...shown.map(item => renderResult(item, sources.length)))
+  results.hidden = !shown.length
+}
+
+function show (response: SearchResponse, retry: () => void): void {
+  found = response
+  renderSources(response.sources, retry)
+  showResults()
 }
 
 addEventListener('pagehide', () => { try { sessionStorage.setItem('lastScroll', String(scrollY)) } catch {} })
@@ -50,7 +92,14 @@ async function runSearch (q: string, cat: string, { restore = false } = {}): Pro
   const signal = beginSearch()
   const key = `search:${q}|${cat}`
   const retry = (): void => { runSearch(q, cat).catch(console.error) }
+  found = null
   $('#toolbar').hidden = false
+  // A magnet link is one result, never filtered away
+  $('#filters').hidden = isMagnet(q)
+  category.update({ options: CATEGORIES, selected: [cat] })
+  narrow.setDisabled(true)
+  clear.hidden = true
+  $('#limit').textContent = ''
   $('#recent').hidden = true
   setStatus(status, 'Searching…', 'busy')
   fill($('#sources'))
@@ -66,17 +115,26 @@ async function runSearch (q: string, cat: string, { restore = false } = {}): Pro
   }
 }
 
-/** A new query is a new history entry, so Back returns to the previous search; a category switch replaces it. */
-function submit ({ push }: { push: boolean }): void {
+/** A new query is a new history entry, so Back returns to the previous search, and starts unfiltered. */
+function submit (): void {
   const q = query.value.trim()
   if (!q) return
   rememberSearch(q)
-  url.set({ q, cat: categories.value }, { push: push && url.get().q !== q })
-  runSearch(q, categories.value).catch(console.error)
+  const current = url.get()
+  // A magnet link isn't narrowed, so a category chosen earlier doesn't ride along
+  const changed = current.q !== q
+  url.set({ q, ...(changed && { ...NO_FILTERS, sort: 'seeders' }), ...(isMagnet(q) && { cat: '' }) }, { push: changed })
+  runSearch(q, url.get().cat).catch(console.error)
 }
-form.addEventListener('submit', e => { e.preventDefault(); submit({ push: true }) })
-// Switching category searches again straight away
-for (const radio of form.querySelectorAll('input[name="cat"]')) radio.addEventListener('change', () => { submit({ push: false }) })
+/** Switching category searches again straight away and replaces the history entry. */
+function changeCategory (cat: string): void {
+  url.set({ cat })
+  const { q } = url.get()
+  if (q) runSearch(q, cat).catch(console.error)
+}
+form.addEventListener('submit', e => { e.preventDefault(); submit() })
+clear.addEventListener('click', () => { url.set(NO_FILTERS); showResults() })
+onDeviceChange(showResults)
 
 /** False once the server says no source is configured, so the help doesn't promise keyword search. */
 let canSearch = true
@@ -85,7 +143,7 @@ let canSearch = true
 function homeHelp (): HTMLParagraphElement {
   const explore = el('a', { href: urls.explore(), textContent: 'explore what BitMagnet has found' })
   const start = canSearch
-    ? ['Search every configured source for a film, show or anything else with a torrent, paste a magnet link, or ', explore]
+    ? ['Search every configured source, paste a magnet link, or ', explore]
     : ['Paste a magnet link, ', el('a', { href: '/settings#sources', textContent: 'add a source' }), ' to search by keyword, or ', explore]
   return el('p', { className: 'help' }, ...start, '. Torrents you open are listed here.')
 }
@@ -98,6 +156,7 @@ onStatus(({ checks, reachable }) => {
 /** The home page: torrents already in the cache, with where this browser left off. */
 async function showRecent (): Promise<void> {
   const signal = beginSearch() // a search started meanwhile wins
+  found = null
   $('#toolbar').hidden = true
   fill($('#sources'))
   fill($('#source-errors'))
@@ -134,7 +193,6 @@ async function showRecent (): Promise<void> {
 function fromUrl ({ restore = false } = {}): void {
   const { q, cat } = url.get()
   query.value = q
-  categories.value = cat
   if (!q) {
     // Only the empty home page puts the cursor in the search box; results and Back leave focus alone
     if (!restore) query.focus()

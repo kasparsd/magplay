@@ -42,14 +42,14 @@ test('groups releases into titles, skipping unmatched and adult ones', () => {
 
 test('browse sends type, filters and sort, without the slow counts', async () => {
   const fetch = mockFetch(() => ({ body: JSON.stringify(explore) }))
-  const out = await bm(fetch, 'http://bitmagnet:3333/torznab/api').browse({ type: 'tv_show', genre: 'tmdb:35', year: 2024, resolution: 'V1080p', sort: 'added', page: 2 })
+  const out = await bm(fetch, 'http://bitmagnet:3333/torznab/api').browse({ type: 'tv_show', genre: ['tmdb:18', 'tmdb:35'], year: [2024], resolution: ['V1080p', 'V720p'], sort: 'added', page: 2 })
   const { url, opts } = fetch.calls[0]!
   assert.equal(url.href, 'http://bitmagnet:3333/graphql')
   const { query, variables: { input } } = body(opts)
   assert.deepEqual(input.facets.contentType, { filter: ['tv_show'] })
-  assert.deepEqual(input.facets.genre, { filter: ['tmdb:35'] })
+  assert.deepEqual(input.facets.genre, { filter: ['tmdb:18', 'tmdb:35'], logic: 'or' }) // any of them, not all
   assert.deepEqual(input.facets.releaseYear, { filter: ['2024'] }) // BitMagnet's Year is a string
-  assert.deepEqual(input.facets.videoResolution, { filter: ['V1080p'] })
+  assert.deepEqual(input.facets.videoResolution, { filter: ['V1080p', 'V720p'] })
   assert.deepEqual(input.orderBy, [{ field: 'published_at', descending: true }])
   assert.equal(input.page, 2)
   assert.doesNotMatch(query, /aggregations/)
@@ -59,12 +59,12 @@ test('browse sends type, filters and sort, without the slow counts', async () =>
 
 test('facets aggregate under the current filters, from BitMagnet\'s cache, sorted for display', async () => {
   const fetch = mockFetch(() => ({ body: JSON.stringify(explore) }))
-  const f = await bm(fetch).facets({ type: 'movie', genre: 'tmdb:35' })
+  const f = await bm(fetch).facets({ type: 'movie', genre: ['tmdb:35'] })
   const { query, variables: { input } } = body(fetch.calls[0]?.opts)
   assert.match(query, /aggregations/)
   assert.equal(input.cached, true)
   const { facets } = input
-  assert.deepEqual(facets.genre, { filter: ['tmdb:35'], aggregate: true })
+  assert.deepEqual(facets.genre, { filter: ['tmdb:35'], logic: 'or', aggregate: true })
   assert.deepEqual(facets.releaseYear, { aggregate: true })
   assert.ok(f.genres[0]?.label && f.genres[0].count >= f.genres.at(-1)!.count)
   assert.ok(Number(f.years[0]?.value) >= Number(f.years.at(-1)?.value))

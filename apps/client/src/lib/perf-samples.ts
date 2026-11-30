@@ -1,4 +1,4 @@
-// The Player's last 3 minutes of status polls, for the Performance lanes. Samples live only in memory.
+// The Player's last 3 minutes of status polls, for the Stats lanes. Samples live only in memory.
 
 /** 90 polls at 2 s: the last 3 minutes. */
 export const SAMPLES = 90
