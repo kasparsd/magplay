@@ -114,6 +114,7 @@ button.copy { padding: 0; border: 0; background: none; color: var(--accent); fon
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; font-size: 0.75rem; }
 .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; color: var(--muted); cursor: default; }
 .chip.error { color: var(--bad); border-color: currentColor; }
+.chips > p.status { flex: 1 1 100%; margin: 0; font-size: 1rem; }
 button.chip { font: inherit; font-size: 0.75rem; background: none; cursor: pointer; }
 button.chip:hover { background: var(--hover); }
 button.chip.on { color: var(--fg); background: var(--hover); border-color: var(--muted); font-weight: 600; }
