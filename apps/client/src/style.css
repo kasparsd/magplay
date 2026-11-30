@@ -78,9 +78,13 @@ details.menu.button[open] > summary, details.menu.button > summary:hover { backg
 .topsearch select, .topsearch button { padding: 6px 10px; }
 
 /* Status lines */
-.status { color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
+/* One look for what the page tells you: plain text for progress and counts, one bordered card for an error or an empty list. */
+.status { min-height: 1.4em; overflow-wrap: anywhere; }
+p.status.error, p.status.empty { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+p.status.error { border-color: var(--bad); }
+p.status.error strong { display: block; color: var(--bad); }
 .status.busy::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.5em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; }
-.status.error { color: var(--bad); }
+span.status.error { color: var(--bad); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .status.busy::before, .toast.busy::before { animation: none; } }
 
@@ -156,9 +160,10 @@ a.title { color: var(--fg); overflow-wrap: anywhere; }
 
 /* Search page: results, failed sources, recently opened */
 #results { margin-top: 8px; }
-.source-errors { list-style: none; margin: 4px 0; padding: 0; font-size: 0.8125rem; color: var(--bad); overflow-wrap: anywhere; }
+.source-errors { list-style: none; margin: 8px 0; padding: 10px 14px; border: 1px solid var(--bad); border-radius: var(--radius); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.source-errors strong { color: var(--bad); }
 .source-errors:empty { display: none; }
-button.retry { font: inherit; font-size: 0.8125rem; padding: 2px 10px; margin-left: 4px; }
+button.retry { display: block; margin-top: 8px; font: inherit; font-size: 0.8125rem; padding: 4px 12px; }
 #recent h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin: 16px 0 4px; }
 #recent ul { list-style: none; margin: 0; padding: 0; }
 #recent li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -235,7 +240,6 @@ table.peers tr.choking { opacity: 0.55; }
 .toast { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 20px); padding: 6px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.72); color: #eee; font-size: 0.8125rem; }
 .toast.busy { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 8px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toast.busy::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.5em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; }
-.toast.warn { background: rgb(120 53 15 / 0.92); }
 .toast button.link { margin-left: 8px; padding: 0; border: 0; background: none; color: #bfdbfe; text-decoration: underline; font: inherit; }
 #stage:fullscreen .toast:not(.busy) { top: 72px; }
 #overlay .card { place-self: center; margin: 6px 12px; max-width: min(520px, calc(100% - 24px)); padding: 12px 14px; border-radius: 8px; background: rgb(12 10 9 / 0.9); border: 1px solid var(--ov-line); color: #eee; font-size: 0.875rem; }

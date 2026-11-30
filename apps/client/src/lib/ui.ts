@@ -31,12 +31,16 @@ export function el<K extends keyof HTMLElementTagNameMap> (tag: K, attrs: Partia
 /** Replaces a node's children, skipping null/false (replaceChildren would print them as text). */
 export const fill = (node: ParentNode, ...children: Child[]): void => node.replaceChildren(...children.filter(present))
 
-export type StatusKind = '' | 'busy' | 'error'
+export type StatusKind = '' | 'busy' | 'error' | 'empty'
 
-/** Sets a status line's text and look: kind is '', 'busy' (spinner) or 'error'. */
+/**
+ * Sets a status line's text and look: kind is '' (plain text), 'busy' (spinner), 'empty' (a card saying there is
+ * nothing to show) or 'error'. Errors go through setError, which gives them their card.
+ */
 export function setStatus (node: HTMLElement, text: string, kind: StatusKind = ''): void {
   node.textContent = text
   node.className = `status ${kind}`
+  node.removeAttribute('role')
 }
 
 export { episodeLabel, formatBytes, formatClock, formatSpeed } from './format.ts'
@@ -200,10 +204,15 @@ export function releaseRow (r: ReleaseRowItem, href: string, { extra = [], meta 
     el('span', { className: 'size' }, [...meta, formatBytes(r.size), r.seeders != null && count(r.seeders, 'seeder')].filter(Boolean).join(' · ')))
 }
 
-/** An error in a status line, with a Try again button that reruns `retry` on the page instead of reloading it. */
-export function setError (node: HTMLElement, message: string, retry?: () => void): void {
-  setStatus(node, message, 'error')
-  if (retry) node.append(' ', el('button', { type: 'button', className: 'retry', textContent: 'Try again', onclick: retry }))
+/**
+ * An error card in a status line: what failed in bold on its own line, then the reason, then a Try again button
+ * that reruns `retry` on the page instead of reloading it.
+ */
+export function setError (node: HTMLElement, title: string, message: string, retry?: () => void): void {
+  setStatus(node, '', 'error')
+  node.setAttribute('role', 'alert')
+  node.append(el('strong', { textContent: title }), ` ${message}`)
+  if (retry) node.append(el('button', { type: 'button', className: 'retry', textContent: 'Try again', onclick: retry }))
 }
 
 /** "dd8255ec…" for a heading or label that would otherwise be a 40-character infohash. */
