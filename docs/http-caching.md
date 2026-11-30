@@ -33,14 +33,16 @@ A conservative Nginx configuration needs no disk proxy cache:
 ```nginx
 location / {
     proxy_pass http://magplay:8080;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_buffering off;
     proxy_cache off;
     proxy_read_timeout 3600s;
 }
 ```
+
+Forward the host and port the browser used (`$http_host`; Nginx's `$host` drops the port). Over plain HTTP, browsers send no `Sec-Fetch-Site`, so the [cross-site protection](architecture.md#settings-and-status) compares `Origin` with `X-Forwarded-Host` (or `Host`): on a non-default port, a dropped port gets writes such as saving settings and starting playback refused with 403. `.m3u` playlist links are built from the same header, over HTTPS too.
 
 Respect origin Cache-Control/Expires; do not use `proxy_ignore_headers` or a
 blanket `expires`/`immutable` rule. Do not cache POST/DELETE, live endpoints,
