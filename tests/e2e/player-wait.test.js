@@ -56,14 +56,25 @@ test('cached HLS delivery wait names the browser, preserves Details and focus, a
     await expect(explanation(page)).toHaveAttribute('data-wait', 'browser')
     await expect(step(page, 'download')).toContainText('file complete')
     await expect(step(page, 'browser')).toHaveAttribute('aria-current', 'step')
-    const why = explanation(page).locator('.playback-why summary')
+    const why = explanation(page).getByRole('button', { name: 'Details', exact: true })
+    const close = explanation(page).getByRole('button', { name: 'Close details', exact: true })
     await why.click()
     await expect(explanation(page).locator('.playback-facts')).toContainText('copying H.264')
+    await expect(explanation(page).locator('.playback-reason')).toBeHidden()
+    await expect(close).toBeFocused()
+    // Escape closes the panel and returns focus to what opened it
+    await page.keyboard.press('Escape')
+    await expect(explanation(page).locator('.playback-panel')).toBeHidden()
+    await expect(why).toBeFocused()
+    await why.click()
     // A speed change and several status and elapsed updates cannot close it or move focus
     await page.keyboard.press('>')
     await expect(explanation(page).locator('.playback-facts')).toContainText('1.25×')
-    await expect.poll(() => explanation(page).locator('.playback-elapsed').innerText()).toMatch(/Waiting [4-9]|Waiting \d{2}/)
-    await expect(explanation(page).locator('.playback-why')).toHaveAttribute('open', '')
+    await expect.poll(() => explanation(page).locator('.playback-elapsed').textContent()).toMatch(/Waiting [4-9]|Waiting \d{2}/)
+    await expect(explanation(page).locator('.playback-panel')).toBeVisible()
+    await expect(close).toBeFocused()
+    await close.click()
+    await expect(explanation(page).locator('.playback-reason')).toBeVisible()
     await expect(why).toBeFocused()
     release()
     await expectPlaying(page)
@@ -80,9 +91,9 @@ for (const [width, height] of [[1100, 900], [390, 844], [320, 640]]) {
     try {
       await page.goto(app.player(remux))
       await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
-      const summary = explanation(page).locator('.playback-why summary')
+      const summary = explanation(page).locator('.playback-why')
       await summary.click()
-      await summary.click()
+      await explanation(page).getByRole('button', { name: 'Close details', exact: true }).click()
       await expect(summary).toBeFocused()
       const first = (await lines(page)).boxes
       for (const [next, reason, culprit] of [['source', 'download', 'download'], ['tail', 'tail', 'download'], ['peers', 'peers', 'download'], ['conversion', 'conversion', 'convert'], ['failed', 'conversion-error', 'convert'], ['browser', 'browser', 'browser']]) {
@@ -118,19 +129,12 @@ test('short landscape waits keep recovery and details reachable in fullscreen', 
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
     await expect(step(page, 'browser')).toBeInViewport()
-    await explanation(page).locator('.playback-why summary').click()
+    await explanation(page).locator('.playback-why').click()
     await expect(explanation(page).locator('.playback-facts')).toContainText('File on the server')
-    await explanation(page).locator('.playback-why summary').click()
-    await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
-    await expect(explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })).toBeVisible()
-    // The menu is on top and inside the video, not cut off by the panel
-    expect(await explanation(page).locator('.playback-external .menu-items').evaluate(list => {
-      const r = list.getBoundingClientRect()
-      const stage = document.querySelector('#stage').getBoundingClientRect()
-      return r.top >= stage.top && [r.top + 8, r.bottom - 8].every(y => list.contains(document.elementFromPoint(r.x + r.width / 2, y)))
-    })).toBe(true)
+    await expect(explanation(page).getByRole('button', { name: 'Close details', exact: true })).toBeInViewport()
     await page.screenshot({ path: testInfo.outputPath('wait-short-landscape.png') })
-    await page.keyboard.press('Escape')
+    await explanation(page).getByRole('button', { name: 'Close details', exact: true }).click()
+    await expect(step(page, 'browser')).toBeInViewport()
     release()
     await expectPlaying(page)
   } finally { release() }
@@ -152,7 +156,7 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
         const [panel, seek] = await Promise.all([explanation(page).locator('.playback-reason').boundingBox(), page.locator('#seekbar').boundingBox()])
         expect(panel.y + panel.height).toBeLessThanOrEqual(seek.y + 1)
         // Both actions are reachable without scrolling the panel
-        const targets = explanation(page).locator('.actions a, .playback-why > summary')
+        const targets = explanation(page).locator('.actions a, .playback-why')
         // Compact like the page's own buttons or smaller, and still tappable over a height of 44 px
         const pageButton = (await page.getByRole('button', { name: 'Stats' }).boundingBox()).height
         for (const target of await targets.all()) {
@@ -173,9 +177,9 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
           expect(tappable).toBeGreaterThanOrEqual(43.5)
         }
         await page.screenshot({ path: testInfo.outputPath(`wait-touch-${width}.png`) })
-        await explanation(page).locator('.playback-why summary').click()
+        await explanation(page).locator('.playback-why').click()
         await expect(explanation(page).locator('.playback-facts')).toContainText('for the whole torrent')
-        expect(await explanation(page).locator('.playback-reason').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        expect(await explanation(page).locator('.playback-panel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         // Larger text still scrolls inside the panel instead of overflowing it
         // A constructed stylesheet: the page's Content-Security-Policy refuses an injected <style> element
         await page.evaluate(() => {
@@ -183,7 +187,7 @@ for (const [width, height] of [[390, 844], [320, 640]]) {
           sheet.replaceSync('#playback-status { zoom: 1.25; }')
           document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
         })
-        expect(await explanation(page).locator('.playback-reason').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        expect(await explanation(page).locator('.playback-panel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         await page.screenshot({ path: testInfo.outputPath(`wait-touch-details-${width}.png`) })
         release()
         await expectPlaying(page)
@@ -200,9 +204,9 @@ test('a wait’s actions work inside fullscreen on a phone-sized window', async 
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
-    await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
-    await expect(explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
+    await explanation(page).getByRole('button', { name: 'Details', exact: true }).click()
+    await explanation(page).getByRole('button', { name: 'Close details', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('theater')
     release()
     await expectPlaying(page)
     await expect(explanation(page)).toBeHidden()
@@ -228,13 +232,11 @@ test('a lost session is explained while waiting, and retry owns the replacement'
     await page.goto(app.player(remux))
     const decision = await (await response).json()
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
-    await explanation(page).getByRole('button', { name: 'Open in ▾', exact: true }).click()
-    const copy = explanation(page).getByRole('button', { name: 'Copy stream link', exact: true })
-    await copy.focus()
+    const why = explanation(page).getByRole('button', { name: 'Details', exact: true })
+    await why.focus()
     await page.request.delete(`${app.origin}/api/play/${decision.session}`)
     await expect(explanation(page)).toHaveAttribute('data-reason', 'session-lost')
-    await expect(copy).toBeVisible()
-    await expect(copy).toBeFocused()
+    await expect(why).toBeFocused()
     const replacement = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
     await explanation(page).getByRole('button', { name: 'Try again', exact: true }).click()
     release()
@@ -277,3 +279,32 @@ test('blocked autoplay explains the needed gesture and the real Play action reco
   await expectPlaying(page)
   await expect(explanation(page)).toBeHidden()
 })
+
+// Two actions are the most a wait offers; they share a row with Details at any size and are never pushed out of view
+for (const [width, height] of [[1100, 900], [844, 390], [390, 844], [320, 640]]) {
+  test(`a failed conversion keeps both actions in view on one row at ${width}px`, async ({ page, app }, testInfo) => {
+    await page.setViewportSize({ width, height })
+    const release = await holdPlaylists(page)
+    await reportStatus(page, () => 'failed')
+    try {
+      await page.goto(app.player(remux))
+      await expect(explanation(page)).toHaveAttribute('data-reason', 'conversion-error')
+      const retry = explanation(page).getByRole('button', { name: 'Try again', exact: true })
+      const other = explanation(page).locator('[data-action="release"]')
+      await expect(retry).toHaveClass(/primary/)
+      await expect(other).not.toHaveClass(/primary/)
+      await expect(explanation(page).getByRole('button', { name: 'Open in ▾', exact: true })).toHaveCount(0)
+      const targets = [explanation(page).locator('.playback-why'), retry, other]
+      for (const target of targets) await expect(target).toBeInViewport({ ratio: 1 })
+      const boxes = await Promise.all(targets.map(target => target.boundingBox()))
+      expect(new Set(boxes.map(box => Math.round(box.y + box.height / 2))).size).toBe(1)
+      for (const target of targets) expect(await target.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath(`wait-failed-${width}.png`) })
+      // The long reported error is in Details, which takes the card's place
+      await targets[0].click()
+      await expect(explanation(page).locator('.playback-facts')).toContainText('long diagnostic detail')
+      await expect(retry).toBeHidden()
+      await page.screenshot({ path: testInfo.outputPath(`wait-failed-details-${width}.png`) })
+    } finally { release() }
+  })
+}

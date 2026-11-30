@@ -40,21 +40,18 @@ const { when, forget } = parts()
 /** View state the snapshot doesn't have. Kept here and written to the DOM, never read back from it. */
 const ui = { details: false, stats: false, keys: false }
 
+/** A button with a label for wide videos and a shorter one for narrow ones. */
+function withLabels<E extends HTMLElement> (node: E, wide: string, narrow: string): E {
+  node.append(el('span', { className: 'wide-label', textContent: wide }), el('span', { className: 'narrow-label', textContent: narrow }))
+  return node
+}
+
 const showPlaybackStatus = playbackStatusView($('#playback-status'), $('#playback-announcement'), name => {
-  if (name === 'retry') return button('Try again', () => { player.retry() }, true)
-  if (name === 'server') return el('button', { type: 'button', className: 'button', textContent: 'Convert on the server', title: 'This browser stops converting from now on; change it in Settings', onclick: () => { player.convertOnServer() } })
-  if (name === 'play') return button('Play', () => { player.togglePlay() }, true)
-  if (name === 'release') {
-    // The shorter label is for narrow videos, where two actions and Details share a row
-    const link = linkButton('', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
-    link.append(el('span', { className: 'wide-label', textContent: 'Try another release' }), el('span', { className: 'narrow-label', textContent: 'Other release' }))
-    return link
-  }
-  if (!snap.file) return null
-  return menu('Open in ▾', [
-    ...playerApps(ih, idx, snap.file.name).map(([text, href]) => el('a', { textContent: text, href })),
-    copyButton('Copy stream link', streamUrl(ih, idx, snap.file.name)),
-  ], { className: 'button playback-external' })
+  if (name === 'retry') return button('Try again', () => { player.retry() })
+  if (name === 'play') return button('Play', () => { player.togglePlay() })
+  // The shorter labels are for narrow videos, where two actions and Details share a row
+  if (name === 'server') return withLabels(el('button', { type: 'button', className: 'button', title: 'This browser stops converting from now on; change it in Settings', onclick: () => { player.convertOnServer() } }), 'Convert on the server', 'Use server')
+  return withLabels(linkButton('', urls.search(snap.torrent ? releaseName(snap.torrent.name) : '')), 'Try another release', 'Other release')
 })
 
 function render (): void {
@@ -78,7 +75,7 @@ function render (): void {
 function renderPlaybackStatus (): void {
   const s = snap
   const model = explainPlayback(playbackSignals(s))
-  if (model && !s.file) model.actions = model.actions.filter(name => name !== 'external' && name !== 'release')
+  if (model && !s.file) model.actions = model.actions.filter(name => name !== 'release')
   const waited = `Waiting ${Math.floor((s.now - s.waitingAt) / 1000)} s`
   showPlaybackStatus(model, s.starting ? `${s.starting} · ${waited}` : waited)
   const covering = !!model && model.kind !== 'warning' && model.key !== 'brief'

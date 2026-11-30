@@ -8,6 +8,7 @@
 #theater:fullscreen #playback-status { padding-top: 72px; }
 /* One soft card holds the whole story: verdict, measurement, the three steps as a timeline, and what to do */
 #playback-status .playback-reason { position: relative; display: flex; flex-direction: column; gap: 8px; width: min(100%, 430px); max-height: 100%; margin-inline: auto; overflow: auto; scrollbar-width: thin; padding: 16px 18px; border-radius: 16px; background: rgb(41 37 36 / 0.88); pointer-events: auto; }
+#playback-status :is(.playback-reason, .playback-panel)[hidden] { display: none; }
 .playback-reason > * { flex: none; }
 #playback-status h2 { font-size: 1.25rem; line-height: 1.5625rem; font-weight: 550; letter-spacing: -0.3px; margin: 0; }
 /* Every line is one line and always there, so nothing appears, wraps or moves as information arrives */
@@ -15,7 +16,7 @@
 .playback-evidence { margin: 0; color: var(--ov-muted); font-size: 0.8125rem; line-height: 1.1875rem; min-height: 19px; font-variant-numeric: tabular-nums; }
 .playback-chain { display: grid; gap: 8px; list-style: none; margin: 4px 0; padding: 0; }
 /* A row per step: sign, name, value and, where progress is measured, a short bar. A line joins the signs. */
-.playback-chain li { --state: var(--ov-muted); position: relative; display: grid; grid-template-columns: 14px 5em minmax(0, 1fr) 56px; align-items: center; column-gap: 8px; min-width: 0; font-size: 0.8125rem; line-height: 1.25rem; color: var(--ov-muted); font-variant-numeric: tabular-nums; }
+.playback-chain li { --state: var(--ov-muted); position: relative; display: grid; grid-template-columns: 14px 5.5em minmax(0, 1fr) 56px; align-items: center; column-gap: 8px; min-width: 0; font-size: 0.8125rem; line-height: 1.25rem; color: var(--ov-muted); font-variant-numeric: tabular-nums; }
 .playback-chain li:not(:last-child)::after { content: ""; position: absolute; left: 6px; top: calc(100% - 3px); height: 14px; width: 2px; background: var(--ov-line); }
 .playback-chain b { grid-area: 1 / 2; font-weight: 500; color: var(--ov-fg); }
 .playback-value { grid-area: 1 / 3; }
@@ -23,7 +24,7 @@
 .playback-bar { grid-area: 1 / 4; height: 4px; background: var(--ov-line); border-radius: 2px; overflow: hidden; }
 .playback-bar[aria-hidden="true"] { visibility: hidden; }
 .playback-bar > span { display: block; height: 100%; background: var(--state); }
-.playback-chain li[data-state=""] b { color: var(--ov-muted); }
+.playback-chain li[data-state=""]:not([aria-current]) b { color: var(--ov-muted); }
 /* A sign carries the state as well as the colour */
 .playback-chain li::before { content: "○" / ""; grid-area: 1 / 1; justify-self: center; font-weight: 700; color: var(--state); }
 .playback-chain li[data-state="ok"] { --state: #79dba5; }
@@ -34,41 +35,45 @@
 .playback-chain li[data-state="work"]::before { content: "" / ""; width: 8px; height: 8px; border: 2px solid var(--state); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 .playback-chain li[data-state="slow"]::before { content: "▲" / ""; }
 .playback-chain li[data-state="bad"]::before { content: "✕" / ""; }
-@media (prefers-reduced-motion: reduce) { .playback-chain li[data-state="work"]::before { animation: none; border-right-color: var(--state); } }
+/* Where the ring can't turn, or its gap can't be seen, working still has a sign of its own */
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .playback-chain li[data-state="work"]::before { content: "●" / ""; width: auto; height: auto; border: 0; animation: none; }
+}
 /* Only a problem colours the words too */
 .playback-chain li:is([data-state="slow"], [data-state="bad"]) :is(b, .playback-value) { color: var(--state); }
-.playback-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 31px; }
-#playback-status .actions { display: flex; flex-wrap: wrap; justify-content: end; align-items: start; gap: 6px; margin-left: auto; }
+/* One row, always: Details, the time waited in whatever room is left, then the actions */
+.playback-footer { display: flex; align-items: center; gap: 6px; min-height: 31px; }
+#playback-status .actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; margin: 0 0 0 auto; }
 #playback-status .actions:empty { display: none; }
-.playback-elapsed { min-width: 0; color: var(--ov-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playback-elapsed { flex: 1 1 0; min-width: 0; color: var(--ov-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Compact buttons: no larger than the page's own */
-#playback-status :is(a.button, button.button, .playback-external > summary, .playback-why > summary), #overlay .card .button { min-height: 0; font-weight: 400; padding: var(--button-compact-pad); font-size: var(--button-compact-font); line-height: 1.45; border: 1px solid var(--ov-line); border-radius: var(--radius); }
-#playback-status :is(a.button, button.button, .playback-external > summary) { color: var(--ov-fg); background: var(--ov-panel); }
-#playback-status .playback-external[open] > summary, #playback-status .playback-external > summary:hover { background: var(--ov-hover); }
-#playback-status :is(a.button, button.button):hover { border-color: var(--ov-fg); }
-/* The first action is the way out, so it is the filled one; so is any other marked primary */
-#playback-status .actions > :is(a.button, button.button):first-child, #playback-status .actions > .playback-external:first-child > summary, #playback-status button.button.primary { color: #0b1220; background: var(--ov-accent); border-color: var(--ov-accent); font-weight: 500; }
-#playback-status .actions > :is(a.button, button.button):first-child:hover, #playback-status .actions > .playback-external:first-child > summary:is(:hover, :focus-visible), #playback-status .actions > .playback-external:first-child[open] > summary, #playback-status button.button.primary:hover { background: var(--ov-focus); border-color: var(--ov-focus); text-decoration: none; }
-#playback-status .playback-external > summary { width: fit-content; }
-/* An open menu may reach past the panel's own box, which is only as tall as its lines */
-#playback-status .playback-reason:has(.playback-external[open]):not(:has(.playback-why[open])) { overflow: visible; }
-#playback-status .playback-external .menu-items { position: absolute; top: auto; bottom: calc(100% + 6px); min-width: 0; width: min(280px, 70cqw); max-height: min(240px, 50cqh); overflow: auto; background: var(--ov-panel); color: var(--ov-fg); border-color: var(--ov-line); box-shadow: none; }
-#playback-status .menu-items a, #playback-status .menu-items button { color: var(--ov-fg); }
-#playback-status .menu-items a:hover, #playback-status .menu-items button:hover { background: var(--ov-hover); }
-#playback-status .playback-why > summary { color: var(--ov-muted); border-color: transparent; cursor: pointer; }
-.playback-why[open] { flex-basis: 100%; }
-/* Opens in the flow of the panel, which scrolls, so it is never cut off by the little room there may be */
-.playback-facts { display: grid; grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); gap: 7px 16px; border-top: 1px solid var(--ov-line); padding: 10px 0 4px; margin: 6px 0 0; font-size: 0.75rem; }
+#playback-status :is(a.button, button.button), #overlay .card .button { min-height: 0; font-weight: 400; padding: var(--button-compact-pad); font-size: var(--button-compact-font); line-height: 1.45; border: 1px solid var(--ov-line); border-radius: var(--radius); }
+#playback-status :is(a.button, button.button) { min-width: 0; white-space: nowrap; color: var(--ov-fg); background: var(--ov-panel); }
+#playback-status :is(a.button, button.button):hover { border-color: var(--ov-fg); text-decoration: none; }
+#playback-status .actions > .primary { color: #0b1220; background: var(--ov-accent); border-color: var(--ov-accent); font-weight: 500; }
+#playback-status .actions > .primary:hover { background: var(--ov-focus); border-color: var(--ov-focus); }
+/* The stage's focus ring is too close to the fill's own colour: draw it outside the button, in white */
+#playback-status .actions > .primary:focus-visible { outline: 2px solid var(--ov-fg); outline-offset: 2px; }
+#playback-status button.button.playback-why { flex: none; color: var(--ov-muted); background: none; border-color: transparent; }
+/* Details take the card's place, with the heading and its close button staying put while the facts scroll */
+.playback-panel { width: min(100%, 430px); max-height: 100%; margin-inline: auto; overflow: auto; scrollbar-width: thin; border-radius: 16px; background: var(--ov-panel); pointer-events: auto; }
+.playback-panel-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 18px; background: var(--ov-panel); border-bottom: 1px solid var(--ov-line); }
+.playback-panel h3 { margin: 0; font-size: 0.875rem; line-height: 1.25rem; letter-spacing: normal; }
+#playback-status .playback-close { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+#playback-status .playback-close:hover { background: var(--ov-hover); }
+.playback-facts { display: grid; grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); gap: 7px 16px; padding: 10px 18px 14px; margin: 0; font-size: 0.75rem; line-height: 1.5; }
 .playback-facts dt { color: var(--ov-muted); }
 .playback-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* An error's reason may take a second line rather than being cut short */
+#playback-status[data-reason="error"] .playback-evidence { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 /* A moment's wait shows only its title, in the place the rest will appear around */
+#playback-status.brief .playback-reason { background: none; }
 #playback-status.brief .playback-reason > :not(h2) { visibility: hidden; }
 /* The advisory during playback is a small note in the corner */
 #playback-status.warning { justify-content: start; padding: 12px 18px; }
 #playback-status.warning .playback-reason { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px 12px; width: fit-content; max-width: 100%; margin: 0; max-height: none; overflow: visible; background: var(--ov-panel); padding: 8px 10px; border-radius: 0; border-left: 2px solid #edba72; }
 #playback-status.warning h2 { font-size: 0.8125rem; line-height: 1.1875rem; letter-spacing: normal; }
-#playback-status.warning :is(.playback-chain, .playback-elapsed, .playback-why) { display: none; }
-#playback-status.warning .playback-footer { min-height: 0; }
+#playback-status.warning :is(.playback-chain, .playback-footer) { display: none; }
 @container (max-width: 520px) {
   .playback-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .playback-facts dd { margin-bottom: 6px; }
@@ -81,7 +86,7 @@
 /* The stage never grows for a status. As the room above the controls shrinks, the timeline lies down into three
    columns, type and spacing tighten and the time waited goes; every line stays, and the panel scrolls if even that
    doesn't fit. */
-@container status (max-height: 230px) {
+@container status (max-height: 240px) {
   #playback-status .playback-reason { gap: 5px; width: min(100%, 520px); padding: 8px 12px; border-radius: 12px; }
   #playback-status h2 { font-size: 1rem; line-height: 1.25rem; }
   .playback-evidence { font-size: 0.75rem; line-height: 1rem; min-height: 16px; }
@@ -90,13 +95,20 @@
   .playback-chain li:not(:last-child)::after { display: none; }
   .playback-value { grid-area: 2 / 1 / auto / -1; }
   .playback-bar { grid-area: 3 / 1 / auto / -1; height: 3px; margin-top: 2px; }
-  #playback-status .playback-external .menu-items { position: static; width: auto; max-height: none; }
+  #playback-status[data-reason="error"] .playback-evidence { -webkit-line-clamp: 1; }
+  .playback-panel { width: min(100%, 520px); border-radius: 12px; }
+  .playback-panel-head { padding-block: 0; padding-left: 12px; }
+  .playback-facts { padding: 8px 12px; }
+}
+/* The time waited goes first when room runs out, leaving its space so the actions stay put */
+@container status (max-width: 360px) {
+  .playback-reason .playback-elapsed { visibility: hidden; }
 }
 @container status (max-height: 160px) {
-  .playback-reason .playback-elapsed { display: none; }
+  .playback-reason .playback-elapsed { visibility: hidden; }
 }
 @container status (max-height: 125px) {
-  #playback-status .playback-reason { gap: 2px; padding: 0 8px; }
+  #playback-status .playback-reason { gap: 2px; padding: 2px 8px 4px; }
   #playback-status h2 { font-size: 0.875rem; line-height: 1.0625rem; }
   .playback-evidence { line-height: 0.9375rem; min-height: 15px; }
   .playback-chain li { line-height: 0.8125rem; }
@@ -105,14 +117,15 @@
 }
 /* On touch screens each button also takes taps just above and below it, so it stays compact without being hard to hit */
 @media (pointer: coarse) {
+  #playback-status .playback-close { width: 44px; height: 40px; }
   .playback-footer { padding-block: var(--touch-slop); }
-  #playback-status :is(a.button, button.button, .playback-external > summary, .playback-why > summary) { position: relative; }
-  #playback-status :is(a.button, button.button, .playback-external > summary, .playback-why > summary)::after { content: ""; position: absolute; inset: calc(-1 * var(--touch-slop) - 1px) 0; } /* 1px: the border */
+  #playback-status :is(a.button, button.button) { position: relative; }
+  #playback-status :is(a.button, button.button)::after { content: ""; position: absolute; inset: calc(-1 * var(--touch-slop) - 1px) 0; } /* 1px: the border */
 }
 /* On the smallest stages the same target reaches further up, over the chain, than down */
 @media (pointer: coarse) {
   @container status (max-height: 125px) {
     .playback-footer { padding-block: 4px; }
-    #playback-status :is(a.button, button.button, .playback-external > summary, .playback-why > summary)::after { inset: -13px 0 -5px; }
+    #playback-status :is(a.button, button.button)::after { inset: -13px 0 -5px; }
   }
 }

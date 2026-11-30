@@ -244,8 +244,7 @@ limits and collection contract.
 During a playback wait the video says what is holding it up: the download, the
 server's conversion or the browser. It compares the download rate with what the
 video needs, shows how much of the next stretch has arrived when a read is
-waiting for it, and offers another release or an external player where that can
-help.
+waiting for it, and offers another release where that can help.
 
 Each video can be played these ways:
 

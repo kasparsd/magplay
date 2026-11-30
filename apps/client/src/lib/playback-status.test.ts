@@ -97,7 +97,7 @@ test('no peers, silent peers and a missing end of the file are told apart', () =
   assert.deepEqual(values(silent)[0], ['download', 'no data', 'bad'])
   const tail = explainPlayback(signals({ ...sized, status: partial({ wait: wait({ nearEnd: true }) }) }))!
   assert.equal(tail.key, 'tail')
-  assert.deepEqual(tail.actions, ['external', 'release'])
+  assert.deepEqual(tail.actions, ['release'])
   assert.equal(tail.evidence, 'This file keeps its index at the end')
   assert.equal(tail.steps[0]!.state, 'work')
   // Near the end of the video, the end of the file is simply what comes next
@@ -130,7 +130,7 @@ test('sustained insufficient output is named with the measured speed', () => {
   const model = explainPlayback(signals())!
   assert.equal(model.key, 'slow')
   assert.equal(model.evidence, '0.5 s of video converted per second')
-  assert.deepEqual(model.actions, ['external', 'release'])
+  assert.deepEqual(model.actions, ['release'])
   assert.deepEqual(values(model)[1], ['convert', '0.5× real time', 'slow'])
   // No claim about CPU, which this evidence does not establish
   assert.doesNotMatch(`${model.title} ${model.evidence}`, /CPU/)
@@ -159,9 +159,9 @@ test('browser remux waits on the browser, unless its read of the file is blocked
   const decision = { mode: 'browser-remux' as const, reason: 'Audio', duration: 90, url: '/raw', audio: 0 }
   const model = explainPlayback(signals({ decision, status: status({ session: null }), remux: { ahead: 0, speed: 3, done: false } }))!
   assert.equal(model.key, 'repackaging')
-  assert.deepEqual(model.actions, ['external'], 'a normal start does not offer to turn conversion off')
+  assert.deepEqual(model.actions, [], 'a normal start does not offer to turn conversion off')
   const slow = explainPlayback(signals({ decision, status: status({ session: null }), remux: { ahead: 0, speed: 3, done: false }, waitingMs: 12000 }))!
-  assert.deepEqual(slow.actions, ['server', 'external'])
+  assert.deepEqual(slow.actions, ['server'])
   assert.equal(model.wait, 'convert')
   assert.equal(explainPlayback(signals({ ...sized, decision, status: partial({ session: null }) }))?.wait, 'download')
 })
@@ -213,8 +213,8 @@ test('failed and lost sessions are actionable; deliberate pauses and resume prom
   assert.deepEqual(failed.facts.at(-1), ['Reported error', 'Encoder failed'])
   assert.equal(explainPlayback(signals({ phase: 'paused' })), null)
   assert.equal(explainPlayback(signals({ phase: 'idle' })), null)
-  assert.deepEqual(values(explainPlayback(signals({ phase: 'blocked' })))[2], ['browser', 'press play', 'work'])
-  const request = explainPlayback(signals({ phase: 'error', problem: { title: 'Cannot play', description: 'Unsupported', actions: ['external'] } }))!
+  assert.deepEqual(values(explainPlayback(signals({ phase: 'blocked' })))[2], ['browser', 'press play', ''])
+  const request = explainPlayback(signals({ phase: 'error', problem: { title: 'Cannot play', description: 'Unsupported', actions: ['release'] } }))!
   assert.equal(request.evidence, 'Unsupported')
   assert.equal(request.wait, null)
   assert.deepEqual(request.facts.at(-1), ['Reported error', 'Unsupported'])
@@ -236,7 +236,7 @@ test('every state fills the whole chain, so no line comes or goes', () => {
 
 test('a failed browser repackage marks the convert step stopped, not working', () => {
   const decision = { mode: 'browser-remux' as const, reason: 'Audio', duration: 90, url: '/raw', audio: 0 }
-  const model = explainPlayback(signals({ decision, phase: 'error', problem: { title: 'This browser could not repackage the file', description: 'Failed to fetch', actions: ['retry', 'server', 'external'] } }))!
+  const model = explainPlayback(signals({ decision, phase: 'error', problem: { title: 'This browser could not repackage the file', description: 'Failed to fetch', actions: ['retry', 'server'] } }))!
   assert.equal(model.kind, 'error')
   assert.deepEqual(values(model)[1], ['convert', 'stopped', 'bad'])
   // Other errors leave the chain alone

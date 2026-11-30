@@ -450,7 +450,7 @@ export class PlaybackController {
     this.changed()
   }
 
-  private fail (title: string, description: string, actions: PlaybackAction[] = ['retry', 'external']): void {
+  private fail (title: string, description: string, actions: PlaybackAction[] = ['retry']): void {
     this.problem = { title, description, actions }
     this.setPhase('error')
   }
@@ -550,7 +550,7 @@ export class PlaybackController {
       if (signal.aborted) return
       const err = error as Failure
       if (err.status === 404) return this.missingFile(err)
-      return this.fail('Could not read the file', err.message, ['retry', 'external'])
+      return this.fail('Could not read the file', err.message, ['retry'])
     }
     // The remembered audio language picks the track, else track 1
     this.audio = pickByLanguage(probe.audio, recall(PREF.audio) as string | null)?.index ?? 0
@@ -679,7 +679,7 @@ export class PlaybackController {
       this.decision = null
       if (err.status === 404) return this.missingFile(err)
       return this.fail(err.status === 422 ? 'This browser cannot play this video' : 'Playback could not start', err.message,
-        err.status === 422 ? ['external', 'release'] : ['retry', 'external'])
+        err.status === 422 ? ['release'] : ['retry'])
     }
     this.changed()
 
@@ -704,11 +704,11 @@ export class PlaybackController {
     } else if (decision.mode === 'browser-remux') {
       this.setPhase('playlist')
       try {
-        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail, ['retry', 'server', 'external']) } })
+        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail, ['retry', 'server']) } })
         if (!current()) { started.dispose(); return }
         this.remux = started
       } catch (err) {
-        if (current()) this.fail('This browser could not repackage the file', errorMessage(err), ['server', 'external', 'release'])
+        if (current()) this.fail('This browser could not repackage the file', errorMessage(err), ['server', 'release'])
         return
       }
       if (at) video.currentTime = at
