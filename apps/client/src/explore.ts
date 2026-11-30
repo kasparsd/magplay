@@ -95,7 +95,7 @@ async function load ({ append = false } = {}): Promise<void> {
     const fresh = data.titles.filter(t => !shown.has(`${t.source}:${t.id}`))
     for (const t of fresh) shown.add(`${t.source}:${t.id}`)
     $('#tiles').append(...fresh.map(renderTile))
-    setStatus(status, shown.size ? '' : 'Nothing matches these filters.')
+    setStatus(status, shown.size ? '' : 'Nothing matches these filters.', shown.size ? '' : 'empty')
     $('#more').hidden = !data.hasMore
   } catch (err) {
     if (signal.aborted) return
@@ -103,9 +103,13 @@ async function load ({ append = false } = {}): Promise<void> {
       page = requestedPage - 1
       $('#more').hidden = false
     }
-    setError(status, err instanceof Error ? err.message : String(err), () => {
-      if (append) page++
-      load({ append }).catch(console.error)
+    setError(status, {
+      title: "Explore couldn't load",
+      message: err instanceof Error ? err.message : String(err),
+      retry: () => {
+        if (append) page++
+        load({ append }).catch(console.error)
+      },
     })
   }
 }
@@ -133,8 +137,9 @@ async function loadFacets (q: URLSearchParams): Promise<void> {
     return
   }
   if ($('#genres').textContent === 'Counting genres…') {
-    fill($('#genres'), el('span', { className: 'muted', textContent: 'Genre counts didn\'t arrive in time.' }),
-      el('button', { type: 'button', className: 'chip', textContent: 'Try again', onclick: () => { fill($('#genres')); loadFacets(q).catch(console.error) } }))
+    const note = el('p')
+    setError(note, { title: 'Genre counts didn\'t load', message: 'They didn\'t arrive in time.', retry: () => { fill($('#genres')); loadFacets(q).catch(console.error) } })
+    fill($('#genres'), note)
   }
 }
 

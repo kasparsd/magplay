@@ -41,6 +41,8 @@ Every list or panel has four states, and each is visible and distinct:
 - **Loading:** a short label with a spinner. Controls that depend on the result (Show more, filters for the other type) are hidden or cleared, never left showing stale data from the previous request.
 - **Empty:** a sentence that says what is empty and what to try next. A first-run page is never blank.
 - **Error:** plain language, not raw API validation text, and visible without hovering (a failed search source says why under the chips). Offer a retry only when retrying can help; it reruns the request on the page (`setError` in `lib/ui.ts`) instead of reloading. A permanent error (no such file) offers the way back instead.
+
+Notices have two looks. Progress and counts ("Searching…", "12 results") are plain text in the normal colour, with a spinner while busy. An error is one bordered card (`p.status.error`, set by `setError` in `lib/ui.ts`, the only place that gives an alert its `role="alert"`): what failed in bold in the error colour on its own line, the reason in the normal text colour, then a Try again button when retrying can help. An empty list ("Nothing found.") is the same card with a neutral border (`p.status.empty`). Source failures under search results and Settings load failures use the error card too. There is no separate warning colour: a warning is a notice. Three small exceptions stay one line of error-coloured text because a card would not fit: the Settings save bar, a Settings action's result, and the red chip that marks a failed source.
 - **Ready:** the content.
 
 Numbers shown side by side must mean the same thing. A seeder count, a release count or a genre count on one page should match what the next page shows for the same thing, or be labelled so the difference is obvious. A count the source only estimated is left out rather than shown as exact, and a list cut short by a limit says so.
@@ -106,8 +108,12 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 ### Visual and layout
 
 - Dark, low-contrast chrome so video and titles stand out. One accent colour for actions and links; green identifies the "likely direct" and "likely remux" estimates and observed ready states.
+- Fields and buttons are different things and look it. A **field** (text input, select) sits on the page colour with a strong border (`--field-line`, about 3:1 against the page), the value in the normal text colour. A **button** (`.button`, the Details and Performance toggles, menu buttons, Try again) is tinted (`--fill`) with a soft border and a medium-weight label; hover darkens the border, pressed darkens the fill (`--fill-pressed`), the primary action is the solid accent, and a destructive one is red-outlined. A segmented choice (the category filter) is tinted like a button, its selected segment darker and bold. Both are at least `--target` (2.75 rem, 44 px at the default size) tall; the top bar's search box and button are 2.5 rem so the bar stays slim. Controls over the video (the player chrome, the wait panel and its compact buttons) keep their own overlay look and smaller size.
 - Same side gutter on every page, including the Player. The Player's video band is the one exception: it runs edge to edge, and everything under it keeps the gutter.
+- Text sizes are in `rem` and pages carry `<meta name="text-scale" content="scale">`, so type follows the browser's text-size setting, and the operating system's too in browsers that honour `text-scale`; fixed sizes remain for icon buttons and a few panel heights, which do not grow with it. The root font size is never set. Pages declare light and dark `theme-color`, and `accent-color` follows the accent so native controls match.
+- Hovering or pressing a link to another page prefetches its HTML (Speculation Rules, served from `/speculation-rules.json`); API, stream, download and playlist links are never listed. Browsers without it just navigate. Cross-document view transitions are not used: Chromium aborts them with an error when a page navigates again while one runs, which this app's scripted redirects and Back handling do.
 - Nothing is loaded from outside the server: no posters, fonts or scripts from third parties. Explore tiles have no posters, so their shape should earn its space instead of imitating a poster grid.
+- Double-tap zoom is off (`touch-action: manipulation` on `html`), so repeated taps on buttons never zoom the page; pinch zoom stays available.
 - Works at 375 px wide: no horizontal scroll, metadata wraps under names instead of squeezing them, and touch targets are comfortably sized.
 - Search accepts a title or a pasted magnet link. A valid BitTorrent v1 magnet produces one result without contacting indexers, using its display name (or info hash when unnamed), with size and seeder counts left unknown. Opening it retains its trackers and web seeds. Category filters do not restrict a direct magnet lookup; malformed or unsupported magnets show a readable error.
 - Search filters (All, Movies, TV, Audio, Software, Books, Other) appear only once there is a query; the home page shows just the search bar and recent items.
@@ -117,6 +123,7 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 
 - Controls have accessible names that match what is shown ("TV", not `tv_show`).
 - Menus open and close with the keyboard, and Escape closes them.
+- The **?** sheet is a native modal `<dialog closedby="any">`: the browser provides Esc, click-outside dismissal, focus return and an inert page behind it, and the player's keys are ignored while it is open. Menus stay `<details>` disclosures.
 - The player keeps its keys: space play/pause, ←/→ seek 10 s, M mute. The keys added by the new chrome are listed under [One player chrome](#1-one-player-chrome-for-every-mode), and **?** shows them all.
 
 ## Player roadmap

@@ -22,6 +22,8 @@ function send (req: IncomingMessage, res: ServerResponse, engine: TorrentEngine,
     ETag: etag,
     'Accept-Ranges': 'bytes',
     'Content-Type': type,
+    // A torrent can hold .html or .svg: opened directly it must not run script on this origin. Media elements are unaffected.
+    'Content-Security-Policy': "sandbox; default-src 'none'",
     ...(filename && { 'Content-Disposition': attachment(filename) })
   }
   if (notModified(req, etag)) {
