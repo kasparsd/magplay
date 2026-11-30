@@ -139,6 +139,7 @@ export const SETTINGS: readonly SettingDef[] = [
     label: 'Search sources',
     help: 'Add Torznab, Jackett or Prowlarr sources. Each search checks all sources.',
     itemLabel: 'source',
+    group: 'Search',
     env: ['TORZNAB_URL', 'JACKETT_URL', 'PROWLARR_URL'],
     default: [],
     item: [
@@ -194,14 +195,15 @@ export const SETTINGS: readonly SettingDef[] = [
     scope: 'server',
     type: 'url',
     label: 'BitMagnet URL',
+    group: 'Explore',
     help: 'Used by Explore. Detected automatically from a BitMagnet Torznab URL.',
     env: ['BITMAGNET_URL'],
     default: '',
     optional: true,
     placeholder: 'http://bitmagnet:3333',
   },
-  { key: 'content.showAdult', section: 'sources', scope: 'server', type: 'toggle', label: 'Show adult content in Explore', help: 'Show classified adult releases in Explore and its title pages. This does not filter search results from your sources.', env: ['SHOW_ADULT_CONTENT', 'ALLOW_ADULT'], default: false },
-  { key: 'search.timeoutS', section: 'sources', scope: 'server', type: 'number', label: 'Search timeout', help: 'Stop waiting for a source after this many seconds.', env: ['SEARCH_TIMEOUT_S'], default: 30, unit: 's', min: 1, max: 600 },
+  { key: 'content.showAdult', section: 'sources', scope: 'server', type: 'toggle', label: 'Show adult content in Explore', group: 'Explore', help: 'Show classified adult releases in Explore and its title pages. This does not filter search results from your sources.', env: ['SHOW_ADULT_CONTENT', 'ALLOW_ADULT'], default: false },
+  { key: 'search.timeoutS', section: 'sources', scope: 'server', type: 'number', label: 'Search timeout', group: 'Search', help: 'Stop waiting for a source after this many seconds.', env: ['SEARCH_TIMEOUT_S'], default: 30, unit: 's', min: 1, max: 600 },
 
   // Playback, server
   { key: 'transcode.allow', section: 'playback', scope: 'server', type: 'toggle', label: 'Convert unsupported video', help: 'Re-encode video this browser can’t play. Uses more CPU.', group: 'Video conversion', env: ['ALLOW_VIDEO_TRANSCODE'], default: false, rules: [NO_FFMPEG] },
@@ -256,10 +258,10 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'player.muted', section: 'playback', scope: 'browser', type: 'toggle', label: 'Muted', default: false, hidden: true },
 
   // Storage
-  { key: 'cache.usage', section: 'storage', scope: 'server', type: 'readout', label: 'Disk usage' },
-  { key: 'cache.maxGb', section: 'storage', scope: 'server', type: 'number', label: 'Torrent cache limit', help: 'When the cache exceeds this limit, delete the downloaded data of the least recently used torrents. Torrents in use are deleted later.', env: ['CACHE_MAX_GB'], default: 50, unit: 'GB', min: 1 },
-  { key: 'cache.minFreeGb', section: 'storage', scope: 'server', type: 'number', label: 'Minimum free disk space', help: 'Delete the data of the least recently used torrents to keep at least this much disk space free. Video conversions stop below it.', env: ['MIN_FREE_GB'], default: 1, unit: 'GB', min: 0.01, step: 0.05 },
-  { key: 'cache.hlsMaxGb', section: 'storage', scope: 'server', type: 'number', label: 'Conversion cache limit', help: 'Maximum disk space for temporary video conversion files.', env: ['HLS_MAX_GB'], default: 8, unit: 'GB', min: 0.1 },
+  { key: 'cache.usage', section: 'storage', scope: 'server', type: 'readout', label: 'Disk usage', group: 'Disk space' },
+  { key: 'cache.maxGb', section: 'storage', scope: 'server', type: 'number', label: 'Torrent cache limit', group: 'Disk space', help: 'When the cache exceeds this limit, delete the downloaded data of the least recently used torrents. Torrents in use are deleted later.', env: ['CACHE_MAX_GB'], default: 50, unit: 'GB', min: 1 },
+  { key: 'cache.minFreeGb', section: 'storage', scope: 'server', type: 'number', label: 'Minimum free disk space', group: 'Disk space', help: 'Delete the data of the least recently used torrents to keep at least this much disk space free. Video conversions stop below it.', env: ['MIN_FREE_GB'], default: 1, unit: 'GB', min: 0.01, step: 0.05 },
+  { key: 'cache.hlsMaxGb', section: 'storage', scope: 'server', type: 'number', label: 'Conversion cache limit', group: 'Disk space', help: 'Maximum disk space for temporary video conversion files.', env: ['HLS_MAX_GB'], default: 8, unit: 'GB', min: 0.1 },
 
   // Sharing completed downloads
   { key: 'seeding.enabled', section: 'storage', scope: 'server', type: 'toggle', label: 'Share completed downloads', help: 'After a download finishes, keep sharing it until the selected ratio. Watching always comes first.', group: 'Sharing', env: ['SEEDING_ENABLED'], default: true },
@@ -281,8 +283,8 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'debug.server', section: 'debug', scope: 'server', type: 'readout', label: 'Server', group: 'Server' },
   { key: 'debug.resources', section: 'debug', scope: 'server', type: 'readout', label: 'In use', group: 'Server' },
   { key: 'debug.diagnostics', section: 'debug', scope: 'server', type: 'action', label: 'Diagnostics', help: 'Copy server details, settings and logs as JSON. API keys are hidden.', button: 'Copy diagnostics', group: 'Server' },
-  { key: 'connection.result', section: 'debug', scope: 'browser', type: 'readout', label: 'Last test', group: 'Speed test' },
   { key: 'connection.test', section: 'debug', scope: 'browser', type: 'action', label: 'Connection to server', group: 'Speed test', help: 'Download test data for about 5 seconds. Results are saved in this browser.', button: 'Run speed test' },
+  { key: 'connection.result', section: 'debug', scope: 'browser', type: 'readout', label: 'Last test', group: 'Speed test' },
 
   { key: 'debug.log', section: 'debug', scope: 'server', type: 'readout', label: 'Log', group: 'Log' },
   { key: 'debug.clearTorrents', section: 'debug', scope: 'server', type: 'action', label: 'Clear torrent cache', help: 'Delete all downloaded data, including shared torrents. Torrents playing, loading or used in the last 2 minutes keep theirs. Settings and the Recently opened list are kept.', button: 'Clear torrent cache', confirm: true, danger: true, group: 'Maintenance' },
