@@ -14,7 +14,7 @@ import { connectionLevel, connectionWarning, measureConnection, readConnection, 
 import { onStatus, refreshStatus, updateBrowserChecks } from './lib/status-menu.ts'
 import type { MergedStatus } from './lib/status-menu.ts'
 import './lib/topbar.ts'
-import { $, copy, el, fill, formatSpeed, setStatus, timeAgo } from './lib/ui.ts'
+import { $, copy, el, fill, formatSpeed, setError, setStatus, timeAgo } from './lib/ui.ts'
 import type { Child } from './lib/ui.ts'
 
 const body = $('#settings-body')
@@ -405,7 +405,7 @@ async function save (): Promise<void> {
       // Show the first failing field
       const first = Object.keys(failed)[0]
       if (first) errorSlots.get(first)?.closest('.row')?.scrollIntoView({ block: 'center' })
-      setStatus($('#savebar-status'), 'error' in out ? out.error : `HTTP ${res.status}`, 'error')
+      setStatus($('#savebar-status'), 'error' in out ? out.error : `HTTP ${res.status}`, 'problem')
       return
     }
     saved = out as SettingsResponse
@@ -419,7 +419,7 @@ async function save (): Promise<void> {
     refreshStatus().catch(console.error)
     loadDebug().catch(console.error)
   } catch (err) {
-    setStatus($('#savebar-status'), err instanceof Error ? err.message : 'Saving failed', 'error')
+    setStatus($('#savebar-status'), err instanceof Error ? err.message : 'Saving failed', 'problem')
   } finally {
     saving = false
     unlock()
@@ -453,9 +453,9 @@ async function load (): Promise<void> {
   try {
     saved = await api<SettingsResponse>('/api/settings', { cache: 'no-store' })
   } catch (err) {
-    const retry = el('button', { type: 'button', className: 'button', textContent: 'Try again' })
-    retry.addEventListener('click', () => { load().catch(console.error) })
-    fill(body, el('p', { className: 'status error', textContent: `Couldn’t load settings: ${err instanceof ApiError || err instanceof Error ? err.message : String(err)}` }), retry)
+    const failure = el('p')
+    setError(failure, { title: 'Couldn’t load settings', message: err instanceof ApiError || err instanceof Error ? err.message : String(err), retry: () => { load().catch(console.error) } })
+    fill(body, failure)
     return
   }
   render()

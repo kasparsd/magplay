@@ -98,7 +98,7 @@ export async function startBrowserRemux (video: HTMLVideoElement, { url, audio, 
     audioTracks = await input.getAudioTracks()
   } catch (err) {
     input.dispose()
-    throw new Error(`Reading the file failed: ${err instanceof Error ? err.message : String(err)}`)
+    throw new Error(`Reading the file failed: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
   }
   if (!videoTrack) { input.dispose(); throw new Error('No video track found in this file.') }
   const audioTrack = audioTracks[audio] ?? null

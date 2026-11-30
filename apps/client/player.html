@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="text-scale" content="scale">
+  <meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161412" media="(prefers-color-scheme: dark)">
   <title>magplay</title>
   <link rel="stylesheet" href="/assets/style.css">
 </head>
@@ -47,10 +50,10 @@
           <button id="fullscreen" class="ic" type="button" aria-label="Fullscreen" title="Fullscreen (F)"></button>
         </div>
       </div>
-      <div id="keys" class="keysheet" role="dialog" aria-labelledby="keys-title" hidden>
+      <dialog id="keys" class="keysheet" aria-labelledby="keys-title" closedby="any">
         <div class="keysheet-head">
           <h2 id="keys-title">Keyboard shortcuts</h2>
-          <button id="keys-close" class="ic" type="button" aria-label="Close" title="Close (Esc)"></button>
+          <form method="dialog"><button id="keys-close" class="ic" aria-label="Close" title="Close (Esc)"></button></form>
         </div>
         <dl>
           <dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>Play or pause</dd>
@@ -63,7 +66,7 @@
           <dt><kbd>&lt;</kbd> <kbd>&gt;</kbd></dt><dd>Slower or faster</dd>
           <dt><kbd>?</kbd></dt><dd>This list</dd>
         </dl>
-      </div>
+      </dialog>
     </div>
   </div>
   <main class="wide player-main">
