@@ -32,7 +32,8 @@ export interface SettingRule extends SettingPresentation {
 
 /** Not a setting: rules reading it see whether the server converts media (has ffmpeg). */
 export const SERVER_CONVERSION_KEY = 'server.conversion'
-const NO_FFMPEG: SettingRule = { when: { key: SERVER_CONVERSION_KEY, equals: false }, disabled: true, help: 'This server has no ffmpeg, so video is never converted here.' }
+const NO_FFMPEG: SettingRule = { when: { key: SERVER_CONVERSION_KEY, equals: false }, disabled: true, help: 'Needs ffmpeg, which this server doesn’t have.' }
+const NO_FFMPEG_SHORT: SettingRule = { when: { key: SERVER_CONVERSION_KEY, equals: false }, disabled: true, help: 'Needs ffmpeg on the server.' }
 
 interface Common {
   /** Dotted, stable id: 'cache.maxGb'. Also the key in settings.json and localStorage. */
@@ -203,15 +204,16 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'search.timeoutS', section: 'sources', scope: 'server', type: 'number', label: 'Search timeout', help: 'Stop waiting for a source after this many seconds.', env: ['SEARCH_TIMEOUT_S'], default: 30, unit: 's', min: 1, max: 600 },
 
   // Playback, server
-  { key: 'transcode.allow', section: 'playback', scope: 'server', type: 'toggle', label: 'Convert unsupported video', help: 'Convert unsupported video formats on the server. Uses more CPU.', env: ['ALLOW_VIDEO_TRANSCODE'], default: false, rules: [NO_FFMPEG] },
+  { key: 'transcode.allow', section: 'playback', scope: 'server', type: 'toggle', label: 'Convert unsupported video', help: 'Re-encode video this browser can’t play. Uses more CPU.', group: 'Video conversion', env: ['ALLOW_VIDEO_TRANSCODE'], default: false, rules: [NO_FFMPEG] },
   {
     key: 'transcode.maxHeight',
     section: 'playback',
     scope: 'server',
     type: 'segmented',
     label: 'Conversion resolution',
-    help: 'Maximum resolution for converted video. Higher resolutions use more CPU.',
-    rules: [{ when: { key: 'transcode.allow', equals: false }, disabled: true, help: 'Turn on video conversion to change the resolution.' }, NO_FFMPEG],
+    help: 'Highest resolution of converted video. Higher uses more CPU.',
+    group: 'Video conversion',
+    rules: [{ when: { key: 'transcode.allow', equals: false }, disabled: true, help: 'Turn on video conversion to change the resolution.' }, NO_FFMPEG_SHORT],
     env: ['TRANSCODE_MAX_HEIGHT'],
     default: 720,
     options: [{ value: 480, label: '480p' }, { value: 720, label: '720p' }, { value: 1080, label: '1080p' }],
@@ -222,8 +224,9 @@ export const SETTINGS: readonly SettingDef[] = [
     scope: 'server',
     type: 'segmented',
     label: 'Conversion encoder',
-    help: 'Uses the CPU unless a supported GPU encoder is available.',
-    rules: [{ when: { key: 'transcode.allow', equals: false }, disabled: true, help: 'Turn on video conversion to choose an encoder.' }, NO_FFMPEG],
+    help: 'Auto picks a GPU encoder when one is available, otherwise the CPU.',
+    group: 'Video conversion',
+    rules: [{ when: { key: 'transcode.allow', equals: false }, disabled: true, help: 'Turn on video conversion to choose an encoder.' }, NO_FFMPEG_SHORT],
     env: ['TRANSCODE_ENCODER'],
     default: 'auto',
     options: [
@@ -244,7 +247,8 @@ export const SETTINGS: readonly SettingDef[] = [
     scope: 'browser',
     type: 'toggle',
     label: 'Convert on this device',
-    help: 'When the server has no ffmpeg, this browser converts sound it can’t play and repackages MKV itself, which keeps a small server light. Turn it off on a slow phone or TV to let the server do it instead.',
+    help: 'Without ffmpeg on the server, this browser converts unsupported audio and repackages MKV itself. Turn it off on a slow phone or TV.',
+    group: 'Video conversion',
     default: true,
     rules: [{ when: { key: SERVER_CONVERSION_KEY, equals: true }, disabled: true, help: 'This server has ffmpeg and converts for every device.' }],
   },

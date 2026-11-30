@@ -26,7 +26,7 @@ test('page setting dependencies use the same resolver and require the matching v
   assert.match(presentSetting(def, key => key === SERVER_CONVERSION_KEY).help!, /Turn on video conversion/)
   assert.equal(presentSetting(def, () => true).help, def.help)
   // A server without ffmpeg disables conversion settings whatever their values
-  assert.match(presentSetting(def, key => key !== SERVER_CONVERSION_KEY).help!, /no ffmpeg/)
+  assert.match(presentSetting(def, key => key !== SERVER_CONVERSION_KEY).help!, /ffmpeg/)
 })
 
 test('schema rule dependencies name existing settings or sibling fields', () => {
