@@ -1,5 +1,24 @@
 # magplay
 
+## 0.7.0
+
+### Minor
+
+- The data of old torrents is now also deleted to keep disk space free, so a cache limit larger than the disk is safe. The minimum free space (MIN_FREE_GB) rises from 0.25 GB to 1 GB, and eviction keeps up to 1 GB more than that free: if your disk has less, cached downloads are deleted as soon as you upgrade, so set it lower first to keep them. Deleted torrents stay under Recently opened and download again when played; torrents used in the last two minutes are never deleted. Settings → Debug has a new Clear torrent cache button that keeps your settings, and a torrent watched for a long time no longer counts as older than it is.
+
+### Patch
+
+- Double-tapping buttons on a touch screen no longer zooms the page.
+- `@magplay/api-contract` 0.2.1: Settings now group related options under headed cards: Search and Explore in Sources, Video conversion in Playback, and Disk space in Storage. Conversion wording is shorter.
+- Pages now only load from the magplay server itself (a reverse proxy that injects its own scripts or styles will be blocked), files from a torrent opened directly can no longer run scripts on the app's address, the keyboard shortcuts sheet is a native dialog, text follows the system text size, and links to other pages are prefetched on hover in browsers that support it.
+- The keyboard shortcuts sheet closes with a click outside it, text follows the browser's text-size setting, and hovering a link prefetches the next page in Chromium-based browsers.
+- Fixed the example Nginx reverse proxy configuration, which dropped the port. If you copied it and serve magplay on a non-default port, replace $host with $http_host in the Host and X-Forwarded-Host lines.
+- A server without ffmpeg now shows the ffmpeg status as green "Not installed" instead of a warning, because playback without ffmpeg is supported.
+- Pages now only load from the magplay server itself, and files from a torrent opened directly can no longer run scripts on the app's address. A reverse proxy that injects its own scripts or styles into pages will be blocked; see "Security headers" in docs/http-caching.md.
+- Buttons are larger and tinted, and text fields have a clearer border, so what you press and what you type into look different. Settings rows and buttons are taller as a result, and the Player's controls over the video keep their compact size.
+- Releases whose name ends in .mp4 or .m4v and names no video codec are now labelled likely direct (or likely remux for non-AAC audio).
+- Saving settings and running maintenance actions now confirm in a short message over the bottom of the page, so buttons and text no longer move. Error messages stay until dismissed.
+
 ## 0.6.0
 
 ### Minor

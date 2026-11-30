@@ -1,5 +1,11 @@
 # @magplay/api-contract
 
+## 0.2.1
+
+### Patch
+
+- Settings now group related options under headed cards: Search and Explore in Sources, Video conversion in Playback, and Disk space in Storage. Conversion wording is shorter.
+
 ## 0.2.0
 
 ### Minor
