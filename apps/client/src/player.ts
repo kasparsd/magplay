@@ -44,7 +44,12 @@ const showPlaybackStatus = playbackStatusView($('#playback-status'), $('#playbac
   if (name === 'retry') return button('Try again', () => { player.retry() }, true)
   if (name === 'server') return el('button', { type: 'button', className: 'button', textContent: 'Convert on the server', title: 'This browser stops converting from now on; change it in Settings', onclick: () => { player.convertOnServer() } })
   if (name === 'play') return button('Play', () => { player.togglePlay() }, true)
-  if (name === 'release') return linkButton('Other release', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
+  if (name === 'release') {
+    // The shorter label is for narrow videos, where two actions and Details share a row
+    const link = linkButton('', urls.search(snap.torrent ? releaseName(snap.torrent.name) : ''))
+    link.append(el('span', { className: 'wide-label', textContent: 'Try another release' }), el('span', { className: 'narrow-label', textContent: 'Other release' }))
+    return link
+  }
   if (!snap.file) return null
   return menu('Open in ▾', [
     ...playerApps(ih, idx, snap.file.name).map(([text, href]) => el('a', { textContent: text, href })),

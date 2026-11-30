@@ -29,7 +29,7 @@ export function playbackStatusView (root: HTMLElement, announcement: HTMLElement
   const facts = el('dl', { className: 'playback-facts' })
   const details = el('details', { className: 'playback-why' }, el('summary', { textContent: 'Details' }), facts)
   fill(root, el('div', { className: 'playback-reason' }, heading, evidence, chain,
-    el('div', { className: 'playback-footer' }, actions, clock, details)))
+    el('div', { className: 'playback-footer' }, details, clock, actions)))
 
   return (model, elapsed) => {
     root.hidden = !model
