@@ -50,7 +50,7 @@ for (const { width, height } of [{ width: 375, height: 812 }, { width: 568, heig
     expect(stage.width).toBeLessThan(600)
     await showChrome(page)
     for (const id of ['back10', 'fwd10', 'volume', 'speed-slot']) await expect(page.locator(`#${id}`), id).toBeHidden()
-    // Next is an icon instead of a labelled pill
+    // Next is an icon instead of a text label
     await expect(page.locator('#next .narrow-only')).toBeVisible()
     await expect(page.locator('#next .wide-only')).toBeHidden()
     const targets = page.locator('.chrome .controls').locator('button, summary, a').filter({ visible: true })

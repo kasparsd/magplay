@@ -113,6 +113,8 @@ export interface PlaybackOptions {
   ih: string
   idx: number
   video: HTMLVideoElement
+  /** Shows the last frame over the video while playback is stopped. */
+  still?: HTMLCanvasElement
   /** Leaves for another file's page (the next episode). */
   navigate?: (url: string) => void
   deps?: Partial<PlaybackDeps>
@@ -176,6 +178,7 @@ export class PlaybackController {
   readonly ih: string
   readonly idx: number
   private readonly video: HTMLVideoElement
+  private readonly still: HTMLCanvasElement | undefined
   private readonly deps: PlaybackDeps
   private readonly navigate: (url: string) => void
   private readonly listeners = new Set<() => void>()
@@ -227,10 +230,11 @@ export class PlaybackController {
   private snapshot: PlayerSnapshot | null = null
   private notifying = false
 
-  constructor ({ ih, idx, video, navigate = url => { location.href = url }, deps = {} }: PlaybackOptions) {
+  constructor ({ ih, idx, video, still, navigate = url => { location.href = url }, deps = {} }: PlaybackOptions) {
     this.ih = ih
     this.idx = idx
     this.video = video
+    this.still = still
     this.navigate = navigate
     this.deps = {
       api,
@@ -397,7 +401,7 @@ export class PlaybackController {
       if (this.activation.signal.aborted || this.phase === 'error') return
       this.starting = ''
       this.stalled = false
-      this.video.removeAttribute('poster')
+      if (this.still) this.still.hidden = true
       this.persistProgress(true)
       this.problem = null
       this.setPhase('playing')
@@ -616,14 +620,16 @@ export class PlaybackController {
     this.video.load()
   }
 
-  /** The frame on screen becomes the poster, so a stopped video doesn't turn black. */
+  /**
+   * Copies the frame on screen to the canvas over the video, so a stopped video doesn't turn blank when its source
+   * is released. A canvas rather than a `data:` poster, which the page's `img-src 'self'` policy blocks.
+   */
   private holdFrame (): void {
     const { videoWidth: width, videoHeight: height, readyState } = this.video
-    if (readyState < 2 || !width || !height) return
-    const canvas = document.createElement('canvas')
-    Object.assign(canvas, { width, height })
-    canvas.getContext('2d')?.drawImage(this.video, 0, 0)
-    this.video.poster = canvas.toDataURL('image/jpeg', 0.85)
+    if (!this.still || readyState < 2 || !width || !height) return
+    Object.assign(this.still, { width, height })
+    this.still.getContext('2d')?.drawImage(this.video, 0, 0)
+    this.still.hidden = false
   }
 
   /**

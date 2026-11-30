@@ -57,6 +57,25 @@ test('Audio and Subtitles menus work in fullscreen and stay inside the stage', a
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
 })
 
+for (const [mode, file] of [['direct', direct], ['remux', remux]]) {
+  test(`a paused ${mode} video keeps its last frame until it plays again`, async ({ page, app }) => {
+    await page.addInitScript(() => { window.blocked = []; document.addEventListener('securitypolicyviolation', e => window.blocked.push(e.violatedDirective)) })
+    await openPlayer(page, app, file)
+    await page.keyboard.press('k')
+    await expect(page.locator('#video')).not.toHaveAttribute('src', /./)
+    const still = page.locator('#still')
+    await expect(still).toBeVisible()
+    // The fixture is a bright test card, so a held frame is far from black
+    const brightest = () => still.evaluate(canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.reduce((top, v, i) => i % 4 === 3 ? top : Math.max(top, v), 0))
+    expect(await brightest()).toBeGreaterThan(200)
+    const [shown, video] = [await still.boundingBox(), await page.locator('#video').boundingBox()]
+    expect(shown).toEqual(video)
+    expect(await page.evaluate(() => window.blocked)).toEqual([])
+    await page.keyboard.press('k')
+    await expect(still).toBeHidden()
+  })
+}
+
 test('menus close with Escape', async ({ page, app }) => {
   await openPlayer(page, app, remux)
   await showChrome(page)

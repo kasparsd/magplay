@@ -21,6 +21,7 @@
   <div id="theater" class="band">
     <div id="stage">
       <video id="video" playsinline></video>
+      <canvas id="still" class="still" aria-hidden="true" hidden></canvas>
       <div id="screen-title" class="screen-title"><b id="screen-name"></b><span id="screen-sub"></span></div>
       <div id="overlay" aria-live="polite"></div>
       <div id="playback-status" class="playback-status" hidden></div>
@@ -80,7 +81,7 @@
       </div>
       <div id="title-actions" class="title-actions">
         <span id="openin"></span>
-        <button id="stats-toggle" class="disclosure" type="button" aria-expanded="false" aria-controls="stats" aria-keyshortcuts="i" title="Stats (I)">Stats</button>
+        <button id="stats-toggle" class="disclosure" type="button" aria-expanded="false" aria-controls="stats" aria-keyshortcuts="i" aria-label="Stats" title="Stats (I)"></button>
       </div>
     </div>
     <section id="stats" class="stats" aria-labelledby="stats-title" hidden>

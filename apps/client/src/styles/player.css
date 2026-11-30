@@ -19,14 +19,20 @@
 .band:has(> .stats:not([hidden])) { grid-template-columns: minmax(0, 1fr) 320px; }
 .band > #stage { align-self: center; }
 #stage > * { grid-area: 1 / 1; }
-#stage > video { display: block; width: 100%; height: auto; aspect-ratio: var(--ar); object-fit: contain; align-self: center; background: #000; }
+/* The last frame, over the video while playback is stopped and until it plays again; clicks go to the video */
+#stage > .still { pointer-events: none; }
+#stage > .still[hidden] { display: none; }
+#stage > video, #stage > .still { display: block; width: 100%; height: auto; aspect-ratio: var(--ar); object-fit: contain; align-self: center; background: #000; }
 #theater:fullscreen { grid-template-rows: minmax(0, 1fr); }
 #theater:fullscreen > #stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); width: 100%; height: 100%; }
-#theater:fullscreen > #stage > video { height: 100%; aspect-ratio: auto; }
+#theater:fullscreen > #stage > :is(video, .still) { height: 100%; aspect-ratio: auto; }
 #stage.idle { cursor: none; }
 #stage :focus-visible { outline: 2px solid var(--ov-focus); outline-offset: -2px; }
-#stage .icon { width: 24px; height: 24px; fill: currentColor; }
-#stage .icon text { font-family: system-ui, sans-serif; fill: currentColor; }
+/* One outline set (lib/icons.ts): 2 px rounded strokes, solid parts filled too */
+.icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon .solid { fill: currentColor; }
+.icon text { font-family: system-ui, sans-serif; fill: currentColor; stroke: none; }
+#stage .icon { width: 24px; height: 24px; }
 
 /* Messages on the video: notices top left, a spinner in the middle, cards centred */
 #overlay { position: relative; z-index: 3; pointer-events: none; display: grid; align-self: stretch; min-height: 0; padding-bottom: var(--controls-h); }
@@ -55,11 +61,13 @@
 .chrome .gap { flex: 1; min-width: 4px; }
 .chrome .ic, .chrome details.menu > summary { flex: none; display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
 .chrome .ic:hover, .chrome details.menu > summary:hover, .chrome details.menu[open] > summary { background: var(--ov-hover); }
-.chrome details.menu > summary.on { box-shadow: inset 0 -3px 0 -1px var(--ov-accent); }
+/* Something chosen (subtitles on): a short straight bar under the icon */
+.chrome details.menu > summary.on { position: relative; }
+.chrome details.menu > summary.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 4px; height: 2px; border-radius: 1px; background: var(--ov-accent); }
 .chrome .time { padding: 0 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chrome .pill { display: inline-block; padding: 3px 10px; border: 1px solid rgb(255 255 255 / 0.4); border-radius: 14px; font-size: 0.75rem; line-height: 1.125rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.chrome details.menu > summary:has(.pill) { padding: 0 4px; }
-a.pill-link { flex: none; display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 4px; border-radius: 6px; color: inherit; }
+.chrome .label { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chrome details.menu > summary:has(.label) { padding: 0 6px; }
+a.pill-link { flex: none; display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 6px; border-radius: 6px; color: inherit; }
 a.pill-link:hover { text-decoration: none; background: var(--ov-hover); }
 #stage .keysheet .ic { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; }
 #stage .keysheet .ic:hover { background: var(--ov-hover); }
@@ -132,7 +140,8 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 5px; border: 1px sol
 .titlerow h1 { margin: 0; font-size: 1.1875rem; }
 .title-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .title-actions details.menu.button > summary { font-size: 0.875rem; }
-#details { margin-bottom: var(--space-4); border-top: 1px solid var(--line); font-size: 0.8125rem; }
+#stats-toggle { width: var(--target); padding: 0; }
+#details { margin-bottom: var(--space-4); font-size: 0.8125rem; }
 #details > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--target); cursor: pointer; font-size: 0.875rem; font-weight: 500; }
 #details > summary::before { content: ""; width: 6px; height: 6px; margin: 0 2px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
 #details[open] > summary::before { transform: rotate(135deg); }
@@ -141,13 +150,12 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 5px; border: 1px sol
 /* Stats: three lanes on one 3-minute axis (lib/stats-view.ts), coloured by these tokens */
 .stats {
   --c-dl: #2563eb; --c-ff: #c2410c; --c-cpu: #a8a29e; --c-buf: #7c3aed; --c-ahead: #c4b5fd; --c-stall: var(--bad);
-  margin-bottom: var(--space-4); padding-top: var(--space-1); border-top: 1px solid var(--line); font-size: 0.8125rem;
+  margin-bottom: var(--space-2); font-size: 0.8125rem;
 }
 .stats-head { display: flex; align-items: center; justify-content: space-between; }
 .stats-head h2 { margin: 0; font-size: 0.875rem; }
 .stats-head .ic { display: inline-grid; place-items: center; width: var(--target); height: var(--target); padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--muted); }
 .stats-head .ic:hover { background: var(--hover); color: var(--fg); }
-.stats-head .icon { width: 20px; height: 20px; fill: currentColor; }
 .stats .on-server { margin: 0 0 var(--space-2); color: var(--muted); }
 @media (prefers-color-scheme: dark) {
   .stats { --c-dl: #60a5fa; --c-ff: #fb923c; --c-cpu: #57534e; --c-buf: #a78bfa; --c-ahead: #4c3a7a; }
@@ -185,7 +193,7 @@ svg.spark { display: block; width: 100%; height: 100%; overflow: visible; }
 .band > .stats {
   --fg: #e7e5e4; --muted: #a8a29e; --line: #44403c; --hover: #292522; --bad: #f87171; --focus: #93c5fd;
   --c-dl: #60a5fa; --c-ff: #fb923c; --c-cpu: #57534e; --c-buf: #a78bfa; --c-ahead: #4c3a7a;
-  contain: size; overflow: auto; margin: 0; padding: var(--space-1) var(--space-3) var(--space-3); border-top: 0; border-left: 1px solid var(--line); background: #161412; color: var(--fg); color-scheme: dark;
+  contain: size; overflow: auto; margin: 0; padding: var(--space-1) var(--space-3) var(--space-3); border-left: 1px solid var(--line); background: #161412; color: var(--fg); color-scheme: dark;
 }
 .band > .stats[hidden] { display: none; }
 .band > .stats :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

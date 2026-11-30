@@ -30,6 +30,19 @@ test('Stats shows swarm, transcoder and buffer lanes for HLS, and no transcoder 
   await expect(lanes(page)).toHaveText(['Swarm', 'Buffer'])
 })
 
+test('Stats shows its charts empty until the first sample arrives', async ({ page, app }) => {
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/status?*', async route => { await held; await route.continue() })
+  await page.goto(app.player(direct))
+  await toggle(page).click()
+  await expect(page.locator('#stats .lane-plot svg')).not.toHaveCount(0)
+  await expect(page.locator('#stats .lane-label b').first()).toHaveText('—')
+  await expect(page.locator('#stats .lane-plot svg path')).toHaveCount(0)
+  release()
+  await expect(page.locator('#stats .lane-label b').first()).not.toHaveText('—')
+})
+
 test('Stats sits beside the video on a wide screen and comes along into fullscreen', async ({ page, app }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await openPlayer(page, app, direct)

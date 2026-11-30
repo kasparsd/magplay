@@ -29,7 +29,7 @@ const details = requireElement('#details', HTMLDetailsElement)
 const seek = $<HTMLInputElement>('#seek')
 const [, , ih = '', idxPart] = location.pathname.split('/')
 const idx = Number(idxPart)
-const player = new PlaybackController({ ih, idx, video })
+const player = new PlaybackController({ ih, idx, video, still: $<HTMLCanvasElement>('#still') })
 let snap = player.getSnapshot()
 let dragging = false
 
@@ -128,7 +128,7 @@ function renderTitle (): void {
     const link = $<HTMLAnchorElement>('#next')
     Object.assign(link, { href: urls.player(ih, next.idx), title: `${name} (N)`, hidden: false })
     link.setAttribute('aria-label', name)
-    fill(link, el('span', { className: 'pill wide-only', textContent: name }), el('span', { className: 'narrow-only' }, icon('next')))
+    fill(link, el('span', { className: 'label wide-only', textContent: name }), el('span', { className: 'narrow-only' }, icon('next')))
   }
 }
 
@@ -184,7 +184,7 @@ const speedChoices = (): HTMLButtonElement[] => SPEEDS.map(rate => menuChoice(ra
 
 function renderSpeedMenu (): void {
   const rate = snap.media.rate
-  fill($('#speed-slot'), chromeMenu(el('span', { className: 'pill', textContent: speedLabel(rate) }), [menuHeading('Speed'), ...speedChoices()], `Speed: ${speedLabel(rate)}`))
+  fill($('#speed-slot'), chromeMenu(el('span', { className: 'label', textContent: speedLabel(rate) }), [menuHeading('Speed'), ...speedChoices()], `Speed: ${speedLabel(rate)}`))
 }
 
 /** More: the same file actions as the torrent page's ⋯ menu, Picture in picture, the key list, and Speed on narrow screens. */
@@ -432,6 +432,7 @@ function showStats (open: boolean): void {
 $('#stats-toggle').addEventListener('click', () => { showStats(!ui.stats) })
 $('#stats-close').addEventListener('click', () => { showStats(false) })
 fill($('#stats-close'), icon('close'))
+fill($('#stats-toggle'), icon('stats'))
 details.addEventListener('toggle', () => {
   ui.details = details.open
   forget('facts')

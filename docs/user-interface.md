@@ -63,7 +63,7 @@ Numbers shown side by side must mean the same thing. A seeder count, a release c
 
 ### Pause stops the work
 
-Pause means stop: the server session and its ffmpeg, the browser's own requests and repackaging, a playback request not yet answered and with them the file download all end. The play control reads Pause from the moment playback is requested, so a long wait can be stopped. The video keeps its last frame and position; seeking and choosing audio while stopped change where and how Play starts, which is a new session. A pause from picture in picture, the system's media controls or an iPhone's fullscreen player does the same. Seeding of a complete torrent is a separate setting and continues. A shared file probe or an embedded subtitle extraction already running on the server finishes within its own deadline.
+Pause means stop: the server session and its ffmpeg, the browser's own requests and repackaging, a playback request not yet answered and with them the file download all end. The play control reads Pause from the moment playback is requested, so a long wait can be stopped. The video keeps its last frame (on a canvas over it, since the source is released) and position; seeking and choosing audio while stopped change where and how Play starts, which is a new session. A pause from picture in picture, the system's media controls or an iPhone's fullscreen player does the same. Seeding of a complete torrent is a separate setting and continues. A shared file probe or an embedded subtitle extraction already running on the server finishes within its own deadline.
 
 ### Playback wait explanations
 
@@ -225,7 +225,7 @@ Decided on 2026-10-17: replace the Player's controls with one overlay chrome for
   `--ar` comes from the probe: `info.video.width / info.video.height`, corrected by the sample aspect ratio when the probe reports a non-square one. It stays 16:9 until the probe returns, so the page doesn't jump twice. `--topbar-h` and `--title-row-h` are measured once and on resize, not hard-coded.
 - **Title row** under the band, one line where it fits:
   - Left: the back link to the torrent and the title. The title is the parsed name and episode ("Playback fixtures · S01E01"), using `episodeLabel`, with the file name moved into Details.
-  - Right: **Open in**, then **Stats**. Where they don't fit beside the title they wrap under it, on the left (see [Details and Stats](#player-details-and-stats)).
+  - Right: **Open in**, then the **Stats** icon button. Where they don't fit beside the title they wrap under it, on the left (see [Details and Stats](#player-details-and-stats)).
   - Audio, Subtitles and Next now live in the chrome, so they leave this row.
 - Details stays below the title row.
 - **Phones.** In portrait the band is full width and the title row wraps under it. On screens at most 500 px tall (landscape) the video takes the whole height: the page scrolls it into view on load and on Play, and the header and title row are one scroll away.
@@ -246,8 +246,10 @@ Decided on 2026-10-17: replace the Player's controls with one overlay chrome for
 Decided on 2026-11-30, replacing two toggle buttons (ⓘ Details and Performance) whose panels both opened below the fold, so the graphs couldn't be watched with the video, and whose live numbers overlapped. Tabs under the title (still below the fold) and an overlay on the video (covers the picture, cramped on phones) were mocked and passed over.
 
 - **Details** is a native `<details>` under the title row, collapsed. It holds the facts that don't change during playback: mode, file, container, video, audio and encoder.
-- **Stats** holds everything live. The button, the **I** key and **Show stats** in the ⋯ menu toggle it, also when playback is stuck. At 900 px wide and 501 px tall or more it sits beside the video in a 320 px dark column, the video narrows to make room, and it goes fullscreen with the video. Otherwise it opens under the title row, above Details, and isn't part of fullscreen.
+- **Stats** holds everything live. Its button is a chart icon (there is no shared convention; ⓘ would read as file information). The button, the **I** key and **Show stats** in the ⋯ menu toggle it, also when playback is stuck. Before the first sample the charts are drawn empty, so nothing moves when data arrives. At 900 px wide and 501 px tall or more it sits beside the video in a 320 px dark column, the video narrows to make room, and it goes fullscreen with the video. Otherwise it opens under the title row, above Details, and isn't part of fullscreen.
 - Under the buttons rather than above them, Details can open without moving them, and Stats lands next to its own button.
+
+**Icons.** One outline set on a 24 px grid with 2 px rounded strokes; only play, pause, next, the speaker and the ⋯ dots are solid. Text controls (**Next**, speed) are plain labels without outlines, like the icons beside them. An active choice (subtitles on) gets a short straight bar under its icon.
 
 ### 3. Playback performance graph
 

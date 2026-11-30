@@ -8,6 +8,11 @@ Date: 2026-11-30, macOS, Node 26.13.1, Chromium. The behaviour and the reasons a
 - `player-stats.test.js` covers the lanes for HLS and direct files, Stats beside the video and in fullscreen (the I key and the ⋯ menu), and the phone order: buttons, Stats, Details.
 - Screenshots of a remux fixture at 1280 × 800 (also fullscreen), 920 × 700 in dark and 390 × 844. At 920 × 700 the panel is shorter than its content and scrolls.
 
+## Follow-up the same day
+
+- Toolbar icons redrawn as one outline set, Stats became an icon button, the line above Details went, and Stats draws empty charts before the first sample. Looked at in screenshots of the toolbar and of the empty panel.
+- A paused video went blank: the held frame was a `data:` poster, which the page's `img-src 'self'` policy blocks (reproduced as a `securitypolicyviolation` in direct and remux playback). The frame is now drawn on a canvas; `player-chrome.test.js` checks it is visible, not black and covers the video.
+
 ## Not checked
 
 - Real phones, Safari and Firefox.
