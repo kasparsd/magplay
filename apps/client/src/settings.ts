@@ -138,11 +138,14 @@ const ACTIONS: Record<string, () => Promise<string | undefined>> = {
     return 'Diagnostics copied'
   },
   'debug.clearTorrents': async () => {
-    const { removed, bytes, kept } = await api<{ removed: number, bytes: number, kept: number }>('/api/debug/clear-torrents', { method: 'POST' })
+    const { removed, bytes, kept, failed } = await api<{ removed: number, bytes: number, kept: number, failed: number }>('/api/debug/clear-torrents', { method: 'POST' })
     await loadDebug()
     refreshStatus().catch(console.error)
-    const done = removed ? `Deleted ${removed} torrent${removed === 1 ? '' : 's'}, ${size(bytes)}` : 'No torrents to delete'
-    return kept ? `${done}. Kept ${kept} in use.` : done
+    const torrents = (n: number): string => `${n} torrent${n === 1 ? '' : 's'}`
+    const done = [removed ? `Deleted data of ${torrents(removed)}, ${size(bytes)}` : 'No downloaded data deleted']
+    if (kept) done.push(`Kept ${kept} in use`)
+    if (failed) throw new Error(`${done.join('. ')}. Couldn’t delete ${torrents(failed)}; see the log.`)
+    return done.join('. ')
   },
   'debug.clearHls': async () => {
     const { stopped } = await api<{ stopped: number }>('/api/debug/clear-hls', { method: 'POST' })

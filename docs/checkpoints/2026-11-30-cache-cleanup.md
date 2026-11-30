@@ -17,3 +17,7 @@ Not run: a full disk, a router, or clearing while a real player streams.
 ## Snacks
 
 Same day, after the above: `npm test` 362 passed and typecheck and lint clean. The browser suite ran 105 tests with one failure, a test helper that did not expect an earlier snack to still show; after fixing it, the settings and review files passed (28). In a browser at desktop and 375 px widths, an action button kept its size, and a success and a long error showed above the save bar.
+
+## Review fixes
+
+A product and developer review of the first version reproduced these: Clear and free-space eviction could delete a torrent being watched, because players often hold no stream open; a shortage eviction couldn't meet removed every cache folder, metadata included; opening a torrent during its deletion left it broken; and one undeletable folder blocked all eviction. From reading the code it also found that eviction stopped at the same free space at which conversions are stopped. The behaviour in [eviction](../resources.md#torrent-cache-eviction) is the result, with an engine test for each. Writing those tests found that WebTorrent throws from a callback when a torrent is destroyed while it reads file modification times, so a load now finishes that and the metadata write before it returns.

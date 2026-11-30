@@ -204,8 +204,8 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `METRICS_ENABLED` | `false` | Enable the separate private Prometheus listener |
 | `METRICS_HOST`, `METRICS_PORT` | `127.0.0.1`, `9091` | Management bind address/port; explicit internal-network bind needed for a container scraper |
 | `CACHE_DIR` | `./data` | Torrent data (`torrents/<infohash>/`) and HLS sessions (`hls/`). The Docker image overrides this to `/data`. |
-| `CACHE_MAX_GB` | `50` | Least-recently-used torrent folders are deleted above this (checked every minute; torrents in use are kept) |
-| `MIN_FREE_GB` | `1` | They are also deleted while the cache's disk has less than this free, and video conversions stop until there is room |
+| `CACHE_MAX_GB` | `50` | The data of least-recently-used torrents is deleted above this (checked every minute; torrents in use are kept) |
+| `MIN_FREE_GB` | `1` | Torrent data is also deleted to keep this much, and up to 1 GB more, free on the cache's disk; video conversions stop below it |
 | `TORRENT_PORT` | `6881` | TCP (peers) and UDP (DHT). Publish both in Compose. |
 | `EXTRA_TRACKERS` | none | Comma-separated tracker URLs (`udp:`, `http(s):`, `ws(s):`) added to every public torrent. BitMagnet magnets often have none, so peer discovery then relies on DHT; a list such as [ngosang/trackerslist](https://github.com/ngosang/trackerslist) helps. Each tracker sees your address and the info hash of what you open, so choose them yourself. A torrent flagged private never gets them; a magnet link can't say, so it does until its metadata shows otherwise, and a `torrent.private.extra_trackers` warning is logged then. |
 | `METADATA_TIMEOUT_S` | `60` | Give up fetching a torrent's file list after this |
@@ -408,11 +408,13 @@ connection, VPN routing and firewall.
 
 ## Operating
 
-**Cache eviction:** least-recently-used torrent folders are deleted above
-`CACHE_MAX_GB`, or while the disk has less than `MIN_FREE_GB` free (checked
-every minute; torrents in use are kept). Settings → Debug → **Clear torrent
-cache** deletes everything not in use and keeps your settings. Downloads fetch
-the whole file/torrent into `CACHE_DIR`.
+**Cache eviction:** the data of least-recently-used torrents is deleted above
+`CACHE_MAX_GB`, or when the disk comes close to having less than `MIN_FREE_GB`
+free. Torrents being played, loaded or used in the last two minutes are kept,
+and every torrent stays listed under Recently opened. Settings → Debug →
+**Clear torrent cache** deletes the data of everything not in use and keeps your
+settings. Downloads fetch the whole file/torrent into `CACHE_DIR`. See
+[eviction](docs/resources.md#torrent-cache-eviction).
 
 **Logs:** structured JSON on stdout and in Settings → Debug, with linked
 request/playback/job IDs and secrets removed. The Debug filter changes display

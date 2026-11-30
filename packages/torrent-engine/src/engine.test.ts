@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm'
 import parseTorrent, { toTorrentFile } from 'parse-torrent'
 import WebTorrent from 'webtorrent'
 import { createTorrentEngine, DEFAULT_LIVE } from './engine.ts'
-import type { LiveOptions, TorrentEngine } from './engine.ts'
+import type { LiveOptions, TorrentEngine, TorrentEngineOptions } from './engine.ts'
 import { InvalidTorrentError, NoSuchFileError } from './errors.ts'
 import { dirBytes } from './store.ts'
 
@@ -23,14 +23,22 @@ async function torrentFor (name: string, data: Buffer): Promise<{ bytes: Uint8Ar
   return { bytes, infoHash: (await parseTorrent(bytes)).infoHash }
 }
 
-async function setup (t: { after: (fn: () => Promise<void>) => void }, live = DEFAULT_LIVE): Promise<{ dir: string, engine: TorrentEngine }> {
+async function setup (t: { after: (fn: () => Promise<void>) => void }, live = DEFAULT_LIVE, options: Partial<TorrentEngineOptions> = {}): Promise<{ dir: string, engine: TorrentEngine }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-engine-'))
-  const engine = createTorrentEngine({ dir, port: 0, dht: false, lsd: false, live: () => live })
+  // Recent use protects a torrent from deletion; most tests delete what they have just loaded
+  const engine = createTorrentEngine({ dir, port: 0, dht: false, lsd: false, live: () => live, recentUseMs: 0, ...options })
   t.after(async () => {
     await engine.close()
     await fs.rm(dir, { recursive: true, force: true })
   })
   return { dir, engine }
+}
+
+/** Cache folders that still hold something besides saved metadata, by name. */
+async function holding (dir: string): Promise<string[]> {
+  const names = []
+  for (const name of await fs.readdir(dir)) if ((await fs.readdir(path.join(dir, name))).some(entry => entry !== 'meta.torrent')) names.push(name)
+  return names.sort()
 }
 
 const collect = async (chunks: AsyncIterable<Uint8Array>): Promise<Buffer> => {
@@ -260,7 +268,7 @@ test('the seeding cap and cache eviction never unload or delete a torrent with a
   live.cacheMaxBytes = 1
   await engine.housekeeping()
   assert.deepEqual([engine.stats().loaded, engine.stats().seeded], [1, 1])
-  assert.deepEqual(await fs.readdir(dir), [watched!.infoHash])
+  assert.deepEqual(await holding(dir), [watched!.infoHash])
   done()
 })
 
@@ -282,7 +290,7 @@ test('eviction removes other cached data before seeded data, and seeded data whe
 
   live.cacheMaxBytes = 1
   await engine.housekeeping()
-  assert.deepEqual(await fs.readdir(dir), [])
+  assert.deepEqual(await holding(dir), [])
   assert.deepEqual([engine.stats().loaded, engine.stats().seeded], [0, 0])
 })
 
@@ -332,16 +340,21 @@ test('housekeeping deletes the oldest folders until the minimum space is free, h
   const live = { ...DEFAULT_LIVE, minFreeBytes: 100_000 }
   const { dir, engine } = await setup(t, live)
   await cached(dir, 'a', 'b', 'c')
-  // One folder's worth short of the minimum
-  const statfs = t.mock.method(fs, 'statfs', () => Promise.resolve({ bsize: 1, bavail: 100_000 - 8192 }))
+  // One folder's worth short of the minimum; a disk of no size has no headroom to add
+  const statfs = t.mock.method(fs, 'statfs', () => Promise.resolve({ bsize: 1, blocks: 0, bavail: 100_000 - 8192 }))
   await engine.housekeeping()
   assert.deepEqual((await fs.readdir(dir)).map(n => n[0]).sort(), ['b', 'c'])
 
-  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, bavail: 100_000 }))
+  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, blocks: 0, bavail: 100_000 }))
   await engine.housekeeping()
   assert.equal((await fs.readdir(dir)).length, 2)
 
-  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, bavail: 0 }))
+  // On a real disk it restores a tenth of its size above the minimum: here 1,000 bytes, so one more folder goes
+  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, blocks: 10_000, bavail: 100_000 }))
+  await engine.housekeeping()
+  assert.deepEqual((await fs.readdir(dir)).map(n => n[0]), ['c'])
+
+  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, blocks: 0, bavail: 0 }))
   await engine.housekeeping()
   assert.deepEqual(await fs.readdir(dir), [])
 })
@@ -366,16 +379,103 @@ test('clearing the cache deletes idle and seeding torrents and keeps those being
   const done = engine.openStream(streamed.infoHash)
 
   const cleared = await engine.clearCache()
-  assert.deepEqual([cleared.removed, cleared.kept], [2, 1])
+  assert.deepEqual([cleared.removed, cleared.kept, cleared.failed], [2, 1, 0])
   assert.ok(cleared.bytes >= 8192)
-  assert.deepEqual(await fs.readdir(dir), [streamed.infoHash])
+  assert.deepEqual(await holding(dir), [streamed.infoHash])
   assert.equal(engine.status(idle.infoHash).loaded, false)
   assert.equal(engine.status(streamed.infoHash).loaded, true)
 
   done()
   assert.equal((await engine.clearCache()).removed, 1)
+  assert.deepEqual(await holding(dir), [])
+  assert.deepEqual(await engine.clearCache(), { removed: 0, bytes: 0, kept: 0, failed: 0 })
+})
+
+test('a torrent used in the last two minutes keeps its data, with no stream open', async t => {
+  const live = { ...seedingLive(), minFreeBytes: Number.MAX_SAFE_INTEGER }
+  const { dir, engine } = await setup(t, live, { recentUseMs: 120_000 })
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { infoHash } = await load(engine, dir, 'paused.bin')
+  now += 110_000
+  engine.status(infoHash, { idx: 0 }) // a paused player's poll
+  now += 110_000
+
+  assert.deepEqual(await engine.clearCache(), { removed: 0, bytes: 0, kept: 1, failed: 0 })
+  await engine.housekeeping()
+  assert.deepEqual(await holding(dir), [infoHash])
+  assert.equal(engine.status(infoHash).loaded, true)
+
+  now += 20_000
+  assert.equal((await engine.clearCache()).removed, 1)
+  assert.equal(engine.status(infoHash).loaded, false)
+})
+
+test('deleting data keeps the saved metadata, so the torrent stays listed in its place and reopens', async t => {
+  const { dir, engine } = await setup(t)
+  const first = await load(engine, dir, 'first.bin')
+  const second = await load(engine, dir, 'second.bin')
+  for (const [i, torrent] of [first, second].entries()) {
+    const meta = path.join(torrent.folder, 'meta.torrent')
+    for (let n = 0; n < 50 && !(await fs.stat(meta).catch(() => null)); n++) await new Promise(resolve => setTimeout(resolve, 10))
+    await fs.utimes(torrent.folder, new Date(1000 * (i + 1)), new Date(1000 * (i + 1)))
+  }
+  await engine.clearCache()
+  assert.deepEqual(await fs.readdir(first.folder), ['meta.torrent'])
+  assert.equal((await fs.stat(first.folder)).mtimeMs, 1000)
+  assert.deepEqual((await engine.recent()).map(r => r.onDisk), [0, 0])
+  // No peers and no .torrent from the caller: the saved metadata is enough
+  assert.equal((await engine.get(first.infoHash)).name, 'first.bin')
+})
+
+test('a torrent opened while its data is being deleted loads after the deletion', async t => {
+  const { dir, engine } = await setup(t)
+  const { folder, infoHash } = await load(engine, dir, 'reopened.bin')
+  for (let n = 0; n < 50 && !(await fs.stat(path.join(folder, 'meta.torrent')).catch(() => null)); n++) await new Promise(resolve => setTimeout(resolve, 10))
+  const rm = fs.rm
+  let release = (): void => {}
+  let started = (): void => {}
+  const deleting = new Promise<void>(resolve => { started = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const mocked = t.mock.method(fs, 'rm', async (...args: Parameters<typeof rm>) => {
+    started()
+    await gate
+    return rm(...args)
+  })
+
+  const clearing = engine.clearCache()
+  await deleting
+  let loaded = false
+  const opening = engine.get(infoHash).then(() => { loaded = true })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(loaded, false)
+  release()
+  await Promise.all([clearing, opening])
+  mocked.mock.restore()
+  const status = engine.status(infoHash, { idx: 0 })
+  assert.ok(status.loaded && status.file?.progress === 0, 'the reloaded torrent knows its data is gone')
+})
+
+test('a folder that cannot be deleted does not stop the others being deleted', async t => {
+  const { dir, engine } = await setup(t, { ...DEFAULT_LIVE, cacheMaxBytes: 1 })
+  const [stuck] = await cached(dir, 'a', 'b')
+  const rm = fs.rm
+  const mocked = t.mock.method(fs, 'rm', async (...args: Parameters<typeof rm>) => {
+    if (args[0] === stuck) throw new Error('permission denied')
+    return rm(...args)
+  })
+  assert.deepEqual(await engine.clearCache(), { removed: 1, bytes: 8192, kept: 0, failed: 1 })
+  assert.deepEqual(await fs.readdir(dir), [path.basename(stuck!)])
+  mocked.mock.restore()
+})
+
+test('a shortage of disk space is acted on between housekeeping runs', async t => {
+  const { dir, engine } = await setup(t, { ...DEFAULT_LIVE, minFreeBytes: 100_000 }, { housekeepingMs: 3_600_000, diskCheckMs: 10 })
+  await cached(dir, 'a')
+  t.mock.method(fs, 'statfs', () => Promise.resolve({ bsize: 1, blocks: 0, bavail: 0 }))
+  for (let i = 0; i < 100 && (await fs.readdir(dir)).length; i++) await new Promise(resolve => setTimeout(resolve, 10))
   assert.deepEqual(await fs.readdir(dir), [])
-  assert.deepEqual(await engine.clearCache(), { removed: 0, bytes: 0, kept: 0 })
+  await engine.close()
 })
 
 test('close() releases the client once, however often it is called', async t => {

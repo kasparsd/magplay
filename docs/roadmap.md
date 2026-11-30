@@ -62,7 +62,7 @@ A single-user media app for a trusted local network, with no accounts. Keep the 
 
 31. **Same-origin API writes:** every non-GET API route, not only the settings writes, refuses browser requests from pages on other sites, and request bodies must be JSON, so a page elsewhere can no longer make the server join a swarm or start conversions. Clients that aren't browsers need no extra headers. See [architecture](architecture.md#settings-and-status).
 
-32. **Torrent cache cleanup:** eviction keeps `MIN_FREE_GB` free (now 1 GB by default) as well as the cache under its limit, a torrent's age follows continuous use, and Settings → Debug can clear the cache without touching settings. See [eviction](resources.md#torrent-cache-eviction) and [the checkpoint](checkpoints/2026-11-30-cache-cleanup.md).
+32. **Torrent cache cleanup:** eviction keeps `MIN_FREE_GB` (now 1 GB by default) and a headroom free as well as the cache under its limit, deletes data but keeps saved metadata, spares torrents used in the last two minutes, and Settings → Debug can clear the cache without touching settings. See [eviction](resources.md#torrent-cache-eviction) and [the checkpoint](checkpoints/2026-11-30-cache-cleanup.md).
 
 The earlier extraction and test-layout commits are prerequisites already delivered, not future migration tasks. No Vite, UI framework, watch-history database or general dependency-injection framework was introduced.
 

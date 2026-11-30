@@ -253,8 +253,8 @@ export const SETTINGS: readonly SettingDef[] = [
 
   // Storage
   { key: 'cache.usage', section: 'storage', scope: 'server', type: 'readout', label: 'Disk usage' },
-  { key: 'cache.maxGb', section: 'storage', scope: 'server', type: 'number', label: 'Torrent cache limit', help: 'Delete the least recently used torrents, within a minute, when the cache exceeds this limit.', env: ['CACHE_MAX_GB'], default: 50, unit: 'GB', min: 1 },
-  { key: 'cache.minFreeGb', section: 'storage', scope: 'server', type: 'number', label: 'Minimum free disk space', help: 'When free disk space falls below this amount, delete the least recently used torrents and stop video conversions.', env: ['MIN_FREE_GB'], default: 1, unit: 'GB', min: 0.01, step: 0.05 },
+  { key: 'cache.maxGb', section: 'storage', scope: 'server', type: 'number', label: 'Torrent cache limit', help: 'When the cache exceeds this limit, delete the downloaded data of the least recently used torrents. Torrents in use are deleted later.', env: ['CACHE_MAX_GB'], default: 50, unit: 'GB', min: 1 },
+  { key: 'cache.minFreeGb', section: 'storage', scope: 'server', type: 'number', label: 'Minimum free disk space', help: 'Delete the data of the least recently used torrents to keep at least this much disk space free. Video conversions stop below it.', env: ['MIN_FREE_GB'], default: 1, unit: 'GB', min: 0.01, step: 0.05 },
   { key: 'cache.hlsMaxGb', section: 'storage', scope: 'server', type: 'number', label: 'Conversion cache limit', help: 'Maximum disk space for temporary video conversion files.', env: ['HLS_MAX_GB'], default: 8, unit: 'GB', min: 0.1 },
 
   // Sharing completed downloads
@@ -281,7 +281,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { key: 'connection.test', section: 'debug', scope: 'browser', type: 'action', label: 'Connection to server', group: 'Speed test', help: 'Download test data for about 5 seconds. Results are saved in this browser.', button: 'Run speed test' },
 
   { key: 'debug.log', section: 'debug', scope: 'server', type: 'readout', label: 'Log', group: 'Log' },
-  { key: 'debug.clearTorrents', section: 'debug', scope: 'server', type: 'action', label: 'Clear torrent cache', help: 'Delete all downloaded torrents, including shared ones. Torrents playing or loading now, and your settings, are kept.', button: 'Clear torrent cache', confirm: true, danger: true, group: 'Maintenance' },
+  { key: 'debug.clearTorrents', section: 'debug', scope: 'server', type: 'action', label: 'Clear torrent cache', help: 'Delete all downloaded data, including shared torrents. Torrents playing, loading or used in the last 2 minutes keep theirs. Settings and the Recently opened list are kept.', button: 'Clear torrent cache', confirm: true, danger: true, group: 'Maintenance' },
   { key: 'debug.clearHls', section: 'debug', scope: 'server', type: 'action', label: 'Clear conversion cache', help: 'Stop active conversions and delete temporary video files. Downloaded torrents are kept.', button: 'Clear conversion cache', confirm: true, danger: true, group: 'Maintenance' },
 ]
 
