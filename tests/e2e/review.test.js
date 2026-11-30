@@ -116,7 +116,7 @@ test('source controls and Discard stay disabled throughout a pending save', asyn
   await expect(page.getByRole('button', { name: 'Remove source 2' })).toBeDisabled()
   await expect(page.locator('#savebar-discard')).toBeDisabled()
   release()
-  await expect(page.locator('#savebar-count')).toContainText('Saved:')
+  await expect(page.locator('.snack')).toContainText('Saved:')
   await expect(url).toBeEnabled()
   await expect(url).toHaveValue(`${app.origin}/fixture-feed`)
   await expect.poll(async () => (await (await page.request.get(`${app.origin}/api/settings`)).json()).values.sources[0].url).toBe(`${app.origin}/fixture-feed`)

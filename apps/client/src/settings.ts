@@ -7,6 +7,7 @@ import { fillReadout, optionalNote, renderControl } from './lib/controls.ts'
 import type { ControlContext, ReadoutValue } from './lib/controls.ts'
 import { createCache, poll, sessionStore, takeLatest } from './lib/resource.ts'
 import { presentSetting } from './lib/setting-rules.ts'
+import { snack } from './lib/snack.ts'
 import { readPreferences, setPreference } from './lib/preferences.ts'
 import type { PreferenceKey, Preferences } from './lib/preferences.ts'
 import { connectionLevel, connectionWarning, measureConnection, readConnection, saveConnection, SLOW_BYTES_PER_SEC, SLOW_LATENCY_MS } from './lib/speedtest.ts'
@@ -134,19 +135,19 @@ const ACTIONS: Record<string, () => Promise<string | undefined>> = {
     ])
     // Settings come with secret fields masked; redactDeep also removes keys someone put in a URL's query string or userinfo
     await copy(JSON.stringify(redactDeep({ at: new Date().toISOString(), userAgent: navigator.userAgent, debug: info, settings, preferences: prefs, status: statusNow }), null, 2))
-    return 'Copied'
+    return 'Diagnostics copied'
   },
   'debug.clearTorrents': async () => {
     const { removed, bytes, kept } = await api<{ removed: number, bytes: number, kept: number }>('/api/debug/clear-torrents', { method: 'POST' })
     await loadDebug()
     refreshStatus().catch(console.error)
-    const done = removed ? `Deleted ${removed} torrent${removed === 1 ? '' : 's'}, ${size(bytes)}` : 'Nothing to delete'
+    const done = removed ? `Deleted ${removed} torrent${removed === 1 ? '' : 's'}, ${size(bytes)}` : 'No torrents to delete'
     return kept ? `${done}. Kept ${kept} in use.` : done
   },
   'debug.clearHls': async () => {
     const { stopped } = await api<{ stopped: number }>('/api/debug/clear-hls', { method: 'POST' })
     await loadDebug()
-    return stopped ? `Stopped ${stopped} conversion${stopped === 1 ? '' : 's'}` : 'Cleared'
+    return stopped ? `Stopped ${stopped} conversion${stopped === 1 ? '' : 's'}` : 'Conversion cache cleared'
   },
 }
 
@@ -349,29 +350,16 @@ function renderSectionStatus (): void {
   }
 }
 
-/** "Saved: search timeout" for a few seconds after a save, in the same bar. */
-let savedNote: { text: string, expiresAt: number } | null = null
-let savedTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearSavedNote (): void {
-  if (savedTimer !== null) clearTimeout(savedTimer)
-  savedTimer = null
-  savedNote = null
-}
-
 function renderSaveBar (): void {
   const n = Object.keys(draft).length
-  if (savedNote && (n || Date.now() >= savedNote.expiresAt)) clearSavedNote()
-  saveBar.hidden = n === 0 && !savedNote
-  saveBar.classList.toggle('saved', !n && !!savedNote)
-  $('#savebar-count').textContent = savedNote && !n ? savedNote.text : `${n} unsaved ${n === 1 ? 'change' : 'changes'}`
+  saveBar.hidden = n === 0
+  $('#savebar-count').textContent = `${n} unsaved ${n === 1 ? 'change' : 'changes'}`
 }
 
+/** "Saved: search timeout". */
 function noteSaved (keys: string[]): void {
-  clearSavedNote()
   const names = keys.map(key => SETTINGS.find(d => d.key === key)?.label.toLowerCase() ?? key)
-  savedNote = { text: `Saved: ${names.join(', ')}`, expiresAt: Date.now() + 4000 }
-  savedTimer = setTimeout(() => { renderSaveBar() }, 4000)
+  snack(`Saved: ${names.join(', ')}`)
 }
 
 function render (): void {
@@ -484,11 +472,9 @@ $('#savebar-discard').addEventListener('click', () => {
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return
-  renderSaveBar()
   refresh().catch(console.error)
 })
 window.addEventListener('focus', () => { refresh().catch(console.error) })
-window.addEventListener('pageshow', () => { renderSaveBar() })
 window.addEventListener('beforeunload', e => { if (Object.keys(draft).length) e.preventDefault() })
 onStatus(next => {
   status = next

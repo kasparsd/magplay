@@ -13,9 +13,10 @@ async function save (page) {
   const response = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH')
   await page.locator('#savebar-save').click()
   expect((await response).status()).toBe(200)
-  await expect(page.locator('#savebar-count')).toHaveText(/^Saved: /)
-  await page.clock.fastForward(4100)
   await expect(page.locator('#savebar')).toBeHidden()
+  await expect(page.locator('.snack').last()).toHaveText(/^Saved: /) // an earlier save's snack may still show
+  await page.clock.fastForward(4100)
+  await expect(page.locator('.snack')).toHaveCount(0)
 }
 
 test('the top bar has a status button with a panel of checks, and a gear that links to Settings', async ({ page, app }) => {
@@ -53,7 +54,7 @@ test('a broken source turns the dot red and its action deep-links to Sources', a
   await page.getByRole('button', { name: '+ Add source' }).click()
   await page.locator('#setting-sources-1-url').fill('http://127.0.0.1:9/torznab/api')
   await page.locator('#savebar-save').click()
-  await expect(page.locator('#savebar-count')).toHaveText('Saved: search sources')
+  await expect(page.locator('.snack')).toHaveText('Saved: search sources')
 
   await statusButton(page).click()
   await expect(statusButton(page).locator('.status-dot')).toHaveClass(/lvl-error/)
@@ -313,51 +314,52 @@ test('source headings follow URL edits without losing focus or exposing credenti
   await page.getByRole('button', { name: 'Discard', exact: true }).click()
 })
 
-test('save confirmation expires on time and old deadlines cannot hide new edits or saves', async ({ page, app }) => {
+test('a save is confirmed in a snack that expires without moving the page', async ({ page, app }) => {
   await page.clock.install({ time: new Date('2026-10-19T12:00:00Z') })
   await page.clock.pauseAt(new Date('2026-10-19T12:01:00Z'))
   await page.goto(`${app.origin}/settings`)
   const timeout = page.locator('#setting-search-timeoutS')
-  const bar = page.locator('#savebar')
-  const submit = async () => {
-    const response = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH')
-    await page.locator('#savebar-save').click()
-    expect((await response).status()).toBe(200)
-    await expect(page.locator('#savebar-count')).toHaveText('Saved: search timeout')
-  }
+  const snacks = page.locator('.snack')
   await timeout.fill('40')
-  await submit()
+  const response = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH')
+  await page.locator('#savebar-save').click()
+  expect((await response).status()).toBe(200)
+  await expect(snacks).toHaveText('Saved: search timeout')
+  await expect(page.locator('#savebar')).toBeHidden()
   await page.clock.runFor(3999)
-  await expect(bar).toBeVisible()
-  await page.clock.runFor(1)
-  await expect(bar).toBeHidden()
+  await expect(snacks).toBeVisible()
   await timeout.fill('45')
-  await submit()
-  await page.clock.runFor(2000)
-  await timeout.fill('50')
-  await page.clock.runFor(2000)
   await expect(page.locator('#savebar-count')).toHaveText('1 unsaved change')
-  await submit()
-  await page.clock.runFor(2000)
-  await timeout.fill('30')
-  await submit()
-  // The previous confirmation would have expired here.
-  await page.clock.runFor(2000)
-  await expect(page.locator('#savebar-count')).toHaveText('Saved: search timeout')
-  await expect(bar).toBeVisible()
-  await page.clock.runFor(2000)
-  await expect(bar).toBeHidden()
-  await timeout.fill('40')
-  await submit()
-  // Advance wall time without running timers, as when a backgrounded page resumes.
-  await page.clock.setSystemTime(new Date(await page.evaluate(() => Date.now()) + 60_000))
-  await expect(bar).toBeVisible()
-  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
-  await expect(bar).toBeHidden()
-  await timeout.fill('30')
-  await submit()
+  // The snack sits above the save bar rather than over it
+  const [above, bar] = [await snacks.boundingBox(), await page.locator('#savebar').boundingBox()]
+  expect(above.y + above.height).toBeLessThanOrEqual(bar.y)
+  await page.clock.runFor(1)
+  await expect(snacks).toHaveCount(0)
+})
+
+test('an action reports in a snack, keeps its button the same size, and its error stays until dismissed', async ({ page, app }) => {
+  await page.clock.install()
+  await page.goto(`${app.origin}/settings#debug`)
+  const button = page.locator('#setting-debug-clearHls')
+  await button.scrollIntoViewIfNeeded()
+  const before = await button.boundingBox()
+  const run = async () => {
+    await button.click()
+    await button.click()
+  }
+  await run()
+  await expect(page.locator('.snack')).toHaveText('Conversion cache cleared')
+  expect(await button.boundingBox()).toEqual(before)
   await page.clock.runFor(4000)
-  await expect(bar).toBeHidden()
+  await expect(page.locator('.snack')).toHaveCount(0)
+  await page.route('**/api/debug/clear-hls', route => route.fulfill({ status: 500, json: { error: 'Disk is busy.' } }))
+  await run()
+  const error = page.getByRole('alert').filter({ hasText: 'Clear conversion cache failed: Disk is busy.' })
+  await expect(error).toBeVisible()
+  await page.clock.runFor(60_000)
+  await expect(error).toBeVisible()
+  await error.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(error).toHaveCount(0)
 })
 
 test('schema dependencies cannot unlock environment-controlled resolution', async ({ page, app }) => {

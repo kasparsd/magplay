@@ -13,3 +13,7 @@ On current main, with a real engine and five cache folders of 3, 6, 2, 4 and 3 M
 - In a browser against a local server with two 3 MB folders: Debug → Maintenance → Clear torrent cache armed on the first click, deleted both on the second, reported "Deleted 2 torrents, 6 MB" and logged `cache.evicted` twice and `torrent.cache.cleared`; no console errors.
 
 Not run: a full disk, a router, or clearing while a real player streams.
+
+## Snacks
+
+Same day, after the above: `npm test` 362 passed and typecheck and lint clean. The browser suite ran 105 tests with one failure, a test helper that did not expect an earlier snack to still show; after fixing it, the settings and review files passed (28). In a browser at desktop and 375 px widths, an action button kept its size, and a success and a long error showed above the save bar.
