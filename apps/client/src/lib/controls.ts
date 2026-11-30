@@ -5,6 +5,7 @@ import type { ActionDef, ChoiceDef, ItemFieldDef, ListDef, ListItem, NumberDef, 
 import { el } from './ui.ts'
 import type { Child } from './ui.ts'
 import { presentSetting } from './setting-rules.ts'
+import { snack } from './snack.ts'
 
 /** What a readout shows: text, text with a meter (0–1), or a ready-made node. */
 export type ReadoutValue = string | Node | { text: string, fraction?: number | null }
@@ -17,7 +18,7 @@ export interface ControlContext {
   disabled?: boolean
   /** `committed` is false while typing and true on change/blur, when an error may be shown. */
   onChange?: (value: unknown, committed: boolean) => void
-  /** action: runs on click; a returned string is shown next to the button. */
+  /** action: runs on click; a returned string is shown in a snack. */
   run?: () => Promise<string | undefined>
   /** readout: the current value. */
   readout?: () => ReadoutValue
@@ -221,7 +222,6 @@ function list (def: ListDef, value: unknown, ctx: ControlContext): HTMLElement {
 
 function action (def: ActionDef, ctx: ControlContext): HTMLElement {
   const button = el('button', { id: ctx.id, type: 'button', className: `button${def.danger ? ' danger' : ''}`, textContent: def.button })
-  const result = el('span', { className: 'action-result', role: 'status' })
   let armed: ReturnType<typeof setTimeout> | null = null
   button.addEventListener('click', () => {
     if (def.confirm && !armed) {
@@ -233,17 +233,17 @@ function action (def: ActionDef, ctx: ControlContext): HTMLElement {
     armed = null
     button.textContent = def.button
     button.disabled = true
-    result.className = 'action-result status busy'
-    result.textContent = 'Working…'
+    button.setAttribute('aria-busy', 'true') // a spinner over the label, so the button keeps its size
     ;(ctx.run?.() ?? Promise.resolve(undefined)).then(message => {
-      result.className = 'action-result status'
-      result.textContent = message ?? 'Done'
+      if (message) snack(message)
     }, (err: unknown) => {
-      result.className = 'action-result status problem'
-      result.textContent = err instanceof Error ? err.message : String(err)
-    }).finally(() => { button.disabled = false })
+      snack(`${def.button} failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
+    }).finally(() => {
+      button.disabled = false
+      button.removeAttribute('aria-busy')
+    })
   })
-  return el('span', { className: 'action' }, button, result)
+  return button
 }
 
 /** Renders a readout value; call again to refresh it in place. */

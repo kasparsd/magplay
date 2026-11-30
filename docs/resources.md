@@ -9,15 +9,29 @@ These limits protect a single-user deployment from accidental overload through t
 | `MAX_PROBES` | `2` | Concurrent probes (header reads in Node); requests for the same cached/pending probe share its result. |
 | `MAX_SUBTITLE_JOBS` | `1` | Concurrent standalone subtitle conversions. HLS subtitles belong to their existing HLS process. |
 | `HLS_MAX_GB` | `8` | Total soft budget for retained HLS output, separate from the torrent cache budget. |
-| `MIN_FREE_GB` | `0.25` | Filesystem free-space reserve required to start/continue HLS work. |
+| `MIN_FREE_GB` | `1` | Free space to leave on the filesystem: required to start or continue HLS work. [Torrent eviction](#torrent-cache-eviction) keeps this and a headroom free. |
 
 Job/session limits must be positive integers; storage values must be positive finite numbers. Invalid values fail at startup. The GB values use 1024³ bytes, consistent with `CACHE_MAX_GB`.
 
 Overload returns HTTP **503**, JSON with a useful message, `Retry-After: 5` and `Cache-Control: no-store`. Work is rejected rather than queued indefinitely. Clients must not automatically retry playback POSTs. Close another player, wait for its cleanup, retry explicitly, or use an external player/direct stream.
 
-Before admitting HLS, the server checks session capacity and filesystem free space without terminating an existing session on rejection. Every two seconds it checks total output and free space. If a disk limit is crossed, it stops the largest-output session(s), removes their generated HLS files, and retains a failed status with the disk-limit explanation. Torrent data is **never** deleted by this monitor. Published segment sizes are cached to avoid repeatedly statting every immutable segment.
+Before admitting HLS, the server checks session capacity and filesystem free space without terminating an existing session on rejection. Every two seconds it checks total output and free space. If a disk limit is crossed, it stops the largest-output session(s), removes their generated HLS files, and retains a failed status with the disk-limit explanation. Torrent data is **never** deleted by this monitor; [torrent eviction](#torrent-cache-eviction) does that. Published segment sizes are cached to avoid repeatedly statting every immutable segment.
 
-This is a **soft budget**, not an operating-system disk quota: output and other processes can consume space between checks. Use a dedicated filesystem/container storage quota if a hard bound is required. Startup probing/subtitle work and raw downloads can still grow the torrent cache; active torrents remain protected from its LRU eviction. Data kept for seeding is evicted only after all other cache data, oldest first, and never while a stream of it is open or it is loading; seeding never lets the cache exceed `CACHE_MAX_GB`. The reserve does not promise a whole-machine free-space guarantee.
+This is a **soft budget**, not an operating-system disk quota: output and other processes can consume space between checks. Use a dedicated filesystem/container storage quota if a hard bound is required. Startup probing/subtitle work and raw downloads can still grow the torrent cache; active torrents remain protected from its LRU eviction. Data kept for seeding is evicted only after all other cache data, oldest first, and never while it is [in use](#torrent-cache-eviction); seeding never lets the cache exceed `CACHE_MAX_GB`. The reserve does not promise a whole-machine free-space guarantee.
+
+## Torrent cache eviction
+
+The engine deletes the data of whole torrents, least recently used first, while the cache exceeds `CACHE_MAX_GB` or its filesystem is short of space. It checks both once a minute, and free space every five seconds. Lowering a limit deletes everything it needs to at once.
+
+The saved `meta.torrent` stays, a few KB to a few MB each. The torrent remains under Recently opened, reopens without waiting for peers to send its metadata, and downloads again from nothing.
+
+**Free space.** Eviction starts when less than `MIN_FREE_GB` plus a headroom is free, and restores that much; the headroom is 1 GiB, or a tenth of a disk smaller than 10 GiB. Conversions stop only below `MIN_FREE_GB` itself, so old torrents go before a conversion does, and a cache limit larger than the disk is safe. The cache gives way first: if other files fill the disk, every torrent not in use loses its data, even when that doesn't free enough. On a disk with little more than 1 GiB free, lower `MIN_FREE_GB`. The status check warns once free space is well inside the headroom, which means eviction isn't keeping up.
+
+**In use.** A torrent being streamed or loaded, or used in the last two minutes, is never deleted. Players read in bursts, so the second rule is what protects a film being watched or paused with its page open: the page's status poll counts as use. A paused external player, or a hidden tab that the browser has stopped, is protected for two minutes only. A torrent that is loaded but not seeding is also kept from the minute-by-minute limits until it has been idle for `IDLE_TORRENT_MIN`, and seeded torrents go after all others.
+
+The order is the folder's modification time, which use refreshes at most once a minute, so it survives restarts. A folder that can't be deleted is logged (`cache.eviction.failed`) and passed over. Both limits are soft: a torrent in use can grow past them, and downloads continue between checks.
+
+**Clear torrent cache** (Settings → Debug) deletes the data of every torrent that isn't in use, unloading idle and seeding torrents first. Saved settings sit outside the torrent folders and are not touched.
 
 ## In-memory caches
 

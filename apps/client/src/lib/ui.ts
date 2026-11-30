@@ -35,8 +35,8 @@ export type StatusKind = '' | 'busy' | 'empty' | 'problem'
 
 /**
  * Sets a status line's text and look: kind is '' (plain text), 'busy' (spinner), 'empty' (a card saying there is
- * nothing to show) or 'problem' (one line of error-coloured text, for the save bar and action results where a card
- * would not fit). A page-level error is a card and goes through setError.
+ * nothing to show) or 'problem' (one line of error-coloured text, for the save bar where a card would not fit).
+ * A page-level error is a card and goes through setError.
  */
 export function setStatus (node: HTMLElement, text: string, kind: StatusKind = ''): void {
   node.textContent = text

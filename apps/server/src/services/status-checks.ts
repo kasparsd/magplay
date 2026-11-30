@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import { createBitmagnetBrowser, createSource } from '@magplay/indexers'
 import type { SourceConfig } from '@magplay/indexers'
 import type { HlsSessions, MediaTools } from '@magplay/playback'
+import { freeHeadroom } from '@magplay/torrent-engine'
 import type { TorrentEngine } from '@magplay/torrent-engine'
 import type { DebugInfo, DebugResource, StatusAction } from '@magplay/api-contract'
 import { hostName } from '../config.ts'
@@ -49,6 +50,8 @@ export interface StatusChecks {
   debugInfo: () => Promise<DebugInfo>
   close: () => Promise<void>
   refreshDisk: () => Promise<void>
+  /** Measures the disk afresh on the next read, after torrent data was deleted. */
+  cacheCleared: () => void
   diskSnapshot: () => (NonNullable<DebugInfo['disk']> & { at: number }) | null
 }
 
@@ -100,12 +103,17 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
   })
 
   let cacheUsage = { at: 0, bytes: 0 }
+  let cleared = 0
   let latestDisk: (NonNullable<DebugInfo['disk']> & { at: number }) | null = null
   let measuring: Promise<DebugInfo['disk']> | null = null
   /** Torrent cache bytes, measured at most every 30 s: it walks every file. */
   async function cachedCacheBytes (): Promise<number> {
-    if (Date.now() - cacheUsage.at > 30_000) cacheUsage = { at: Date.now(), bytes: await engine.cacheBytes() }
-    return cacheUsage.bytes
+    if (Date.now() - cacheUsage.at <= 30_000) return cacheUsage.bytes
+    const before = cleared
+    const measured = { at: Date.now(), bytes: await engine.cacheBytes() }
+    // A walk that started before the cache was cleared counted files that are gone
+    if (before === cleared) cacheUsage = measured
+    return measured.bytes
   }
 
   async function measureDisk (): Promise<DebugInfo['disk']> {
@@ -117,7 +125,10 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
   }
 
   function diskInfo (): Promise<DebugInfo['disk']> {
-    measuring ??= measureDisk().finally(() => { measuring = null })
+    if (!measuring) {
+      const run: Promise<DebugInfo['disk']> = measureDisk().finally(() => { if (measuring === run) measuring = null })
+      measuring = run
+    }
     return measuring
   }
 
@@ -131,8 +142,9 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
       const { cacheDir, minFreeBytes } = config()
       if (!disk) return { level: 'error', message: `Can’t read the cache folder ${cacheDir}.`, action: storageAction }
       const value = `${formatGb(disk.free)} free`
-      if (disk.free < minFreeBytes) return { level: 'error', value, message: 'Below the free-space floor: conversions stop until space is freed.', action: storageAction }
-      if (disk.free < Math.max(2 * minFreeBytes, minFreeBytes + 2 * GB)) return { level: 'warn', value, message: 'Near the free-space floor; conversions will stop soon.', action: storageAction }
+      if (disk.free < minFreeBytes) return { level: 'error', value, message: 'Below the minimum free space: conversions stop until there is room. Only torrents that aren’t in use can be deleted to make it.', action: storageAction }
+      // Eviction keeps the headroom above the minimum; well inside it, eviction isn't keeping up
+      if (disk.free < minFreeBytes + freeHeadroom(disk.size) / 2) return { level: 'warn', value, message: 'Close to the minimum free space: torrents in use, or other files, are filling the disk.', action: storageAction }
       return { level: 'ok', value }
     },
   })
@@ -142,6 +154,12 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
   return {
     close: async () => { await measuring?.catch(() => {}) },
     refreshDisk: async () => { await diskInfo() },
+    cacheCleared () {
+      cleared++
+      cacheUsage.at = 0
+      measuring = null
+      status.invalidate('disk')
+    },
     diskSnapshot: () => latestDisk,
     settingsChanged (changed) {
       if (changed.includes('sources')) registerSourceChecks()

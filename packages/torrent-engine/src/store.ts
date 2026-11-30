@@ -32,6 +32,11 @@ function labels (name: string | null, files: Array<{ name: string, path: string,
 }
 
 const INFO_HASH = /^[a-f0-9]{40}$/
+/** The saved .torrent in a cache folder. Eviction keeps it. */
+const META = 'meta.torrent'
+
+/** Bytes the saved metadata takes on disk, or null when there is none. */
+const metaBytes = (folder: string): Promise<number | null> => fs.stat(path.join(folder, META)).then(s => s.blocks * 512, () => null)
 
 /** Bytes a folder takes on disk: `blocks` counts what's actually allocated. */
 export async function dirBytes (dir: string): Promise<number> {
@@ -47,7 +52,7 @@ export async function listCached (dir: string, limit: number, lastUsed: (infoHas
   const names = (await fs.readdir(dir).catch(() => [])).filter(n => INFO_HASH.test(n))
   const entries = await Promise.all(names.map(async ih => {
     const folder = path.join(dir, ih)
-    const [meta, stat] = await Promise.all([fs.readFile(path.join(folder, 'meta.torrent')).catch(() => null), fs.stat(folder).catch(() => null)])
+    const [meta, stat] = await Promise.all([fs.readFile(path.join(folder, META)).catch(() => null), fs.stat(folder).catch(() => null)])
     if (!meta || !stat) return null
     const parsed = await parseTorrent(meta).catch(() => null)
     return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder, ...labels(parsed.name ?? null, parsed.files) }
@@ -55,9 +60,16 @@ export async function listCached (dir: string, limit: number, lastUsed: (infoHas
   const list = entries.filter(e => e !== null).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, limit)
   // How much is on the server; the folder holds the data and the metadata file
   return Promise.all(list.map(async ({ folder, ...e }) => {
-    const bytes = await dirBytes(folder)
+    const bytes = Math.max(0, await dirBytes(folder) - (await metaBytes(folder) ?? 0))
     return { ...e, onDisk: e.length === null ? bytes : Math.min(e.length, bytes) }
   }))
+}
+
+export interface EvictLimits {
+  /** The most the cache may hold. */
+  maxBytes: number
+  /** Free space the cache's filesystem must keep, whatever the cache holds. */
+  minFreeBytes?: number
 }
 
 export interface EvictPolicy {
@@ -66,23 +78,87 @@ export interface EvictPolicy {
   /** Seeded folders go after every other folder, oldest first, and are unloaded before deletion. */
   seeded?: (name: string) => boolean
   unload?: (name: string) => Promise<void>
+  /** Told as a folder's data starts to go, so that nothing loads it before `done` settles. */
+  deleting?: (name: string, done: Promise<void>) => void
 }
 
-/** Deletes least-recently-used folders until the cache fits in `maxBytes`, skipping those in use and seeded ones last. */
-export async function evict (dir: string, maxBytes: number, { inUse, seeded = () => false, unload }: EvictPolicy, logger: Logger = noopLogger): Promise<void> {
+export interface Evicted {
+  /** Folders whose data was deleted. */
+  removed: number
+  /** Bytes that freed. */
+  bytes: number
+  /** Folders left because they are in use. */
+  kept: number
+  /** Folders that couldn't be deleted. */
+  failed: number
+}
+
+/**
+ * Bytes to free on `dir`'s filesystem. Below the minimum plus some headroom, eviction restores that headroom: stopping
+ * at the minimum itself would leave downloads and conversions to cross it before the next check. The headroom is
+ * 1 GiB, or a tenth of a small disk. 0 when the disk is fine or can't be measured.
+ */
+export async function shortfall (dir: string, minFreeBytes: number): Promise<number> {
+  if (minFreeBytes <= 0) return 0
+  const stat = await fs.statfs(dir).catch(() => null)
+  if (!stat) return 0
+  const target = minFreeBytes + freeHeadroom(stat.blocks * stat.bsize)
+  return Math.max(0, target - stat.bavail * stat.bsize)
+}
+
+/** The free space eviction keeps above the minimum on a disk of `diskBytes`. */
+export const freeHeadroom = (diskBytes: number): number => Math.min(1024 ** 3, diskBytes / 10)
+
+/** Deletes a folder's data and leaves its saved metadata, so the torrent stays listed and reopens without peers sending it. */
+async function removeData (folder: string, hasMeta: boolean, mtime: number): Promise<void> {
+  if (!hasMeta) return fs.rm(folder, { recursive: true, force: true })
+  for (const entry of await fs.readdir(folder)) {
+    if (entry !== META) await fs.rm(path.join(folder, entry), { recursive: true, force: true })
+  }
+  // Deleting isn't use: keep the folder's place in the list and in the eviction order
+  await fs.utimes(folder, new Date(mtime), new Date(mtime))
+}
+
+/**
+ * Deletes the data of least-recently-used folders until the cache fits in `maxBytes` and the filesystem has its minimum
+ * free, skipping folders in use and taking seeded ones last. A `maxBytes` below 0 deletes the data of every folder not in
+ * use. A folder that can't be deleted is logged and passed over.
+ */
+export async function evict (dir: string, { maxBytes, minFreeBytes = 0 }: EvictLimits, { inUse, seeded = () => false, unload, deleting }: EvictPolicy, logger: Logger = noopLogger): Promise<Evicted> {
   const names = await fs.readdir(dir).catch(() => [])
   const dirs = await Promise.all(names.map(async name => {
     const folder = path.join(dir, name)
     const stat = await fs.stat(folder).catch(() => null)
-    return { name, folder, mtime: stat?.mtimeMs ?? 0, bytes: await dirBytes(folder), seeded: seeded(name) }
+    const [bytes, meta] = await Promise.all([dirBytes(folder), metaBytes(folder)])
+    return { name, folder, mtime: stat?.mtimeMs ?? 0, bytes, data: Math.max(0, bytes - (meta ?? 0)), hasMeta: meta !== null, seeded: seeded(name) }
   }))
   let total = dirs.reduce((sum, d) => sum + d.bytes, 0)
+  let short = await shortfall(dir, minFreeBytes)
+  const out: Evicted = { removed: 0, bytes: 0, kept: 0, failed: 0 }
   for (const d of dirs.sort((a, b) => Number(a.seeded) - Number(b.seeded) || a.mtime - b.mtime)) {
-    if (total <= maxBytes) break
-    if (inUse(d.name)) continue
-    if (d.seeded) await unload?.(d.name)
-    logger.info('cache.evicted', { torrentId: /^[a-f0-9]{40}$/.test(d.name) ? d.name : undefined, bytes: d.bytes })
-    await fs.rm(d.folder, { recursive: true, force: true })
-    total -= d.bytes
+    const overLimit = total > maxBytes
+    if (!overLimit && short <= 0) break
+    // Nothing to free: only saved metadata, or an empty folder when it is space that is short
+    if (!d.data && (d.hasMeta || !overLimit)) continue
+    if (inUse(d.name)) { out.kept++; continue }
+    const torrentId = INFO_HASH.test(d.name) ? d.name : undefined
+    try {
+      if (d.seeded) await unload?.(d.name)
+      // It may have been used while it was unloading
+      if (inUse(d.name)) { out.kept++; continue }
+      const done = removeData(d.folder, d.hasMeta, d.mtime)
+      deleting?.(d.name, done)
+      await done
+    } catch (err) {
+      logger.error('cache.eviction.failed', { torrentId, err })
+      out.failed++
+      continue
+    }
+    logger.info('cache.evicted', { torrentId, bytes: d.data, reason: maxBytes < 0 ? 'cleared' : overLimit ? 'limit' : 'free-space' })
+    total -= d.data
+    short -= d.data
+    out.removed++
+    out.bytes += d.data
   }
+  return out
 }

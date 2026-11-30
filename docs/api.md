@@ -31,6 +31,7 @@ Any HTTP client can use the API. A request other than GET or HEAD that a browser
 | `PATCH /api/settings` | A partial update, validated as a whole (400 with `fields` per key, nothing saved) and written atomically. |
 | `POST /api/settings/test` `{key: 'sources', item}` | Checks a source with unsaved values; returns a check result |
 | `GET /api/debug` | Version, uptime, ffmpeg versions, busy slots and limits, disk and cache use, and the bounded structured log tail plus capture level/drop count |
+| `POST /api/debug/clear-torrents` | Deletes the data of every torrent not being streamed, loaded or used in the last two minutes, keeping saved metadata; returns `{removed, bytes, kept, failed}` |
 | `POST /api/debug/clear-hls` | Stops every conversion and deletes its segments |
 | `GET /api/speedtest` | Random bytes (up to 256 MB) for the browser's connection test |
 | `GET /health` | 200 `{ ok, uptimeS }`; 503 once shutdown has begun |

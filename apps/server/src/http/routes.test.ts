@@ -12,7 +12,7 @@ const call = (handler: (typeof routes)[number]['handler'], headers: IncomingMess
   handler({ req: { headers } as IncomingMessage, res: {} as ServerResponse, params: {}, query: new URLSearchParams() })
 
 test('every API write refuses browser requests from pages on other sites', () => {
-  assert.ok(writes.length >= 7, 'settings, test, clear-hls, torrents, play, tab and session')
+  assert.ok(writes.length >= 8, 'settings, test, clear-torrents, clear-hls, torrents, play, tab and session')
   for (const { methods, pattern, handler } of writes) {
     for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'http://evil.example', host: 'magplay:8080' }]) {
       assert.throws(call(handler, headers), (err: unknown) => err instanceof HttpError && err.status === 403, `${methods} ${pattern} ${JSON.stringify(headers)}`)

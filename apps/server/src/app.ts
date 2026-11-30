@@ -99,6 +99,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
         checkingTimeoutMs: c.checkingTimeoutMs,
         idleMs: c.idleTorrentMs,
         cacheMaxBytes: c.cacheMaxBytes,
+        minFreeBytes: c.minFreeBytes,
         seeding: { enabled: c.seedingEnabled, ratio: c.seedingRatio },
       }
     },

@@ -50,12 +50,19 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 
    The container side stays as the image serves it unless you also change `PORT` (web) or `TORRENT_PORT` (peers and DHT) on the environment; a redirect's two sides have to match whatever the container listens on. Keep the `web` name on the HTTP port so the app keeps its `ui-url`.
 - The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it. Editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
-- The indexer is set on the app's environment, in `service:key=value` form, then restart the app:
+- The indexer is best set on the app's environment, in `service:key=value` form, then restart the app. A value set this way is not stored in `/data` with the saved settings ([cleanup](#cleanup-deletes-settings)), and Settings shows it read-only (more sources can still be added there). An API key set this way is stored in the router configuration. Whether the environment survives `/app/cleanup` is unverified:
 
 ```routeros
 /app/set magplay environment="magplay:TORZNAB_URL=http://192.168.88.50:3333/torznab/api"
 /app/restart magplay
 ```
+
+### Cleanup deletes settings
+
+`/app/cleanup` is not a cache cleaner. MikroTik documents it as [removing the app's data, configuration files and image](https://manual.mikrotik.com/docs/cli-reference/app/cleanup/), leaving the app disabled. For magplay that is everything under `/data`: `settings.json` (search sources, BitMagnet's address, limits) and the torrent cache. On an RB5009 (RouterOS 7.25.2) nothing of the app was left on disk afterwards.
+
+- To free the space torrents take, use **Settings → Debug → Clear torrent cache** instead. It keeps settings. `CACHE_MAX_GB` and `MIN_FREE_GB` also delete old torrents on their own ([eviction](resources.md#torrent-cache-eviction)).
+- Before running cleanup for another reason, save a copy of `<app-disk>/apps/magplay/data/settings.json`, or note the settings to enter again. The file holds API keys in plain text. Copying it back has not been tried.
 
 ### An indexer from the app catalog
 
