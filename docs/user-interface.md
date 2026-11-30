@@ -104,6 +104,7 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 ### Shared building blocks
 
 - One release row component (`releaseRow` in `apps/client/src/lib/ui.ts`) for every release list: Search, Explore "Just added", Title releases and Recently opened. Name, badges, size and seeders always appear in the same places.
+- Playback estimates come from the release name alone: H.264 with AAC or no named audio is "likely direct", H.264 with other audio is "likely remux", and HEVC, AV1 or 10-bit is "needs transcode". An `.mp4` or `.m4v` name with no codec counts as H.264 unless it names HDR or another video format. Anything else gets no label.
 - One menu component, positioned so it never leaves the viewport, whichever side of the page its button is on.
 - Shared formatting helpers for sizes, speeds, times and counts, including singular/plural ("1 seeder").
 - Text from indexers is decoded once on the server (HTML entities) and treated as plain text in the client.
