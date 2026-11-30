@@ -120,3 +120,13 @@ test('audio, books and disk images remain downloadable without claiming browser 
   assert.equal(badges('linux.iso').warning, 'Download archive (.iso)')
   assert.equal(badges('linux.iso').likelyDirect, false)
 })
+
+test('an MP4 that names no codec is estimated as H.264', () => {
+  const effort = (title: string) => badges(title).playbackEffort
+  assert.deepEqual(badges('[ site.example ] Film.2024.Multi.WEBRIP.mp4'), { badges: ['WEBRip'], likelyDirect: true, playbackEffort: 'direct', warning: null })
+  assert.equal(effort('Film.2024.M4V'), 'direct')
+  assert.equal(effort('Film.2024.DDP5.1.mp4'), 'remux')
+  assert.equal(effort('Film.2024.HEVC.mp4'), 'transcode')
+  assert.equal(effort('Film.2024.10bit.mp4'), 'transcode')
+  for (const title of ['Film.2024.HDR.mp4', 'Film.2024.XviD.mp4', 'Film_2024_VP9.mp4', 'Film.2024.WEBRip', 'Film.2024.mkv', 'Film.mp4.zip']) assert.equal(effort(title), null, title)
+})

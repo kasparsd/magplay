@@ -95,6 +95,9 @@ export function contentWarning (files: ReadonlyArray<{ isVideo: boolean }>): str
 // Titles that name a program or an archive: not something magplay can play
 export const PROGRAM_EXT = /\.(exe|scr|com|bat|cmd|msi|lnk|pif|vbs|ps1|jar|apk|dmg|pkg)$/i
 const ARCHIVE_EXT = /\.(zip|rar|7z|iso)$/i
+const MP4_EXT = /\.(mp4|m4v)$/i
+// Video formats without a badge of their own that an MP4 can hold, so its name alone says nothing
+const OTHER_VIDEO = /\b(xvid|divx|mpeg-?[24]|vp9|vc-?1)\b/i
 
 const RULES: ReadonlyArray<readonly [kind: 'res' | 'video' | 'hdr' | 'tenBit' | 'audio' | 'source', re: RegExp, label: string]> = [
   ['res', /\b(2160p|4k|uhd)\b/i, '2160p'],
@@ -141,9 +144,11 @@ export function badges (title: string): TitleBadges {
   const labels = [found.res, found.video, found.hdr, found.tenBit, ...(found.audio ?? []), found.source]
   // Estimated effort from the title alone. Containers and browser capabilities
   // are unknown here, so even "direct" may need a remux once the file is probed.
+  // An MP4 that names no codec is most often 8-bit H.264. HDR points elsewhere, so it gets no guess.
+  const plainMp4 = MP4_EXT.test(title) && !found.hdr && !OTHER_VIDEO.test(words)
   let playbackEffort: PlaybackEffort | null = null
-  if (!warning && found.video) {
-    if (found.video === 'H.264' && !found.tenBit) {
+  if (!warning && (found.video || plainMp4)) {
+    if ((found.video ?? 'H.264') === 'H.264' && !found.tenBit) {
       playbackEffort = audioOk ? 'direct' : 'remux'
     } else {
       playbackEffort = 'transcode'
