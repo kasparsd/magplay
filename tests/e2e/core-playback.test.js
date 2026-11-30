@@ -5,10 +5,10 @@ import { chooseAudio, chooseSubtitles, countPlays, direct, expectCues, expectPla
 
 test.use({ serverEnv: { FFMPEG_PATH: '/nonexistent/ffmpeg' } })
 
-test('a missing ffmpeg is a warning, not a failed start', async ({ page, app }) => {
+test('a missing ffmpeg is a supported mode, not a warning or failed start', async ({ page, app }) => {
   const status = await (await page.request.get(`${app.origin}/api/status`)).json()
   const ffmpeg = status.checks.find(c => c.id === 'ffmpeg')
-  expect(ffmpeg.level).toBe('warn')
+  expect(ffmpeg.level).toBe('ok')
   expect(ffmpeg.value).toBe('Not installed')
   expect(status.checks.filter(c => c.level === 'error')).toEqual([])
   const debug = await (await page.request.get(`${app.origin}/api/debug`)).json()

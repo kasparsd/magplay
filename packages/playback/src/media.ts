@@ -311,7 +311,7 @@ export function createMediaTools ({ live, probeCacheLimit = PROBE_CACHE_LIMIT, l
     const version = await ffmpegVersion(ffmpegPath)
     const encoders = version ? await detectTranscodeEncoders(ffmpegPath, { logger, ...(vaapiDevice ? { vaapiDevice } : {}) }) : []
     ffmpegCache = { path: ffmpegPath, version, encoders }
-    logger[version ? 'info' : 'warn']('ffmpeg.checked', { path: ffmpegPath, version, encoders }, version ? undefined : 'ffmpeg does not run: direct streaming, browser remux and external players only')
+    logger.info('ffmpeg.checked', { path: ffmpegPath, version, encoders }, version ? undefined : 'ffmpeg does not run: direct streaming, browser remux and external players only')
     return ffmpegCache
   }
   const ffmpeg = (): FfmpegStatus | null => ffmpegCache && ffmpegCache.path === live().ffmpegPath ? ffmpegCache : null

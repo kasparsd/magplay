@@ -161,7 +161,7 @@ The image runs as `node` (uid 1000) and `/data` in the image is owned by it. Rou
 /container/shell magplay      # then: id ; env | grep -E 'NODE_OPTIONS|CACHE' ; ls -ld /data ; nslookup github.com
 ```
 
-From a LAN host: `curl http://172.17.0.2:8080/health` returns `{"ok":true,...}`, and Settings → Debug shows the ffmpeg check as a warning (expected on `magplay-core`). `/container/print` shows `healthcheck-status` from the image's own check.
+From a LAN host: `curl http://172.17.0.2:8080/health` returns `{"ok":true,...}`, and Settings → Debug shows the ffmpeg check as “Not installed” in green (expected on `magplay-core`). `/container/print` shows `healthcheck-status` from the image's own check.
 
 ## If it does not start
 
