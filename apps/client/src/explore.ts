@@ -103,9 +103,13 @@ async function load ({ append = false } = {}): Promise<void> {
       page = requestedPage - 1
       $('#more').hidden = false
     }
-    setError(status, "Explore couldn't load", err instanceof Error ? err.message : String(err), () => {
-      if (append) page++
-      load({ append }).catch(console.error)
+    setError(status, {
+      title: "Explore couldn't load",
+      message: err instanceof Error ? err.message : String(err),
+      retry: () => {
+        if (append) page++
+        load({ append }).catch(console.error)
+      },
     })
   }
 }
@@ -134,7 +138,7 @@ async function loadFacets (q: URLSearchParams): Promise<void> {
   }
   if ($('#genres').textContent === 'Counting genres…') {
     const note = el('p')
-    setError(note, 'Genre counts didn\'t load', 'They didn\'t arrive in time.', () => { fill($('#genres')); loadFacets(q).catch(console.error) })
+    setError(note, { title: 'Genre counts didn\'t load', message: 'They didn\'t arrive in time.', retry: () => { fill($('#genres')); loadFacets(q).catch(console.error) } })
     fill($('#genres'), note)
   }
 }

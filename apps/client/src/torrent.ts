@@ -43,7 +43,7 @@ async function load (): Promise<void> {
         ? await api<TorrentInfo>('/api/torrents', { json: { linkId: params.get('link') } })
         : await api<TorrentInfo>(`/api/torrents/${infoHash}`)
   } catch (err) {
-    setError(status, "Couldn't load the file list", err instanceof Error ? err.message : String(err), () => { load().catch(console.error) })
+    setError(status, { title: "Couldn't load the file list", message: err instanceof Error ? err.message : String(err), retry: () => { load().catch(console.error) } })
     return
   } finally {
     clearInterval(timer)

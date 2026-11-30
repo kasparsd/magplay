@@ -92,7 +92,7 @@ p.status.error, p.status.empty { padding: 10px 14px; border: 1px solid var(--lin
 p.status.error { border-color: var(--bad); }
 p.status.error strong { display: block; color: var(--bad); }
 .status.busy::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.5em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; }
-span.status.error { color: var(--bad); }
+.status.problem { color: var(--bad); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .status.busy::before, .toast.busy::before { animation: none; } }
 

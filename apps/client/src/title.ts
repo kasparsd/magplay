@@ -63,7 +63,7 @@ async function load (): Promise<void> {
   try {
     t = await api<TitleResponse>(`/api/title/${type}/${source}/${id}?${new URLSearchParams({ title, ...(params.get('year') && { year: params.get('year')! }) })}`)
   } catch (err) {
-    setError(status, "Couldn't find releases", err instanceof Error ? err.message : String(err), () => { load().catch(console.error) })
+    setError(status, { title: "Couldn't find releases", message: err instanceof Error ? err.message : String(err), retry: () => { load().catch(console.error) } })
     return
   }
   setStatus(status, '')

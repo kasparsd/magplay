@@ -239,7 +239,7 @@ function action (def: ActionDef, ctx: ControlContext): HTMLElement {
       result.className = 'action-result status'
       result.textContent = message ?? 'Done'
     }, (err: unknown) => {
-      result.className = 'action-result status error'
+      result.className = 'action-result status problem'
       result.textContent = err instanceof Error ? err.message : String(err)
     }).finally(() => { button.disabled = false })
   })

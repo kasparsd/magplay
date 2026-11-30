@@ -62,7 +62,7 @@ async function runSearch (q: string, cat: string, { restore = false } = {}): Pro
     show(data, retry)
     if (restore) try { scrollTo(0, Number(sessionStorage.getItem('lastScroll')) || 0) } catch {}
   } catch (err) {
-    if (!signal.aborted) setError(status, 'Search failed', err instanceof Error ? err.message : String(err), retry)
+    if (!signal.aborted) setError(status, { title: 'Search failed', message: err instanceof Error ? err.message : String(err), retry })
   }
 }
 
