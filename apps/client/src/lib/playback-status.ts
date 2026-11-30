@@ -6,7 +6,7 @@ import { formatBytes, formatClock, formatSpeed } from './format.ts'
 
 export type PlaybackPhase = 'loading' | 'starting' | 'playlist' | 'buffering' | 'playing' | 'paused' | 'blocked' | 'idle' | 'error'
 /** `server` turns off this device's own conversion and plays again with the server converting. */
-export type PlaybackAction = 'external' | 'release' | 'retry' | 'play' | 'server'
+export type PlaybackAction = 'release' | 'retry' | 'play' | 'server'
 export interface PlaybackProblem { title: string, description: string, actions: PlaybackAction[] }
 export interface PlaybackSignals {
   phase: PlaybackPhase
@@ -126,8 +126,9 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
     ...(blocked ? [['Waiting for', `the next ${formatBytes(blocked.total)} of the file`] as [string, string]] : []),
     ...(session ? [['Prepared on the server', `${Math.floor(ahead)} s ahead of the playhead`] as [string, string]] : []),
     ...(decision ? [['Buffered in the browser', `${Math.max(0, Math.floor(buffer))} s`] as [string, string]] : []),
-    ['Playback speed', `${rate}×`],
-    ['Status', fresh ? input.status ? 'Current server status' : 'Waiting for the first server status' : 'Server status unavailable or out of date'],
+    ...(rate !== 1 ? [['Playback speed', `${rate}×`] as [string, string]] : []),
+    // Said only when the numbers above can't be current
+    ...(!fresh || !input.status ? [['Server status', fresh ? 'Waiting for the first one' : 'Unavailable or out of date'] as [string, string]] : []),
     ...(session?.error ? [['Reported error', session.error] as [string, string]] : []),
     // The panel keeps this to one line, so it is repeated here in full
     ...(phase === 'error' && problem ? [['Reported error', problem.description] as [string, string]] : []),
@@ -140,26 +141,26 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
     const stopped = decision?.mode === 'browser-remux' ? waitingOn('convert', 'bad', { value: 'stopped' }) : {}
     return result('error', problem.title, problem.description, { kind: 'error', ...stopped, actions: problem.actions })
   }
-  if (session?.failed) return result('conversion-error', 'Video conversion stopped', 'The server couldn’t finish this file', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'stopped' }), actions: ['retry', 'external'] })
-  if (phase === 'blocked') return result('autoplay', 'Press play to start', 'Your browser blocked automatic playback', { ...waitingOn('browser', 'work', { value: 'press play' }), actions: ['play'] })
+  if (session?.failed) return result('conversion-error', 'Video conversion stopped', 'The server couldn’t finish this file', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'stopped' }), actions: ['retry', 'release'] })
+  if (phase === 'blocked') return result('autoplay', 'Press play to start', 'Your browser blocked automatic playback', { ...waitingOn('browser', '', { value: 'press play' }), actions: ['play'] })
   const converting = session?.speed != null ? `${session.speed.toFixed(1)} s of video converted per second${rate === 1 ? '' : ` · needs ${rate}`}` : ''
   // Not enough conversion speed while video is still playing is a small advisory, not a stall
   if (phase === 'playing') {
     return slow && ahead < 30 * rate && buffer < 30 * rate
-      ? result('capacity', 'Conversion is falling behind', converting, { kind: 'warning', actions: ['external'] })
+      ? result('capacity', 'Conversion is falling behind', converting, { kind: 'warning' })
       : null
   }
   if (waitingMs < 1000) return result('brief', 'Preparing playback…', 'Starting')
   if (!fresh) return result('unknown', 'Playback is waiting', 'Status is unavailable. Checking again.')
   if (decision?.session && input.status && !input.status.session) {
-    return result('session-lost', 'The playback session ended', 'The prepared stream is gone', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'ended' }), actions: ['retry', 'external'] })
+    return result('session-lost', 'The playback session ended', 'The prepared stream is gone', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'ended' }), actions: ['retry'] })
   }
   // While cached data is being checked, pieces on disk can look missing, so this comes before any claim about peers
   if (!decision && input.status?.preparation === 'loading-file') {
     return result('file', 'Loading the file', 'Checking the data on the server', waitingOn('download', 'work', { value: 'checking' }))
   }
   if (undelivered) {
-    return result('browser', 'Loading into the browser', `${Math.floor(ahead)} s of video is ready on the server`, { ...waitingOn('browser', 'work'), actions: ['external'] })
+    return result('browser', 'Loading into the browser', `${Math.floor(ahead)} s of video is ready on the server`, waitingOn('browser', 'work'))
   }
   if (blocked && torrent) {
     const peers = torrent.peers.length
@@ -169,13 +170,12 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
     if (!peers) return result('peers', 'No peers connected', 'Still looking for someone to send it', { ...waitingOn('download', 'bad', { value: 'no peers' }), actions: ['release'] })
     // Containers that keep their index at the end need it before anything can play
     const tail = blocked.nearEnd && (!duration || position < duration * 0.9)
-    const tailActions: PlaybackAction[] = ['external', 'release']
     if ((download ?? 0) < SILENT_RATE && blocked.forMs >= 5000) {
       return result(tail ? 'tail' : 'silent', tail ? 'Waiting for the end of the file' : 'Peers aren’t sending',
         tail ? 'No peer is sending the index at its end' : `${counted} connected, none sending`,
-        { ...waitingOn('download', 'bad', { ...received, value: 'no data' }), actions: tail ? tailActions : ['release'] })
+        { ...waitingOn('download', 'bad', { ...received, value: 'no data' }), actions: ['release'] })
     }
-    if (tail) return result('tail', 'Waiting for the end of the file', 'This file keeps its index at the end', { ...waitingOn('download', 'work', received), actions: tailActions })
+    if (tail) return result('tail', 'Waiting for the end of the file', 'This file keeps its index at the end', { ...waitingOn('download', 'work', received), actions: ['release'] })
     const tooSlow = !!need && download != null && download < 0.9 * need
     const evidence = [rateText, counted, ...(need ? [`needs ${formatSpeed(need)}`] : [])].join(' · ')
     if (!decision && input.status?.preparation === 'probing') return result('probe', 'Checking the video format', evidence, waitingOn('download', 'work', received))
@@ -190,11 +190,11 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   if (target > 0 && session) {
     const share = Math.min(99, Math.max(0, Math.floor(session.produced / target * 100)))
     return result('growing', `Converting up to ${formatClock(target)}`, 'This file plays only as far as converted',
-      { ...waitingOn('convert', 'work', { value: `${share}% converted`, progress: { value: share / 100, label: `${formatClock(session.produced)} of ${formatClock(target)} converted` } }), actions: ['external'] })
+      waitingOn('convert', 'work', { value: `${share}% converted`, progress: { value: share / 100, label: `${formatClock(session.produced)} of ${formatClock(target)} converted` } }))
   }
-  if (slow && ahead < 3 * rate) return result('slow', 'Conversion is too slow', converting, { ...waitingOn('convert', 'slow', { value: `${times(session.speed!)} real time` }), actions: ['external', 'release'] })
+  if (slow && ahead < 3 * rate) return result('slow', 'Conversion is too slow', converting, { ...waitingOn('convert', 'slow', { value: `${times(session.speed!)} real time` }), actions: ['release'] })
   if (decision.mode === 'browser-remux' && buffer < 1 && (remux?.ahead ?? 0) < 1 && !remux?.done) {
-    return result('repackaging', 'Repackaging in this browser', 'Preparing the file for playback', { ...waitingOn('convert', 'work'), actions: waitingMs >= PREPARING_MS ? ['server', 'external'] : ['external'] })
+    return result('repackaging', 'Repackaging in this browser', 'Preparing the file for playback', { ...waitingOn('convert', 'work'), actions: waitingMs >= PREPARING_MS ? ['server'] : [] })
   }
   if (decision.session && ahead < 1) {
     return result('conversion', decision.mode === 'transcode' ? 'Converting video' : 'Preparing the stream', 'Waiting for the next playable part', waitingOn('convert', 'work'))
@@ -202,7 +202,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   if (torrent && (complete || ahead > 1)) {
     return result('browser', 'Loading into the browser',
       ahead > 1 ? `${Math.floor(ahead)} s of video is ready on the server` : 'Waiting for the browser to buffer it',
-      { ...waitingOn('browser', 'work'), actions: ['external'] })
+      waitingOn('browser', 'work'))
   }
   return result('waiting', 'Playback is waiting', 'The cause isn’t identified yet')
 }

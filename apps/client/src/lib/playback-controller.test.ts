@@ -191,7 +191,7 @@ test('a failed playback request is an error with Try again, and retry plays from
   await server.respond('/api/probe/', info)
   ;(await server.next('/api/play')).reject(new ApiError('Busy', 503))
   const s = await until(player, s => s.phase === 'error')
-  assert.deepEqual(s.problem?.actions, ['retry', 'external'])
+  assert.deepEqual(s.problem?.actions, ['retry'])
   player.retry()
   await server.respond('/api/play', direct())
   await until(player, s => s.phase === 'playing' && s.problem === null)
@@ -395,14 +395,14 @@ test('when this browser cannot repackage, "Convert on the server" plays again wi
   assert.equal((first.body as { browserRemux: boolean }).browserRemux, true)
   first.resolve({ mode: 'browser-remux', reason: 'converting AC3 audio to AAC, in the browser', duration: 90, url: `/raw/${ih}/0`, audio: 0 })
   const failed = await until(player, s => s.problem !== null)
-  assert.deepEqual(failed.problem?.actions, ['server', 'external', 'release'])
+  assert.deepEqual(failed.problem?.actions, ['server', 'release'])
   player.convertOnServer()
   const again = await server.next('/api/play')
   assert.equal((again.body as { browserRemux: boolean }).browserRemux, false)
   player.dispose()
 })
 
-test('a browser conversion that fails while playing offers Try again, the server, and an external player', async () => {
+test('a browser conversion that fails while playing offers Try again and the server', async () => {
   let fail: (title: string, detail: string) => void = () => {}
   const { server, player } = setup({ startBrowserRemux: (_video, options) => { fail = options.onError; return Promise.resolve({ stats: () => ({ ahead: 0, speed: null, done: false }), dispose () {} }) } })
   player.activate()
@@ -413,6 +413,6 @@ test('a browser conversion that fails while playing offers Try again, the server
   await until(player, s => s.decision?.mode === 'browser-remux' && s.phase !== 'loading')
   fail('Playback stopped', 'The browser rejected converted media')
   const s = await until(player, s => s.problem !== null)
-  assert.deepEqual(s.problem?.actions, ['retry', 'server', 'external'])
+  assert.deepEqual(s.problem?.actions, ['retry', 'server'])
   player.dispose()
 })
