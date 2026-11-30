@@ -86,6 +86,12 @@ export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles
       json<Pick<StatusCheck, 'level' | 'value' | 'message' | 'action'>>(res, 200, await checkSource(sourceConfigs([checked.item])[0]!))
     }),
     route('GET', '/api/debug', async ({ res }) => json<DebugInfo>(res, 200, await checks.debugInfo())),
+    route('POST', '/api/debug/clear-torrents', async ({ res }) => {
+      const cleared = await engine.clearCache()
+      checks.cacheCleared()
+      logger.info('torrent.cache.cleared', { count: cleared.removed, bytes: cleared.bytes })
+      json(res, 200, cleared)
+    }),
     route('POST', '/api/debug/clear-hls', ({ res }) => {
       const stopped = hls.stopAll()
       logger.info('hls.cache.cleared', { count: stopped })

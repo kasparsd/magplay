@@ -49,6 +49,8 @@ export interface StatusChecks {
   debugInfo: () => Promise<DebugInfo>
   close: () => Promise<void>
   refreshDisk: () => Promise<void>
+  /** Measures the disk afresh on the next read, after torrent data was deleted. */
+  cacheCleared: () => void
   diskSnapshot: () => (NonNullable<DebugInfo['disk']> & { at: number }) | null
 }
 
@@ -131,8 +133,8 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
       const { cacheDir, minFreeBytes } = config()
       if (!disk) return { level: 'error', message: `Can’t read the cache folder ${cacheDir}.`, action: storageAction }
       const value = `${formatGb(disk.free)} free`
-      if (disk.free < minFreeBytes) return { level: 'error', value, message: 'Below the free-space floor: conversions stop until space is freed.', action: storageAction }
-      if (disk.free < Math.max(2 * minFreeBytes, minFreeBytes + 2 * GB)) return { level: 'warn', value, message: 'Near the free-space floor; conversions will stop soon.', action: storageAction }
+      if (disk.free < minFreeBytes) return { level: 'error', value, message: 'Below the minimum free space: older torrents are deleted, and conversions stop until there is room.', action: storageAction }
+      if (disk.free < Math.max(2 * minFreeBytes, minFreeBytes + 2 * GB)) return { level: 'warn', value, message: 'Near the minimum free space; older torrents will be deleted soon.', action: storageAction }
       return { level: 'ok', value }
     },
   })
@@ -142,6 +144,10 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
   return {
     close: async () => { await measuring?.catch(() => {}) },
     refreshDisk: async () => { await diskInfo() },
+    cacheCleared () {
+      cacheUsage.at = 0
+      status.invalidate('disk')
+    },
     diskSnapshot: () => latestDisk,
     settingsChanged (changed) {
       if (changed.includes('sources')) registerSourceChecks()

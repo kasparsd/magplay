@@ -20,7 +20,7 @@ import { readWait } from './waits.ts'
 import type { Reader, ReadWait } from './waits.ts'
 import type { TorrentActivity } from './activity.ts'
 import { dirBytes, evict, listCached } from './store.ts'
-import type { RecentTorrent } from './store.ts'
+import type { Evicted, RecentTorrent } from './store.ts'
 
 /** Settings read on each use, so a saved change applies without a restart. */
 export interface LiveOptions {
@@ -34,6 +34,8 @@ export interface LiveOptions {
   idleMs: number
   /** Least-recently-used torrent folders are deleted above this. */
   cacheMaxBytes: number
+  /** They are also deleted while the cache's filesystem has less than this free. */
+  minFreeBytes: number
   /** Keep sharing loaded, complete torrents until they have uploaded `ratio` times their size. */
   seeding: { enabled: boolean, ratio: number }
 }
@@ -45,6 +47,7 @@ export const DEFAULT_LIVE: LiveOptions = {
   checkingTimeoutMs: 7_200_000,
   idleMs: 30 * 60_000,
   cacheMaxBytes: 50 * 1024 ** 3,
+  minFreeBytes: 1024 ** 3,
   seeding: { enabled: true, ratio: 1 },
 }
 
@@ -128,7 +131,9 @@ export interface TorrentEngine {
   stats: () => { loads: { used: number, limit: number }, loaded: number, seeded: number, uploadSpeed: number }
   /** Bytes the torrent cache holds on disk. */
   cacheBytes: () => Promise<number>
-  /** Unloads idle torrents and evicts folders above the cache limit. Runs on a timer; exposed for tests. */
+  /** Deletes the data of every torrent that isn't being streamed or loaded, unloading it first. */
+  clearCache: () => Promise<Evicted>
+  /** Unloads idle torrents and evicts folders above the cache limits. Runs on a timer; exposed for tests. */
   housekeeping: () => Promise<void>
   /** Stops the timer and destroys the client, closing its ports and connections. Data on disk stays. */
   close: () => Promise<void>
@@ -194,6 +199,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   client.on('error', (err: Error) => logger.error('torrent.client.failed', { err }))
 
   const lastUsed = new Map<string, number>() // infoHash -> ms
+  const stamped = new Map<string, number>() // infoHash -> ms the folder's mtime was last set
   const openStreams = new Map<string, number>() // infoHash -> number of open streams
   const seeded = new Map<string, number>() // infoHash -> ms of last peer or upload, oldest seeded first
   const uploadedBefore = new Map<string, number>() // infoHash -> bytes uploaded in earlier loads, from seed.json
@@ -217,11 +223,13 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   }
 
   function touch (ih: string): void {
-    const prev = lastUsed.get(ih) ?? 0
     const now = Date.now()
     lastUsed.set(ih, now)
-    // The folder mtime is the LRU key for cache eviction, so it survives restarts
-    if (now - prev > 60_000) fs.utimes(path.join(dir, ih), new Date(), new Date()).catch(() => {})
+    // The folder mtime is the LRU key for cache eviction, so it survives restarts. Written at most once a minute,
+    // counted from the last write: counted from the last use, continuous use would never write it again.
+    if (now - (stamped.get(ih) ?? 0) < 60_000) return
+    stamped.set(ih, now)
+    fs.utimes(path.join(dir, ih), new Date(now), new Date(now)).catch(() => {})
   }
 
   const find = (ih: string): WtTorrent | undefined => client.torrents.find(t => t.infoHash === ih)
@@ -253,9 +261,12 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   /** Saves the upload total, then destroys the handle; the data stays on disk. */
   async function unload (t: WtTorrent, reason: string): Promise<void> {
     await saveUploaded(t)
+    // Housekeeping and clearing the cache can reach the same torrent; destroying it twice never calls back
+    if (!client.torrents.includes(t)) return
     seeded.delete(t.infoHash)
     logger.info('torrent.unloaded', { torrentId: t.infoHash, reason })
-    t.destroy()
+    // Wait for its files to close before anything deletes them
+    await new Promise<void>(resolve => t.destroy(() => resolve()))
   }
 
   function handle (t: WtTorrent): Torrent {
@@ -373,7 +384,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   }
 
   async function housekeeping (): Promise<void> {
-    const { idleMs, cacheMaxBytes, seeding } = live()
+    const { idleMs, cacheMaxBytes, minFreeBytes, seeding } = live()
     // -1 turns the throttle off (0 would stop uploads), so an idle server gives back freely
     client.throttleUpload(seeding.enabled && openStreams.size ? PLAYBACK_UPLOAD_BYTES_PER_SEC : -1)
     await Promise.all(client.torrents.map(saveUploaded))
@@ -414,7 +425,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       const idle = Date.now() - (lastUsed.get(t.infoHash) ?? 0) > idleMs
       if (idle && !busy(t.infoHash)) await unload(t, 'idle')
     }
-    await evict(dir, cacheMaxBytes, {
+    await evict(dir, { maxBytes: cacheMaxBytes, minFreeBytes }, {
       // Streams, pending loads and loaded torrents that aren't seeded keep their folders
       inUse: name => busy(name) || (!!find(name) && !seeded.has(name)),
       seeded: name => seeded.has(name),
@@ -504,6 +515,14 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       return total
     },
     housekeeping,
+    clearCache: () => evict(dir, { maxBytes: -1 }, {
+      inUse: busy,
+      seeded: () => true, // every loaded torrent is unloaded before its folder goes
+      unload: async name => {
+        const t = find(name)
+        if (t) await unload(t, 'cache-cleared')
+      },
+    }, logger),
     close () {
       stopping = true
       clearInterval(timer)

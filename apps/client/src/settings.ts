@@ -136,6 +136,13 @@ const ACTIONS: Record<string, () => Promise<string | undefined>> = {
     await copy(JSON.stringify(redactDeep({ at: new Date().toISOString(), userAgent: navigator.userAgent, debug: info, settings, preferences: prefs, status: statusNow }), null, 2))
     return 'Copied'
   },
+  'debug.clearTorrents': async () => {
+    const { removed, bytes, kept } = await api<{ removed: number, bytes: number, kept: number }>('/api/debug/clear-torrents', { method: 'POST' })
+    await loadDebug()
+    refreshStatus().catch(console.error)
+    const done = removed ? `Deleted ${removed} torrent${removed === 1 ? '' : 's'}, ${size(bytes)}` : 'Nothing to delete'
+    return kept ? `${done}. Kept ${kept} in use.` : done
+  },
   'debug.clearHls': async () => {
     const { stopped } = await api<{ stopped: number }>('/api/debug/clear-hls', { method: 'POST' })
     await loadDebug()

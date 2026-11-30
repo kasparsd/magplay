@@ -315,6 +315,69 @@ test('housekeeping evicts the least recently used folders above the cache limit'
   assert.equal(await engine.cacheBytes(), 0)
 })
 
+/** Cache folders named after one letter, 8 KiB each, older the earlier they come. */
+async function cached (dir: string, ...letters: string[]): Promise<string[]> {
+  const folders = []
+  for (const [i, letter] of letters.entries()) {
+    const folder = path.join(dir, letter.repeat(40))
+    await fs.mkdir(folder)
+    await fs.writeFile(path.join(folder, 'data'), Buffer.alloc(8192, 1))
+    await fs.utimes(folder, new Date(1000 * (i + 1)), new Date(1000 * (i + 1)))
+    folders.push(folder)
+  }
+  return folders
+}
+
+test('housekeeping deletes the oldest folders until the minimum space is free, however high the cache limit', async t => {
+  const live = { ...DEFAULT_LIVE, minFreeBytes: 100_000 }
+  const { dir, engine } = await setup(t, live)
+  await cached(dir, 'a', 'b', 'c')
+  // One folder's worth short of the minimum
+  const statfs = t.mock.method(fs, 'statfs', () => Promise.resolve({ bsize: 1, bavail: 100_000 - 8192 }))
+  await engine.housekeeping()
+  assert.deepEqual((await fs.readdir(dir)).map(n => n[0]).sort(), ['b', 'c'])
+
+  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, bavail: 100_000 }))
+  await engine.housekeeping()
+  assert.equal((await fs.readdir(dir)).length, 2)
+
+  statfs.mock.mockImplementation(() => Promise.resolve({ bsize: 1, bavail: 0 }))
+  await engine.housekeeping()
+  assert.deepEqual(await fs.readdir(dir), [])
+})
+
+test('continuous use keeps moving a folder up the eviction order', async t => {
+  const { dir, engine } = await setup(t)
+  const [folder] = await cached(dir, 'a')
+  const start = Date.now()
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  for (; now <= start + 600_000; now += 1000) engine.openStream('a'.repeat(40))()
+  const age = async (): Promise<number> => (await fs.stat(folder!)).mtimeMs - start
+  for (let i = 0; i < 50 && await age() < 540_000; i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(await age() >= 540_000, `mtime is ${await age()} ms after the first use`)
+})
+
+test('clearing the cache deletes idle and seeding torrents and keeps those being streamed', async t => {
+  const { dir, engine } = await setup(t, seedingLive())
+  const streamed = await load(engine, dir, 'watching.bin')
+  const idle = await load(engine, dir, 'seeding.bin')
+  await cached(dir, 'a')
+  const done = engine.openStream(streamed.infoHash)
+
+  const cleared = await engine.clearCache()
+  assert.deepEqual([cleared.removed, cleared.kept], [2, 1])
+  assert.ok(cleared.bytes >= 8192)
+  assert.deepEqual(await fs.readdir(dir), [streamed.infoHash])
+  assert.equal(engine.status(idle.infoHash).loaded, false)
+  assert.equal(engine.status(streamed.infoHash).loaded, true)
+
+  done()
+  assert.equal((await engine.clearCache()).removed, 1)
+  assert.deepEqual(await fs.readdir(dir), [])
+  assert.deepEqual(await engine.clearCache(), { removed: 0, bytes: 0, kept: 0 })
+})
+
 test('close() releases the client once, however often it is called', async t => {
   const { engine } = await setup(t)
   const first = engine.close()
