@@ -14,7 +14,6 @@ import type { CheckResult, StatusRegistry } from './status.ts'
 const GB = 1024 ** 3
 const formatGb = (n: number): string => `${(n / GB).toFixed(n < 10 * GB ? 2 : 1).replace(/\.?0+$/, '')} GB`
 const sourcesAction: StatusAction = { label: 'Open Sources', href: '/settings#sources' }
-const debugAction: StatusAction = { label: 'Open Debug', href: '/settings#debug' }
 const storageAction: StatusAction = { label: 'Open Storage', href: '/settings#storage' }
 
 /** One source's health with the given config (saved, or unsaved values from the Test button). */
@@ -89,7 +88,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
   })
 
   // Without ffmpeg (the core image) the server still streams files as they are and the browser repackages what it
-  // can; nothing is re-encoded. That is a mode, not a fault, so it warns rather than fails.
+  // can; nothing is re-encoded. That is a supported mode, not a fault, so it reads as ok and only reports the state.
   status.registerCheck({
     id: 'ffmpeg',
     label: 'ffmpeg',
@@ -97,8 +96,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     required: true,
     async run () {
       const ffmpeg = media.ffmpeg() ?? await media.refreshFfmpeg()
-      if (!ffmpeg.version) return { level: 'warn', value: 'Not installed', message: `ffmpeg didn’t run ("${ffmpeg.path}"). Files play directly or are repackaged in the browser; video that needs converting opens in an external player. Install ffmpeg or set FFMPEG_PATH for server-side conversion.`, action: debugAction }
-      return { level: 'ok', value: ffmpeg.version }
+      return { level: 'ok', value: ffmpeg.version ?? 'Not installed' }
     },
   })
 

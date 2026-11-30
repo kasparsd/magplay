@@ -216,7 +216,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `TRANSCODE_MAX_HEIGHT` | `720` | Downscale target when transcoding |
 | `TRANSCODE_ENCODER` | `auto` | Encoder: `auto`, `libx264`, or `h264_nvenc`/`h264_vaapi`/`h264_videotoolbox`/`h264_qsv`. Hardware choices fall back to libx264 unless a startup probe succeeds. |
 | `VAAPI_DEVICE` | `/dev/dri/renderD128` | VAAPI render device |
-| `FFMPEG_PATH` | `ffmpeg` | Path to the binary when it isn't on `PATH`. When ffmpeg doesn't run, the server starts anyway as the core image does (a status warning), without remux, transcode or embedded subtitles. |
+| `FFMPEG_PATH` | `ffmpeg` | Path to the binary when it isn't on `PATH`. When ffmpeg doesn't run, the server starts anyway as the core image does (the ffmpeg status check reads “Not installed” and stays green), without remux, transcode or embedded subtitles. |
 
 Local safeguards reject excess jobs with a retryable 503 rather than an unbounded
 queue. See [resource limits](docs/resources.md), [player lifetime handling](docs/lifecycle.md), and [per-file Resume/Start over behavior](docs/progress.md). HLS disk limits are soft; use a filesystem/container quota for a hard bound.
