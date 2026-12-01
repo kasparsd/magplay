@@ -36,7 +36,7 @@ const cache = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-shots-'))
 
 // A one-minute clip of Big Buck Bunny, cached as a torrent the server can play
 const source = process.argv[2]
-if (!source) throw new Error('Pass the path to Big Buck Bunny, e.g. big_buck_bunny_720p_h264.mov from https://download.blender.org/peach/bigbuckbunny_movies/')
+if (!source) throw new Error('Pass the path to Big Buck Bunny, e.g. big_buck_bunny_720p_h264.mov, unzipped from https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_720p_h264.mov.zip')
 const name = 'Big.Buck.Bunny.2008.720p.x264.AAC'
 const media = path.join(cache, 'media', name)
 await fs.mkdir(media, { recursive: true })
@@ -57,8 +57,9 @@ const feed = () => `<?xml version="1.0"?><rss version="2.0" xmlns:torznab="http:
 ).join('')}</channel></rss>`
 
 const indexer = http.createServer((req, res) => {
+  const caps = new URL(req.url, 'http://indexer').searchParams.get('t') === 'caps' // the status check
   res.writeHead(200, { 'Content-Type': 'application/rss+xml' })
-  res.end(feed())
+  res.end(caps ? '<?xml version="1.0"?><caps><searching/></caps>' : feed())
 }).listen(0, '127.0.0.1')
 await once(indexer, 'listening')
 

@@ -1,9 +1,6 @@
 # magplay
 
-Search a Torznab indexer (BitMagnet, Prowlarr…), pick a torrent, and play a
-video from it, either in the browser or in an external player such as VLC, IINA
-or Infuse. One small Node.js service, meant for a home server, homelab box or
-desktop computer on a private network. It has no login.
+Paste a magnet link or info hash, or search an indexer (BitMagnet, Prowlarr…), and play a video from the torrent, either in the browser or in an external player such as VLC, IINA or Infuse. One small Node.js service, meant for a home server, homelab box or desktop computer on a private network. It has no login.
 
 ![magplay search results on desktop and mobile](docs/screenshots/search.png)
 
@@ -16,6 +13,64 @@ desktop computer on a private network. It has no login.
 <sub>The player shows [Big Buck Bunny](https://peach.blender.org/) (© Blender Foundation, CC BY 3.0). To regenerate the screenshots, run `node tools/scripts/screenshots.mjs path/to/big_buck_bunny_720p_h264.mov`.</sub>
 
 For sample media to try it with, Blender’s [Open Movies](https://studio.blender.org/films/) such as Big Buck Bunny and [Elephants Dream](https://orange.blender.org/download/) are shared under Creative Commons.
+
+## How it fits together
+
+You can start in two ways, and magplay then plays the video or downloads the file:
+
+- **Search by torrent ID:** paste a magnet link, or the info hash on its own (40 characters for most torrents), into the search box. BitTorrent v2-only torrents are not supported.
+- **Search by title:** type a title or keyword. This needs an indexer, which returns matching torrents for you to pick from.
+
+```mermaid
+flowchart TB
+  magplay[magplay: watch or download]
+  magplay --> id
+  magplay --> title([Search by title])
+  title -->|what exists?| indexer[Indexer]
+  indexer -->|pick a result| id([Search by torrent ID])
+  id -->|who has it?| finders[Trackers and DHT]
+  finders -->|send me the file| peers[Peers]
+```
+
+| Question | Answered by |
+|---|---|
+| **What exists?** (searching only) | An **indexer**, a search engine for torrents. You type a name and get back matching magnet links. It doesn't hold the videos. |
+| **Who has it right now?** | **Trackers** and the **DHT**. |
+| **Send me the file.** | **Peers**, the other people sharing it. If none are online, nothing can be downloaded. |
+
+A **torrent** is the thing being shared, such as a single file or a folder with several files. It is split into small pieces, so different pieces can come from different people. Each torrent has a unique ID, and a **magnet link** is that ID written as a link. It holds no video itself.
+
+Trackers and the DHT are two ways to find the same people:
+
+- A **tracker** is a server that keeps a list of who is sharing each torrent. You can add more with [`EXTRA_TRACKERS`](#environment-variables).
+- The **DHT** does the same job without a central server: the list is spread across the computers of BitTorrent users. It is on by default.
+
+Both need the torrent's ID, so neither can search by name. That is the indexer's job.
+
+### What you need
+
+Only magplay has to be installed.
+
+| Part | Required? | Notes |
+|---|---|---|
+| **magplay** | Yes | Runs on a desktop or laptop with [Docker](https://docs.docker.com/get-started/get-docker/), which is enough to try it. To have it available all day, use something that stays on, such as a mini PC or NAS. |
+| **Peers** | Yes, to get a file | Other people's computers; nothing to set up. |
+| **DHT** or **trackers** | Usually one of these, to find peers | The DHT is built in and on by default. Adding your own trackers is optional. |
+| **Indexer** | Only to search by name | Without one, paste a torrent ID or magnet link into the search box. |
+
+magplay also needs disk space for downloaded video. It keeps up to 50 GB by default and deletes the least recently used (`CACHE_MAX_GB`).
+
+If you want to search by name, set up one indexer (more are optional):
+
+| Indexer | How it finds torrents | Choose it when |
+|---|---|---|
+| [Prowlarr](https://prowlarr.com/) or [Jackett](https://github.com/Jackett/Jackett) | Searches the sites you add to it. | You want results soon after setup, with little disk use. |
+| [BitMagnet](https://bitmagnet.io/) | Builds its own searchable list from the torrent IDs it sees on the DHT. | You also want **Explore** browsing and no dependence on outside sites. It starts empty, needs a PostgreSQL database that grows to many gigabytes, and is best on an SSD. |
+
+You don't need to open any ports on your router. Forwarding the torrent port (`6881`) lets more peers connect to you. Never expose the web page to the internet, because magplay has no login.
+
+> [!IMPORTANT]
+> BitTorrent is public. Peers and trackers see your IP address and what you are downloading, and magplay uploads to others while it downloads. `SEEDING_ENABLED=false` only stops sharing after a download is complete. Download only what you have the right to. To hide your home address, [run magplay through a VPN](docs/vpn.md).
 
 ## What it does
 
@@ -33,20 +88,6 @@ For sample media to try it with, Blender’s [Open Movies](https://studio.blende
 - Keeps a cache with LRU eviction; torrents in use are never evicted.
 - No login by design; only expose on a private network (WireGuard).
 
-```
-browser ── /api/search ──────────────► sources in parallel: Torznab (BitMagnet, Jackett…), Prowlarr
-        ── /api/torrents ────────────► WebTorrent (DHT + trackers) ──► /data/torrents
-        ── /raw/:ih/:idx[/name] ─────► torrent file async iterator   (Range requests)
-        ── /hls/:session/* ──────────► ffmpeg ◄── reads http://127.0.0.1/raw/:ih/:idx
-VLC / IINA / Infuse ── /raw/… ───────┘
-```
-
-`/raw` is the single source of bytes. The browser uses it for direct play and
-browser remux, the probe and ffmpeg read it as their input, and external players
-open it directly.
-WebTorrent fetches the pieces under each open stream first, so seeking only
-downloads what's needed.
-
 See [docs/roadmap.md](docs/roadmap.md) for the current review, verification
 limits, architecture recommendations and prioritized next steps.
 
@@ -54,7 +95,7 @@ Released changes are listed in [CHANGELOG.md](CHANGELOG.md), starting with the f
 
 ## Quick start
 
-Save this as `compose.yml` and point `TORZNAB_URL` at your indexer:
+This runs magplay only, which is enough to open magnet links. Save this as `compose.yml`:
 
 ```yaml
 services:
@@ -66,14 +107,14 @@ services:
       - "6881:6881/tcp"   # torrent peers
       - "6881:6881/udp"   # DHT
     environment:
-      TORZNAB_URL: "http://bitmagnet:3333/torznab/api"
-      TORZNAB_NAME: "BitMagnet"
-      # Optional, any combination:
+      CACHE_MAX_GB: "50"
+      # To search by name, add one or more indexers you have set up:
+      # TORZNAB_URL: "http://bitmagnet:3333/torznab/api"   # BitMagnet
+      # TORZNAB_NAME: "BitMagnet"
       # JACKETT_URL: "http://jackett:9117"
       # JACKETT_APIKEY: "…"
       # PROWLARR_URL: "http://prowlarr:9696"
       # PROWLARR_APIKEY: "…"
-      CACHE_MAX_GB: "50"
     volumes:
       - magplay_data:/data
       - /run/avahi-daemon:/run/avahi-daemon:ro   # optional: .local names in source URLs
@@ -88,11 +129,7 @@ Start it:
 docker compose up -d
 ```
 
-Then open `http://example-host:3382/`. To build from a checkout instead of
-pulling the image, replace `image:` with `build: .`; the repository's own
-[compose.yml](compose.yml) does this and adds Jackett and Prowlarr (see
-[Trying it with Jackett and Prowlarr](#trying-it-with-jackett-and-prowlarr)).
-There are two images, built from the same Dockerfile and published to GHCR:
+Then open `http://localhost:3382/` on that computer, or `http://<its address>:3382/` from another device on your network, and paste a magnet link into the search box. To search by name, [set up an indexer](#what-you-need), then add it to `compose.yml` or under **Settings**; until then the status panel reports that no sources are set up. To build from a checkout instead of pulling the image, replace `image:` with `build: .`; the repository's own [compose.yml](compose.yml) does this and adds Jackett and Prowlarr (see [Local testing stack](#local-testing-stack-contributors)). There are two images, built from the same Dockerfile and published to GHCR:
 
 - **`ghcr.io/kasparsd/magplay`**: the one to start with. Alpine with Node 24 plus an `ffmpeg` built for it (libx264, AAC, VAAPI and, on x86_64, Quick Sync; reads every common video and audio format), about 43 MB to download, for server-side remux, transcode and embedded subtitles.
 - **`ghcr.io/kasparsd/magplay-core`**: the same server without ffmpeg, about 40 MB to download. It plays MP4/WebM directly, repackages MKV and converts AC3/E-AC3/DTS audio **in the browser** (or in Node, for a browser that turns that off under Settings → Playback), converts `.srt` subtitle files itself, and hands everything else to an external player. Nothing is transcoded, and subtitles embedded in MKV need the full image. Meant for small hosts such as MikroTik RouterOS containers, where ffmpeg would not fit or run well. `magplay` is `magplay-core` plus the ffmpeg layer, so both behave identically apart from what ffmpeg adds. See [Running on a MikroTik router](docs/mikrotik.md).
@@ -112,14 +149,8 @@ a prerelease (such as `vX.Y.Z-rc.1`) gets only its exact version. Every push to
 
 Each page has its own URL, so Back, reload, bookmarks and new tabs all work.
 
-- **Search** (`/?q=…`). Paste a magnet link to look up that torrent directly,
-  without a configured indexer, or enter text to search every source. Filter
-  the results by category, playback on this device, quality and size, and sort
-  them. Each source returns at most 100 results.
-- **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds
-  while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For
-  torrents with videos, one **Play** button (or **Resume S01E04 at 12:34**
-  where you left off), plus per-file rows.
+- **Search** (`/?q=…`). Paste a magnet link or info hash to look up that torrent directly, without a configured indexer, or enter text to search every source. Filter the results by category, playback on this device, quality and size, and sort them. Each source returns at most 100 results.
+- **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For torrents with videos, one **Play** button (or **Resume**, to continue where you left off), plus per-file rows.
 - **Player** (`/play/<infohash>/<file>`). Messages appear on the video; Audio,
   subtitles and **Next** are in the controls; **Open in** (external players),
   **Stats** (live download, conversion and buffer) and **Details** (the file)
@@ -149,11 +180,7 @@ such as "Jackett timed out after 30 s".
 Sources can also be added in **Settings**.
 
 - **BitMagnet**: for example `TORZNAB_URL=http://bitmagnet:3333/torznab/api`.
-- **Jackett**: for example `JACKETT_URL=http://jackett:9117`. magplay reads the
-  feed at `/api/v2.0/indexers/<JACKETT_INDEXER>/results/torznab/api`. The
-  default indexer `all` searches every configured tracker, and a filter such as
-  `tag:tv,!type:private` also works. A full feed URL in `JACKETT_URL` is used
-  as is.
+- **Jackett**: for example `JACKETT_URL=http://jackett:9117`. magplay reads the feed at `/api/v2.0/indexers/<JACKETT_INDEXER>/results/torznab/api`. The default indexer `all` searches every configured tracker, and a filter such as `tag:video,!type:private` also works. A full feed URL in `JACKETT_URL` is used as is.
 - **Prowlarr**: for example `PROWLARR_URL=http://prowlarr:9696`. magplay calls
   `/api/v1/search` across all torrent indexers (`PROWLARR_INDEXERS=-2`, or a
   list of indexer ids) and sends the key in an `X-Api-Key` header. Prowlarr has
@@ -161,8 +188,7 @@ Sources can also be added in **Settings**.
 - **Any Torznab feed**: NZBHydra2, a single Prowlarr indexer at `/<id>/api`,
   and so on.
 
-Searches always use free-text `t=search` (or `type=search`), never season or episode
-parameters, which hide packs.
+Searches always use free-text `t=search` (or `type=search`), never the narrower structured search modes, which can hide torrents with several files.
 
 Some results have no magnet or infohash, only a download link through the
 indexer's proxy. These links contain the indexer's API key in plain text, so
@@ -277,18 +303,13 @@ Each video can be played these ways:
   client: HEVC, 10-bit, AV1, DTS, TrueHD and image subtitles (PGS/VobSub),
   with all audio and subtitle tracks and no ffmpeg on the server. The links
   offered depend on the device:
-  - `.m3u`: works with any player on any OS (the OS opens your default video
-    player). For packs, **More → Play all (.m3u)** puts every video in one
-    playlist, so the next episode plays automatically.
+  - `.m3u`: works with any player on any OS (the OS opens your default video player). For torrents with several videos, **More → Play all (.m3u)** puts them in one playlist, so the next video plays automatically.
   - **IINA** (macOS) `iina://weblink?url=…`, **Infuse** (macOS/iOS/tvOS)
     `infuse://x-callback-url/play?url=…`, **VLC** (iOS/Android) `vlc://…`,
     **Open with…** (Android) `intent://…#Intent;type=video/*;end`.
   - **Copy stream link** for "Open network stream".
 
-  Links use the address your browser used to reach magplay, plus the file name
-  (`/raw/<ih>/<idx>/Show.S01E01.mkv`), so players show a title. With an
-  external player you lose the in-page status (peers, speed). On a slow torrent
-  the player just buffers; raising VLC's network cache helps.
+  Links use the address your browser used to reach magplay, plus the file name (`/raw/<ih>/<idx>/Big_Buck_Bunny.mkv`), so players show a title. With an external player you lose the in-page status (peers, speed). On a slow torrent the player just buffers; raising VLC's network cache helps.
 
 **Download.** Every file's ⋯ menu has **Download file**, and torrents with
 several files have **More → Download all (.tar)**, which streams every file as
@@ -359,12 +380,7 @@ downloadable; browser audio-only playback is not implemented.
 - **A slow tracker behind Jackett `all` or Prowlarr delays that whole source**,
   because they wait for all their indexers. magplay cuts the source off at
   `SEARCH_TIMEOUT_S` and shows the others.
-- **Explore relies on BitMagnet's classification.** Releases it didn't match to
-  TMDB have no metadata and only appear in "Just added". The **Show adult
-  content in Explore** setting defaults to off and applies to Explore/title
-  pages only; source search results are not filtered. Adult Explore content is
-  hidden using BitMagnet's own classification. Facet counts for TV take tens of
-  seconds the first time; combining several filters can take ~20 s.
+- **Explore relies on BitMagnet's classification.** Releases it didn't match to TMDB have no metadata and only appear in "Just added". The **Show adult content in Explore** setting defaults to off and applies to Explore/title pages only; source search results are not filtered. Adult Explore content is hidden using BitMagnet's own classification. Facet counts for large categories take tens of seconds the first time; combining several filters can take ~20 s.
 - **No auth** by design. Only expose it on a private network (WireGuard).
 
 ## Troubleshooting

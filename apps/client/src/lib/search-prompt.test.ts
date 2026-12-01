@@ -6,7 +6,7 @@ import { searchPlaceholder } from './search-prompt.ts'
 const check = (id: string): StatusCheck => ({ id, label: id, required: true, level: 'error' })
 
 test('the search box offers keyword search only with a configured source', () => {
-  assert.equal(searchPlaceholder([check('sources'), check('disk')]), 'Paste a magnet link…')
+  assert.equal(searchPlaceholder([check('sources'), check('disk')]), 'Paste a magnet link or hash…')
   // A failing source is still configured
-  assert.equal(searchPlaceholder([check('source:env-0'), check('disk')]), 'Search or paste a magnet link…')
+  assert.equal(searchPlaceholder([check('source:env-0'), check('disk')]), 'Search, magnet link or hash…')
 })
