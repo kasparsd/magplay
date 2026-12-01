@@ -113,3 +113,12 @@ Secondary (contributor/operator) goals, not on the main path:
 - Should the env-var table stay in README or move to `docs/configuration.md`?
   (Recommend keep condensed "common" table in README, full table in docs.)
 - Keep screenshots at top or move under "What it does"? (Recommend keep at top.)
+
+## Follow-up: explain the whole setup (2026-12-01)
+
+Goal: someone without a homelab understands what magplay is, what they have to set up around it, and where indexers, trackers and peers fit.
+
+- [x] Add "How it fits together" to the README: diagram, steps, terms, requirements, indexer choice and privacy.
+- [x] Move the developer request-flow diagram to `docs/architecture.md`.
+- [x] Show which parts are required, and make Quick start work without an indexer.
+- [ ] Add a beginner path that starts an indexer together with magplay.
