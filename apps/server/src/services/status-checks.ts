@@ -67,7 +67,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
         label: 'Sources',
         ttl: Infinity,
         required: true,
-        run: () => ({ level: 'error', message: 'No sources are set up, so search finds nothing.', action: { label: 'Add a source', href: '/settings#sources' } }),
+        run: () => ({ level: 'error', message: 'No sources are set up. Searching by title needs one; magnet links and info hashes still work.', action: { label: 'Add a source', href: '/settings#sources' } }),
       })
     }
     for (const source of sources) {

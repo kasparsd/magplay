@@ -91,7 +91,7 @@ test('without a search source, the search box asks for a magnet link', async ({ 
   await page.route('**/api/status', route => route.fulfill({ json: { level: 'error', checks: [{ id: 'sources', label: 'Sources', required: true, level: 'error' }], playback: { serverConversion: true, transcoding: false } } }))
   await page.route('**/api/recent', route => route.fulfill({ json: [] }))
   await page.goto(app.origin)
-  await expect(page.locator('#search input[name="q"]')).toHaveAttribute('placeholder', 'Paste a magnet link…')
+  await expect(page.locator('#search input[name="q"]')).toHaveAttribute('placeholder', 'Paste a magnet link or hash…')
   await expect(page.locator('#recent').getByRole('link', { name: 'add a source' })).toHaveAttribute('href', '/settings#sources')
   await expect(page.locator('#recent')).not.toContainText('Search every configured source')
 })

@@ -1,6 +1,7 @@
 // The search page, /?q=…&cat=…&play=…&res=…&size=…&sort=…: results from every source, each linking to its torrent page.
 import './lib/topbar.ts'
 import type { RecentTorrent, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
+import { asMagnet } from '@magplay/release-info'
 import { api } from './lib/api.ts'
 import { createCache, sessionStore, takeLatest } from './lib/resource.ts'
 import { device, onDeviceChange } from './lib/device.ts'
@@ -41,7 +42,8 @@ const category = filterMenu({ name: 'Category', neutral: '', onChange: ([cat = '
 const narrow = releaseFilters(changes => { url.set(changes); showResults() })
 $('#filters').prepend(category.button, ...narrow.buttons) // before Clear filters
 
-const isMagnet = (q: string): boolean => /^magnet:/i.test(q)
+/** A magnet link or info hash opens one torrent instead of searching the sources. */
+const isMagnet = (q: string): boolean => asMagnet(q) !== null
 
 /** One result. Where it came from is only worth a line when more than one source is configured. */
 function renderResult (item: SearchResult, sourceCount: number): HTMLLIElement {
@@ -94,7 +96,7 @@ async function runSearch (q: string, cat: string, { restore = false } = {}): Pro
   const retry = (): void => { runSearch(q, cat).catch(console.error) }
   found = null
   $('#toolbar').hidden = false
-  // A magnet link is one result, never filtered away
+  // A magnet link or info hash is one result, never filtered away
   $('#filters').hidden = isMagnet(q)
   category.update({ options: CATEGORIES, selected: [cat] })
   narrow.setDisabled(true)
@@ -121,7 +123,7 @@ function submit (): void {
   if (!q) return
   rememberSearch(q)
   const current = url.get()
-  // A magnet link isn't narrowed, so a category chosen earlier doesn't ride along
+  // A magnet link or info hash isn't narrowed, so a category chosen earlier doesn't ride along
   const changed = current.q !== q
   url.set({ q, ...(changed && { ...NO_FILTERS, sort: 'seeders' }), ...(isMagnet(q) && { cat: '' }) }, { push: changed })
   runSearch(q, url.get().cat).catch(console.error)
@@ -143,8 +145,8 @@ let canSearch = true
 function homeHelp (): HTMLParagraphElement {
   const explore = el('a', { href: urls.explore(), textContent: 'explore what BitMagnet has found' })
   const start = canSearch
-    ? ['Search every configured source, paste a magnet link, or ', explore]
-    : ['Paste a magnet link, ', el('a', { href: '/settings#sources', textContent: 'add a source' }), ' to search by keyword, or ', explore]
+    ? ['Search every configured source, paste a magnet link or info hash, or ', explore]
+    : ['Paste a magnet link or info hash, ', el('a', { href: '/settings#sources', textContent: 'add a source' }), ' to search by keyword, or ', explore]
   return el('p', { className: 'help' }, ...start, '. Torrents you open are listed here.')
 }
 onStatus(({ checks, reachable }) => {

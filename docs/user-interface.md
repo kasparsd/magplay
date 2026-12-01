@@ -1,6 +1,6 @@
 # User interface
 
-How the browser client should look and behave, the Player roadmap, and the open UI cleanup work. [The README](../README.md#using-it) describes what each page does today; this document owns the expectations those pages are held to. Priorities for larger work stay in [the roadmap](roadmap.md).
+How the browser client should look and behave, the Player roadmap, and the open UI cleanup work. [The README](../README.md#first-search-and-playback) describes what each page does today; this document owns the expectations those pages are held to. Priorities for larger work stay in [the roadmap](roadmap.md).
 
 ## Expectations and concepts
 
@@ -127,8 +127,8 @@ Failed and lost sessions, request errors and blocked autoplay have their own ver
 - Nothing is loaded from outside the server: no posters, fonts or scripts from third parties. Explore tiles have no posters, so their shape should earn its space instead of imitating a poster grid.
 - Double-tap zoom is off (`touch-action: manipulation` on `html`), so repeated taps on buttons never zoom the page; pinch zoom stays available.
 - Works at 375 px wide: no horizontal scroll, metadata wraps under names instead of squeezing them, and touch targets are comfortably sized.
-- Search accepts a title or a pasted magnet link. A valid BitTorrent v1 magnet produces one result without contacting indexers, using its display name (or info hash when unnamed), with size and seeder counts left unknown. Opening it retains its trackers and web seeds. Category filters do not restrict a direct magnet lookup; malformed or unsupported magnets show a readable error.
-- Search shows its filters only once there is a query; the home page shows just the search row and recent items. A pasted magnet has no filter row, so it can’t be filtered away.
+- Search accepts a title, a pasted magnet link, or a bare BitTorrent v1 info hash (40 hex characters, or 32 base32 characters including a digit, so a long word is searched as a title), which is treated as a magnet link with no name or trackers. A hash is not checked further, since nothing can tell whether a torrent exists until a peer answers. BitTorrent v2 hashes (64 hex characters) are searched as titles, because the engine loads only v1. A valid BitTorrent v1 magnet produces one result without contacting indexers, using its display name (or info hash when unnamed), with size and seeder counts left unknown. Opening it retains its trackers and web seeds. Category filters do not restrict a direct magnet lookup; malformed or unsupported magnets show a readable error.
+- Search shows its filters only once there is a query; the home page shows just the search row and recent items. A pasted magnet link or info hash has no filter row, so it can’t be filtered away.
 - Labels hide only what the source can't add to: show the source name on search results only when more than one source is configured.
 
 ### Filtering release lists

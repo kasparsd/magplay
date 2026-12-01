@@ -44,6 +44,14 @@ test('malformed and unsupported magnets return a readable client error', async (
   }
 })
 
+test('a bare info hash is looked up like a magnet link, without sources', async () => {
+  const out = await search().search(` ${hash.toUpperCase()} `, '5000')
+  assert.deepEqual(out.sources, [])
+  assert.equal(out.results[0]?.infoHash, hash)
+  assert.equal(out.results[0]?.magnet, `magnet:?xt=urn:btih:${hash}`)
+  assert.equal(out.results[0]?.title, `Torrent ${hash}`)
+})
+
 test('ordinary text still requires sources and empty input is rejected', async () => {
   await assert.rejects(search().search('Example', null), err => toHttpError(err).status === 503)
   await assert.rejects(search().search('  ', null), err => toHttpError(err).status === 400)

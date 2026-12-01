@@ -3,6 +3,7 @@ import { noopLogger, noopMetrics } from '@magplay/observability'
 import type { Logger, Metrics, OperationContext } from '@magplay/observability'
 // Search across the configured sources, rebuilt when the sources or the timeout change.
 import { createSearch, createSources, release } from '@magplay/indexers'
+import { asMagnet } from '@magplay/release-info'
 import { readMagnet } from '@magplay/torrent-engine'
 import type { Search, SourceConfig } from '@magplay/indexers'
 import type { TorrentEngine } from '@magplay/torrent-engine'
@@ -28,8 +29,9 @@ export function createSearchService ({ sources, timeoutMs, engine, logger = noop
       try {
         const query = q.trim()
         let out: SearchResponse
-        if (/^magnet:/i.test(query)) {
-          const { magnet, infoHash, name } = await readMagnet(query)
+        const address = asMagnet(query)
+        if (address) {
+          const { magnet, infoHash, name } = await readMagnet(address)
           const { link: _link, ...result } = release({ title: name || `Torrent ${infoHash}`, infoHash, magnet }, 'Magnet link')!
           out = { results: [{ ...result, linkId: null }], sources: [] }
         } else {

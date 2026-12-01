@@ -40,7 +40,7 @@ export type SourceReport =
   | { name: string, ok: true, count: number, ms: number, truncated?: true }
   | { name: string, ok: false, error: string, ms: number }
 
-/** GET /api/search?q&cat. A magnet query returns one result without querying sources. */
+/** GET /api/search?q&cat. A magnet link or bare v1 info hash returns one result without querying sources. */
 export interface SearchResponse {
   results: SearchResult[]
   sources: SourceReport[]

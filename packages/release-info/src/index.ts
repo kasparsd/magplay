@@ -2,6 +2,7 @@
 // strings and file lists in, data out. No I/O, no Node APIs, no indexer or HTTP knowledge.
 import type { ReleaseFormat } from '@magplay/api-contract'
 
+export * from './magnet.ts'
 export * from './playability.ts'
 
 /** A torrent's file as this package needs it: a name, a path and a size. */
