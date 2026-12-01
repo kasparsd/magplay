@@ -1,5 +1,15 @@
 # magplay
 
+## 0.9.0
+
+### Minor
+
+- Playback positions are now shared by every device: a video resumes at once where it was left, with Start over, and the home page has a Continue watching list. Positions and both home page lists can be cleared one at a time or all at once, with Undo. Turn off Settings → Playback → Share watch history to keep a browser's history to itself. Positions saved in a browser before this release are not carried over.
+
+### Patch
+
+- Switches and segmented choices in Settings are easier to read: an off switch has a visible outline, the chosen option is solid blue, and locked controls turn grey instead of fading. Screen readers now hear each setting's explanation.
+
 ## 0.8.0
 
 ### Minor
