@@ -60,6 +60,7 @@ function render (): void {
   when('title', [s.torrent, s.file, s.next], renderTitle)
   when('aspect', [s.info], setAspect)
   when('overlay', [s.overlay], () => { renderOverlay(s.overlay) })
+  when('resumed', [s.resumed], () => { renderResumed(s.resumed) })
   if (s.active) renderPlaybackStatus()
   when('play', [playRequested(s), nothingToPlay(s)], renderPlayButton)
   when('volume', [s.media.muted, s.media.volume], renderVolume)
@@ -89,10 +90,6 @@ function renderOverlay (overlay: Overlay | null): void {
   if (!overlay) return fill(box)
   const card = (text: string, ...actions: HTMLElement[]): void => fill(box, el('div', { className: 'card' }, el('p', { textContent: text }), el('p', { className: 'actions' }, ...actions)))
   switch (overlay.kind) {
-    case 'resume':
-      return card(`Resume from ${clock(overlay.at)}?`,
-        button('Resume', () => { player.playFrom(overlay.at) }, true),
-        button('Start over', () => { player.startOver() }))
     case 'countdown':
       return card(`Next: ${fileLabel(overlay.next)} in ${overlay.left} s`,
         linkButton('Play now', urls.player(ih, overlay.next.idx), true),
@@ -105,6 +102,14 @@ function renderOverlay (overlay: Overlay | null): void {
     case 'busy': case 'notice': case 'warn':
       return fill(box, el('div', { className: `toast ${overlay.kind}` }, overlay.text))
   }
+}
+
+/** "Resumed at 14:02 · Start over", for the first seconds of a resumed video. */
+function renderResumed (at: number | null): void {
+  const box = $('#resumed')
+  box.hidden = at === null
+  fill(box, at !== null && el('span', { textContent: `Resumed at ${clock(at)}` }),
+    at !== null && button('Start over', () => { player.startOver(); $('#playpause').focus() }))
 }
 
 /** Names the page after the file, links back to its torrent, offers external players and the next episode. */

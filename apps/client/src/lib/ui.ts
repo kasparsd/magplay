@@ -55,7 +55,7 @@ export function setStatus (node: HTMLElement, text: string, kind: StatusKind = '
   node.removeAttribute('role')
 }
 
-export { episodeLabel, formatBytes, formatClock, formatSpeed } from './format.ts'
+export { episodeLabel, formatBytes, formatClock, formatSpeed, formatTimeLeft } from './format.ts'
 export { recall, remember } from './storage.ts'
 
 export async function copy (text: string): Promise<void> {

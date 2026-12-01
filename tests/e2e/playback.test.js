@@ -184,10 +184,6 @@ test('Back cleans the HLS session; Forward plays again', async ({ page, app }) =
   await expect.poll(() => fs.stat(path.join(app.cache, 'hls', decision.session)).then(() => true, () => false)).toBe(false)
   await page.goForward()
   await expect(page).toHaveURL(app.player(remux))
-  await page.waitForFunction(() => document.querySelector('#video').getAttribute('src') ||
-    [...document.querySelectorAll('#overlay button')].some(button => button.textContent === 'Resume'))
-  const resume = page.getByRole('button', { name: 'Resume', exact: true })
-  if (await resume.isVisible()) await resume.click()
   await expectPlaying(page)
 })
 
@@ -270,30 +266,75 @@ test('pagehide clears next-episode countdown and status polling', async ({ page,
   await expect(page).toHaveURL(app.player(direct))
 })
 
-test('direct playback persists per-file progress and offers resume or start over', async ({ page, app }) => {
+/** The position the server has saved for a file. */
+async function savedPosition (page, app, file) {
+  const { files } = await (await page.request.get(`${app.origin}/api/progress/${app.ih}`)).json()
+  return files[app.files[file]]?.position ?? 0
+}
+
+test('direct playback saves per-file progress on the server and resumes on any device, with Start over', async ({ page, app, browser }) => {
   await openPlayer(page, app, direct)
   await page.locator('#video').evaluate(v => { v.currentTime = 30 })
-  const key = `magplay:progress:${app.ih}:${app.files[direct]}`
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key))?.position || 0, key)).toBeGreaterThanOrEqual(30)
+  await expect.poll(() => savedPosition(page, app, direct)).toBeGreaterThanOrEqual(30)
   await page.locator('#video').evaluate(v => v.pause())
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
+
+  // Another browser, with its own empty storage, resumes the same position with nothing to answer
+  const other = await browser.newPage()
+  await other.goto(app.player(direct))
+  await expect(other.locator('#resumed')).toContainText('Resumed at 0:3')
+  await expectPlaying(other)
+  await other.close()
+
+  // Playback starts a little before the saved point
   const response = playResponse(page)
-  await page.getByRole('button', { name: 'Resume', exact: true }).click()
-  const resumed = await response
-  expect(resumed.request().postDataJSON().start).toBeGreaterThanOrEqual(30)
+  await page.reload()
+  const start = (await response).request().postDataJSON().start
+  expect(start).toBeGreaterThanOrEqual(25)
+  await expect(page.locator('#resumed')).toBeVisible()
   await expectPlaying(page)
-  expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(30)
-  await page.goto(app.torrent)
-  await expect(page.locator('a.button.primary')).toContainText('Resume')
-  await page.goto(app.player(direct))
-  await expect(page.getByRole('button', { name: 'Start over', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Start over', exact: true }).click()
+  await expect(page.locator('#overlay')).toBeEmpty()
+  expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(25)
+
+  await page.locator('#resumed').getByRole('button', { name: 'Start over' }).click()
+  await expect(page.locator('#resumed')).toBeHidden()
   await expectPlaying(page)
   expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeLessThan(5)
+
+  // The file list says where it was left, and can mark it as not watched, with Undo
+  await page.locator('#video').evaluate(v => { v.currentTime = 30; v.pause() })
+  await expect.poll(() => savedPosition(page, app, direct)).toBeGreaterThanOrEqual(30)
+  await page.goto(app.torrent)
+  const main = page.locator('a.button.primary')
+  await expect(main).toContainText('Resume')
+  await expect(page.locator('li.file .seen')).toHaveText('1 min left')
+  await page.locator('li.file', { has: page.locator('.seen') }).locator('details.file-menu summary').click()
+  await page.getByRole('button', { name: 'Mark as not watched' }).click()
+  await expect(page.locator('li.file .seen')).toHaveCount(0)
+  await expect(main).not.toContainText('Resume')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(main).toContainText('Resume')
 })
 
-test('HLS resume starts at the saved position in the file', async ({ page, app }) => {
+test('leaving the player saves the position, and the torrent can forget all of them', async ({ page, app }) => {
+  await openPlayer(page, app, direct)
+  // Moves without any of the events that save, so only leaving can
+  await page.locator('#video').evaluate(v => { v.pause() })
+  await expect(page.locator('#video')).toHaveJSProperty('paused', true)
+  await page.locator('#video').evaluate(v => {
+    v.addEventListener('seeked', e => e.stopImmediatePropagation(), { capture: true, once: true })
+    v.currentTime = 20
+  })
+  await page.goto(app.torrent)
+  const main = page.locator('a.button.primary')
+  await expect(main).toContainText('at 0:20')
+  await page.getByRole('button', { name: 'More ▾' }).click()
+  await page.getByRole('button', { name: 'Forget all playback positions' }).click()
+  await expect(main).not.toContainText('Resume')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(main).toContainText('at 0:20')
+})
+
+test('HLS resume starts shortly before the saved position in the file', async ({ page, app }) => {
   await openPlayer(page, app, remux)
   await seek(page, 30)
   await expect.poll(() => page.locator('#seek').inputValue().then(Number)).toBeGreaterThanOrEqual(30)
@@ -302,13 +343,40 @@ test('HLS resume starts at the saved position in the file', async ({ page, app }
   await switching
   await expectPlaying(page)
   await page.locator('#video').evaluate(v => v.pause())
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
   const request = page.waitForRequest(r => r.url().endsWith('/api/play') && r.method() === 'POST')
-  await page.getByRole('button', { name: 'Resume', exact: true }).click()
-  expect((await request).postDataJSON().start).toBeGreaterThanOrEqual(30)
+  await page.reload()
+  expect((await request).postDataJSON().start).toBeGreaterThanOrEqual(25)
+  await expect(page.locator('#resumed')).toContainText('Resumed at 0:3')
   await expectPlaying(page)
-  expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(30)
+  expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(25)
+})
+
+test('with sharing off, a browser keeps its own watch history', async ({ page, app, browser }) => {
+  await page.goto(`${app.origin}/settings#playback`)
+  const share = page.getByRole('switch', { name: 'Share watch history' })
+  await expect(share).toBeChecked()
+  await share.click()
+  await expect(page.locator('#playback')).toContainText('Forget every playback position saved in this browser.')
+
+  await openPlayer(page, app, direct)
+  await page.locator('#video').evaluate(v => { v.currentTime = 30; v.pause() })
+  const local = () => page.evaluate(({ ih, idx }) => JSON.parse(localStorage.getItem('magplay:history'))?.torrents[ih]?.files[idx]?.position ?? 0, { ih: app.ih, idx: app.files[direct] })
+  await expect.poll(local).toBeGreaterThanOrEqual(30)
+  expect(await savedPosition(page, app, direct)).toBe(0)
+
+  await page.goto(app.origin)
+  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
+  const other = await browser.newPage()
+  await other.goto(app.origin)
+  await expect(other.getByRole('heading', { name: 'Recently opened' })).toBeVisible()
+  await expect(other.getByRole('heading', { name: 'Continue watching' })).toHaveCount(0)
+  await other.close()
+
+  await page.goto(`${app.origin}/settings#playback`)
+  await page.getByRole('button', { name: 'Clear watch history' }).click()
+  await expect.poll(local).toBe(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(local).toBeGreaterThanOrEqual(30)
 })
 
 test('completed media restarts instead of offering to resume at the credits', async ({ page, app }) => {
@@ -317,11 +385,11 @@ test('completed media restarts instead of offering to resume at the credits', as
   await expect(page.locator('#overlay')).toContainText('Next: S01E02')
   await page.reload()
   await expectPlaying(page)
-  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0)
+  await expect(page.locator('#resumed')).toBeHidden()
   expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeLessThan(5)
 })
 
-test('blocked browser storage cannot break playback or seeking', async ({ page, app }) => {
+test('blocked browser storage and unreachable history cannot break playback or seeking', async ({ page, app }) => {
   await page.addInitScript(() => {
     for (const method of ['getItem', 'setItem']) {
       Object.defineProperty(Storage.prototype, method, {
@@ -329,9 +397,15 @@ test('blocked browser storage cannot break playback or seeking', async ({ page, 
       })
     }
   })
+  let writes = 0
+  await page.route('**/api/progress/**', route => {
+    if (route.request().method() === 'PUT') writes++
+    return route.fulfill({ status: 500, json: { error: 'No' } })
+  })
   await openPlayer(page, app, direct)
   await page.locator('#video').evaluate(v => { v.currentTime = 30 })
   await expectPlaying(page)
+  expect(writes).toBe(0)
 })
 
 test('HLS overload is retryable and does not disturb admitted players', async ({ page, app }) => {

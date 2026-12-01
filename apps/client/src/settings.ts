@@ -6,6 +6,8 @@ import { api, ApiError } from './lib/api.ts'
 import { fillReadout, optionalNote, renderControl } from './lib/controls.ts'
 import type { ControlContext, ReadoutValue } from './lib/controls.ts'
 import { createCache, poll, sessionStore, takeLatest } from './lib/resource.ts'
+import { watchHistory } from './lib/history.ts'
+import { clearWithUndo } from './lib/undo.ts'
 import { presentSetting } from './lib/setting-rules.ts'
 import { snack } from './lib/snack.ts'
 import { readPreferences, setPreference } from './lib/preferences.ts'
@@ -147,6 +149,11 @@ const ACTIONS: Record<string, () => Promise<string | undefined>> = {
     if (failed) throw new Error(`${done.join('. ')}. Couldn’t delete ${torrents(failed)}; see the log.`)
     return done.join('. ')
   },
+  'history.clear': async () => {
+    const history = watchHistory() // whichever the switch above picks now
+    await clearWithUndo('Watch history cleared', () => history.forget())
+    return undefined
+  },
   'debug.clearHls': async () => {
     const { stopped } = await api<{ stopped: number }>('/api/debug/clear-hls', { method: 'POST' })
     await loadDebug()
@@ -251,6 +258,7 @@ function row (def: SettingDef): HTMLElement {
           if (setPreference(def.key as PreferenceKey, next as never)) {
             prefs = readPreferences()
             error.textContent = ''
+            syncPresentation()
           } else {
             error.textContent = 'That value isn’t allowed.'
           }
@@ -265,8 +273,15 @@ function row (def: SettingDef): HTMLElement {
     !(wide && def.type === 'readout') && (isValueDef(def) && def.type !== 'list'
       ? el('label', { className: 'row-label', htmlFor: id }, def.label, optionalNote(def))
       : el('span', { className: 'row-label' }, def.label, optionalNote(def))),
-    def.help && el('p', { className: 'help', textContent: def.help }),
+    def.help && el('p', { className: 'help', id: `${id}-help`, textContent: def.help }),
     envNote(def, meta))
+  // Screen readers hear what the control changes, or why it can't be changed, along with its name
+  const described = head.querySelectorAll('.help, .env-note')
+  if (described.length && isValueDef(def) && def.type !== 'list') {
+    described.forEach((note, i) => { note.id ||= `${id}-note-${i}` })
+    const target = control.id === id ? control : control.querySelector(`#${id}`)
+    target?.setAttribute('aria-describedby', [...described].map(note => note.id).join(' '))
+  }
   return el('div', { className: `row${wide ? ' wide' : ''}`, id: `row-${id}` },
     head.childElementCount ? head : null,
     el('div', { className: 'row-control' }, control),
@@ -293,7 +308,7 @@ function syncPresentation (): void {
     if (!def.rules?.length) continue
     const row = document.getElementById(`row-setting-${def.key.replace(/\./g, '-')}`)
     if (!row) continue
-    const presented = presentSetting(def, key => key === SERVER_CONVERSION_KEY ? debug?.serverConversion ?? true : serverValue(key))
+    const presented = presentSetting(def, key => key === SERVER_CONVERSION_KEY ? debug?.serverConversion ?? true : key in prefs ? prefs[key as PreferenceKey] : serverValue(key))
     row.hidden = !!presented.hidden
     row.classList.toggle('inactive', !!presented.disabled)
     const disabled = !!presented.disabled || metaOf(def.key)?.source === 'env'

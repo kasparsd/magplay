@@ -7,12 +7,13 @@ import type { Route } from '@magplay/http-kit'
 import type { HlsSessions } from '@magplay/playback'
 import type { TorrentEngine } from '@magplay/torrent-engine'
 import type {
-  DebugInfo, ExploreFacets, ExploreResponse, LatestRelease, PlaybackDecision, ProbeResult, RecentTorrent, SearchResponse, SettingsErrorResponse,
-  PlaybackSupport, SettingsResponse, StatusCheck, StatusResponse, TitleResponse, TorrentInfo, TorrentStatus,
+  CachedTorrent, DebugInfo, ExploreFacets, ExploreResponse, LatestRelease, PlaybackDecision, ProbeResult, ProgressResponse, RecentResponse, SearchResponse, UndoResponse, SettingsErrorResponse,
+  PlaybackSupport, RecentList, SettingsResponse, StatusCheck, StatusResponse, TitleResponse, TorrentInfo, TorrentStatus,
 } from '@magplay/api-contract'
 import { sourceConfigs } from '../config.ts'
 import type { SettingsStore } from '../settings-store.ts'
 import type { Explore } from '../services/explore.ts'
+import type { History } from '../services/history.ts'
 import type { Play } from '../services/play.ts'
 import { playlist } from '../services/playlists.ts'
 import type { SearchService } from '../services/search.ts'
@@ -25,7 +26,7 @@ import { HttpError } from './errors.ts'
 import { serveHls } from './hls.ts'
 import { serveRaw, serveTar } from './media.ts'
 import { PROBE_TAG } from '../services/play.ts'
-import { json, parseAddRequest, parsePlayRequest, readJson } from './request.ts'
+import { json, parseAddRequest, parseFileIndex, parseInfoHash, parsePlayRequest, parseProgress, readJson } from './request.ts'
 import { serveSpeedtest } from './speedtest.ts'
 
 export interface RouteDeps {
@@ -36,6 +37,7 @@ export interface RouteDeps {
   tabs: Tabs
   play: Play
   search: SearchService
+  history: History
   explore: Explore
   subtitles: { vtt: (ih: string, idx: number, track: string) => Promise<string> }
   settings: SettingsStore
@@ -67,8 +69,12 @@ const requestOrigin = (req: IncomingMessage): string =>
   `${String(req.headers['x-forwarded-proto'] ?? 'http')}://${String(req.headers['x-forwarded-host'] ?? req.headers.host)}`
 
 const index = (value: string): number => Number(value)
+const CACHED_LISTED = 200
 
-export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
+export function apiRoutes ({ engine, hls, tabs, play, search, history, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
+  /** The torrents the home page lists come from; older ones than these are left out. */
+  const cached = (): Promise<CachedTorrent[]> => engine.recent(CACHED_LISTED)
+
   return [
 
     // Settings, status and debugging
@@ -102,12 +108,34 @@ export function apiRoutes ({ engine, hls, tabs, play, search, explore, subtitles
 
     // Search and Explore
     route('GET', '/api/search', async ({ req, res, query }) => json<SearchResponse>(res, 200, await search.search(query.get('q'), query.get('cat'), { logger: requestLogger(req) }))),
-    route('GET', '/api/recent', async ({ res }) => json<RecentTorrent[]>(res, 200, await engine.recent())),
     route('GET', '/api/explore', async ({ res, query }) => json<ExploreResponse>(res, 200, await explore.browse(explore.params(query)))),
     route('GET', '/api/explore/facets', async ({ res, query }) => json<ExploreFacets>(res, 200, await explore.facets(explore.params(query)))),
     route('GET', '/api/explore/latest', async ({ res, query }) => json<LatestRelease[]>(res, 200, await explore.latest(explore.params(query)))),
     route('GET', '/api/title/:type/:source/:id', async ({ res, params, query }) =>
       json<TitleResponse>(res, 200, await explore.title(params.type, params.source, params.id, query))),
+
+    // Cached torrents and the shared watch history. Whatever clears something answers with the id that undoes it.
+    route('GET', '/api/cached', async ({ res }) => json<CachedTorrent[]>(res, 200, await cached())),
+    route('GET', '/api/recent', async ({ res }) => json<RecentResponse>(res, 200, history.lists(await cached()))),
+    route('DELETE', '/api/recent/:ih?', async ({ res, params, query }) => {
+      const list = query.get('list')
+      if (params.ih === undefined && list !== 'continue' && list !== 'recent') throw new HttpError(400, 'Name the list to clear: continue or recent')
+      const which = params.ih === undefined ? { list: list as RecentList } : { infoHash: parseInfoHash(params.ih) }
+      json<UndoResponse>(res, 200, { undo: history.remove(await cached(), which) })
+    }),
+    route('GET', '/api/progress/:ih', ({ res, params }) => json<ProgressResponse>(res, 200, { files: history.progress(parseInfoHash(params.ih)) })),
+    route('PUT', '/api/progress/:ih/:idx', async ({ req, res, params }) => {
+      history.save(parseInfoHash(params.ih), parseFileIndex(params.idx), parseProgress(await readJson(req)))
+      json(res, 200, { ok: true })
+    }),
+    route('DELETE', '/api/progress/:ih?/:idx?', ({ res, params }) => {
+      const undo = history.forget(params.ih === undefined ? undefined : parseInfoHash(params.ih), params.idx === undefined ? undefined : parseFileIndex(params.idx))
+      json<UndoResponse>(res, 200, { undo })
+    }),
+    route('POST', '/api/undo/:id', ({ res, params }) => {
+      if (!history.undo(params.id)) throw new HttpError(410, 'This can no longer be undone')
+      json(res, 200, { ok: true })
+    }),
 
     // Torrents and playback
     route('POST', '/api/torrents', async ({ req, res }) => json<TorrentInfo>(res, 200, await addTorrent(engine, search, parseAddRequest(await readJson(req))))),

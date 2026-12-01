@@ -3,10 +3,10 @@
 import fs from 'node:fs'
 import { noopLogger } from '@magplay/observability'
 import type { Logger } from '@magplay/observability'
-import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { SETTINGS, isMaskedSecret, isValueDef, validate } from '@magplay/api-contract'
 import type { ListDef, ListItem, SettingMeta, SettingsResponse, ValueDef } from '@magplay/api-contract'
+import { writeJsonFile } from './json-file.ts'
 
 export type Env = Record<string, string | undefined>
 /** Reads a setting from env vars when the plain "first non-empty variable" rule doesn't fit; null when unset. */
@@ -120,14 +120,6 @@ export function readSettingsFile (file: string, logger: Logger = noopLogger): Re
   return {}
 }
 
-/** Temp file and rename, so a crash mid-write never leaves half a file. */
-export function writeSettingsFile (file: string, data: Record<string, unknown>): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temp, JSON.stringify(data, null, 2) + '\n')
-  fs.renameSync(temp, file)
-}
-
 export type UpdateResult = { ok: true, changed: string[] } | { ok: false, fields: Record<string, string> }
 
 export interface SettingsStore {
@@ -187,7 +179,7 @@ export function createSettingsStore ({ file, env, readers = {}, logger = noopLog
       if (Object.keys(fields).length) return { ok: false, fields }
       const data = { ...saved, ...next }
       const after = resolve(env, data, readers, serverDefs, logger)
-      try { writeSettingsFile(file, data) } catch (err) {
+      try { writeJsonFile(file, data) } catch (err) {
         logger.error('settings.save.failed', { err })
         throw err
       }

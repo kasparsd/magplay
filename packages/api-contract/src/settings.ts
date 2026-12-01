@@ -13,7 +13,7 @@ export interface SectionDef {
 
 export const SECTIONS: readonly SectionDef[] = [
   { id: 'sources', label: 'Sources', intro: 'Sources for search results and Explore.' },
-  { id: 'playback', label: 'Playback', intro: 'Convert videos this browser cannot play.' },
+  { id: 'playback', label: 'Playback', intro: 'Convert videos this browser cannot play, and resume where you left off.' },
   { id: 'storage', label: 'Storage', intro: 'Disk space for downloaded torrents and temporary video files.' },
   { id: 'debug', label: 'Debug', intro: 'Server status, logs and troubleshooting details.' },
 ]
@@ -207,6 +207,18 @@ export const SETTINGS: readonly SettingDef[] = [
 
   // Playback, server
   { key: 'transcode.allow', section: 'playback', scope: 'server', type: 'toggle', label: 'Convert unsupported video', help: 'Re-encode video this browser can’t play. Uses more CPU.', group: 'Video conversion', env: ['ALLOW_VIDEO_TRANSCODE'], default: false, rules: [NO_FFMPEG] },
+  // Without ffmpeg: the one conversion switch that belongs to this browser, kept beside the server's
+  {
+    key: 'playback.browserConvert',
+    section: 'playback',
+    scope: 'browser',
+    type: 'toggle',
+    label: 'Convert on this device',
+    help: 'Without ffmpeg on the server, this browser converts unsupported audio and repackages MKV itself. Turn it off on a slow phone or TV.',
+    group: 'Video conversion',
+    default: true,
+    rules: [{ when: { key: SERVER_CONVERSION_KEY, equals: true }, disabled: true, help: 'This server has ffmpeg and converts for every device.' }],
+  },
   {
     key: 'transcode.maxHeight',
     section: 'playback',
@@ -241,19 +253,23 @@ export const SETTINGS: readonly SettingDef[] = [
     ],
   },
 
-  // Playback, this browser: state the Player remembers (its own recall()/remember() keys), kept in the
-  // schema so stored values are validated and diagnostics can include them. Only `playback.browserConvert` is on the page.
+  // Watch history: which one this browser uses (see client lib/history.ts)
+  { key: 'history.shared', section: 'playback', scope: 'browser', type: 'toggle', label: 'Share watch history', help: 'Use one list of playback positions and recently opened torrents with the other devices that share it. When off, this browser keeps its own. Applies to pages opened from now on.', group: 'Watch history', default: true },
   {
-    key: 'playback.browserConvert',
+    key: 'history.clear',
     section: 'playback',
     scope: 'browser',
-    type: 'toggle',
-    label: 'Convert on this device',
-    help: 'Without ffmpeg on the server, this browser converts unsupported audio and repackages MKV itself. Turn it off on a slow phone or TV.',
-    group: 'Video conversion',
-    default: true,
-    rules: [{ when: { key: SERVER_CONVERSION_KEY, equals: true }, disabled: true, help: 'This server has ffmpeg and converts for every device.' }],
+    type: 'action',
+    label: 'Clear watch history',
+    help: 'Forget every saved playback position, on all devices that share the history.',
+    button: 'Clear watch history',
+    danger: true,
+    group: 'Watch history',
+    rules: [{ when: { key: 'history.shared', equals: false }, help: 'Forget every playback position saved in this browser.' }],
   },
+
+  // Playback, this browser: state the Player remembers (its own recall()/remember() keys), kept in the
+  // schema so stored values are validated and diagnostics can include them. Neither is on the page.
   { key: 'player.volume', section: 'playback', scope: 'browser', type: 'number', label: 'Volume', default: 1, min: 0, max: 1, step: 0.05, hidden: true },
   { key: 'player.muted', section: 'playback', scope: 'browser', type: 'toggle', label: 'Muted', default: false, hidden: true },
 

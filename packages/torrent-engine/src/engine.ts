@@ -132,7 +132,7 @@ export interface TorrentEngine {
    * `waitFor` adds what reads of the file with those tags are waiting for, measured over `need` bytes.
    */
   status: (infoHash: string, options?: { idx?: number | undefined, waitFor?: readonly string[] | undefined, need?: number | undefined }) => TorrentActivity & { wait?: ReadWait | null }
-  /** Torrents with metadata in the cache, most recently used first. */
+  /** Torrents with metadata in the cache, most recently used first. Listing them never loads or counts as use. */
   recent: (limit?: number) => Promise<RecentTorrent[]>
   /** Counts a stream of a torrent's bytes, which keeps it loaded; call the returned function when it ends. */
   openStream: (infoHash: string) => () => void

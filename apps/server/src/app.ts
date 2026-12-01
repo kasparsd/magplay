@@ -18,6 +18,7 @@ import { json } from './http/request.ts'
 import { apiRoutes } from './http/routes.ts'
 import { SECURITY_HEADERS, staticRoutes } from './http/static.ts'
 import { createExplore } from './services/explore.ts'
+import { createHistory } from './services/history.ts'
 import { createPlay } from './services/play.ts'
 import { createSearchService } from './services/search.ts'
 import { createStatusChecks } from './services/status-checks.ts'
@@ -108,6 +109,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   /** The probe and ffmpeg read torrent files through /raw on the loopback address. */
   const input = (ih: string, idx: number, tag?: string): string => `http://127.0.0.1:${port}/raw/${ih}/${idx}${tag ? `?r=${tag}` : ''}`
   const play = createPlay({ engine, media, tabs, input, logger: log.child({ component: 'playback' }), metrics, policy: () => ({ serverConversion: media.serverConversion(), allowTranscode: current().allowTranscode, transcodeMaxHeight: current().transcodeMaxHeight }) })
+  const history = createHistory({ file: path.join(boot.cacheDir, 'state.json'), logger: log.child({ component: 'history' }) })
   const subtitles = createSubtitles({ engine, media, input })
   const search = createSearchService({ sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })
   const explore = createExplore({ url: () => current().bitmagnetUrl, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
@@ -145,7 +147,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       json(res, closing ? 503 : 200, { ok: !closing, uptimeS: Math.round((Date.now() - startedAt) / 1000) })
     }),
     ...staticRoutes({ pagesDir, distDir }),
-    ...apiRoutes({ engine, hls, tabs, play, search, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
+    ...apiRoutes({ engine, hls, tabs, play, search, history, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
   ])
 
   async function handle (req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -279,6 +281,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
         // Media streams and status polls would hold close() open; nothing is mid-write that matters
         server.closeAllConnections()
         await Promise.all([stopped, stoppedMetrics, hls.close(), engine.close(), checks.close()])
+        history.close() // after the server stopped, so a last position isn't missed
         telemetry.close()
         await logging.flush()
       })()

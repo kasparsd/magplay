@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>magplay: resume mocks</title>
+<style>
+/* Colours and control sizes. Light by default, dark by preference. */
+:root {
+  --bg: #fafaf9;
+  --fg: #1c1917;
+  --muted: #68625d;
+  --line: #e7e5e4;
+  --hover: #f5f5f4; /* menu rows and other flat hovers */
+  --accent: #2563eb;
+  --good: #15803d;
+  --bad: #b91c1c;
+  --warn: #b45309;
+  /* Controls. Buttons are a flat fill with a visible border; fields have a stronger border and no fill. */
+  --radius: 8px;
+  /* Spacing steps: within a control group 8, between a list and what describes it 12, between blocks 16, sections 24 */
+  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem; --space-5: 1.5rem;
+  --target: 2.5rem; /* least height of a button or field */
+  --button-pad: 0 0.875rem;
+  --btn: #f0eeec;
+  --btn-hover: #e9e6e3;
+  --btn-pressed: #dfdbd7;
+  --btn-line: #d1ccc6;
+  --field-line: #8b847d; /* about 3:1 against the page */
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  /* A filter with something chosen */
+  --on: #dbe8fd;
+  --on-line: #2563eb;
+  --on-fg: #1e3a8a;
+  /* The compact buttons over the video */
+  --button-compact-pad: 4px 10px;
+  --button-compact-font: 0.8125rem;
+  /* Space above and below a compact button that still counts as touching it */
+  --touch-slop: 8px;
+  /* Title tiles: background / text pairs */
+  --tint-1: #e0e7ff; --tint-1-fg: #3730a3;
+  --tint-2: #fde2e2; --tint-2-fg: #991b1b;
+  --tint-3: #dcfce7; --tint-3-fg: #166534;
+  --tint-4: #fef3c7; --tint-4-fg: #92400e;
+  --tint-5: #e0f2fe; --tint-5-fg: #075985;
+  --tint-6: #fae8ff; --tint-6-fg: #86198f;
+  color-scheme: light dark;
+  accent-color: var(--accent);
+}
+@media (pointer: coarse) {
+  :root { --target: 2.75rem; } /* comfortable to tap */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161412; --fg: #e7e5e4; --muted: #a8a29e; --line: #2c2825; --hover: #211e1b; --accent: #60a5fa; --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
+    --btn: #292522; --btn-hover: #322d29; --btn-pressed: #3d3732; --btn-line: #49423c; --field-line: #6f6861;
+    --on: #1c3354; --on-line: #60a5fa; --on-fg: #dbeafe;
+    --tint-1: #262a4d; --tint-1-fg: #c7d2fe; --tint-2: #3f1f1f; --tint-2-fg: #fecaca; --tint-3: #1a3324; --tint-3-fg: #bbf7d0;
+    --tint-4: #3b2d12; --tint-4-fg: #fde68a; --tint-5: #14303f; --tint-5-fg: #bae6fd; --tint-6: #3a1a3f; --tint-6-fg: #f5d0fe;
+  }
+}
+/* Taps are taps: no double-tap zoom delaying or zooming on buttons. Pinch zoom still works. */
+html { touch-action: manipulation; }
+/* Base */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 0.9375rem/1.45 system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: var(--space-4) var(--space-4) 48px; }
+/* Filters belong to the search above them, so they sit as close to it as the search row does to the top row */
+main:has(> #toolbar:not([hidden]), > .filters:first-child) { padding-top: var(--space-2); }
+main.wide { max-width: 1200px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The hidden attribute wins over any display rule */
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1 { text-wrap: balance; font-size: 1.25rem; line-height: 1.3; margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+/* Shared bits */
+.badges { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+.badge { font-size: 0.75rem; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.badge.good { color: var(--good); border-color: currentColor; }
+.badge.note { color: var(--fg); }
+.meta { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 0.75rem; color: var(--muted); }
+.meta code { font-size: 0.75rem; overflow-wrap: anywhere; }
+button.copy { padding: 0; border: 0; background: none; color: var(--accent); font: 0.75rem ui-monospace, monospace; cursor: pointer; }
+.external { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.8125rem; vertical-align: baseline; }
+.external button.copy { font: 0.8125rem system-ui, sans-serif; }
+.size { color: var(--muted); white-space: nowrap; }
+.back { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+/* Fields (where you type or pick a value) have a strong border and no fill. Buttons (what you press) are a flat fill
+   with a visible border. No shadows. Both are at least var(--target) tall. */
+input:not([type="range"], [type="radio"], [type="checkbox"]), select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: var(--radius); padding: 0 12px; min-height: var(--target); }
+textarea { padding-block: 10px; }
+
+/* `.button` on a <details> styles its summary, not the box around its menu.
+   Every button looks like one unless it is its own kind of control. :where() keeps this at no specificity, so any
+   class rule adjusts it; the excluded controls start from the browser's button instead. */
+:where(button) { font: inherit; color: inherit; cursor: pointer; }
+:where(button:not(.switch, .copy, .ic, .remove, .link, .close, .menu-items > button)), :where(details.menu.button > summary), .button:not(details) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--target); padding: var(--button-pad); border: 1px solid var(--btn-line); border-radius: var(--radius); background: var(--btn); color: var(--fg); font-size: 0.875rem; font-weight: 500; line-height: 1.25; }
+:where(button:not(.switch, .copy, .ic, .remove, .link, .close, .menu-items > button):hover), :where(details.menu.button > summary:hover) { background: var(--btn-hover); }
+.button:not(details):hover, a.button:hover { background: var(--btn-hover); color: var(--fg); text-decoration: none; }
+:where(button:not(.switch, .copy, .ic, .remove, .link, .close, .menu-items > button):active), :where(details.menu.button > summary:active, details.menu.button[open] > summary, button.disclosure[aria-expanded="true"]), .button:not(details):active { background: var(--btn-pressed); }
+.button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.button.primary:hover, a.button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.button.primary:active { background: var(--primary-hover); }
+.button.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+.button.danger:active { background: var(--bad); color: var(--bg); }
+/* Light: no border or fill until the pointer is on it (main menu, status, Settings) */
+.button.light { background: transparent; border-color: transparent; color: var(--fg); }
+.button.light:hover, a.button.light:hover { background: var(--btn-hover); border-color: var(--btn-line); }
+/* Quiet: a text action beside something else, such as Clear filters */
+.button.quiet { background: transparent; border-color: transparent; color: var(--accent); }
+.button.quiet:hover { background: var(--btn-hover); color: var(--accent); }
+:where(button:disabled), .button:disabled, .button:disabled:hover { opacity: 0.5; cursor: default; }
+.button:disabled:hover { background: var(--btn); }
+.button.primary:disabled:hover { background: var(--primary); }
+
+/* Menus (lib/ui.js menu()) */
+details.menu { position: relative; display: inline-block; }
+details.menu > summary { list-style: none; cursor: pointer; user-select: none; }
+details.menu > summary::-webkit-details-marker { display: none; }
+.menu-items { position: absolute; left: 0; top: calc(100% + 4px); z-index: 10; min-width: 220px; max-width: min(320px, 90vw); display: flex; flex-direction: column; padding: 4px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); font-size: 0.875rem; }
+.menu-items.up { top: auto; bottom: calc(100% + 6px); overflow-y: auto; }
+.menu-items > a, .menu-items > button { display: block; cursor: pointer; font-weight: 400; width: 100%; text-align: left; padding: 7px 14px; color: var(--fg); background: none; border: 0; border-radius: 0; font: inherit; }
+.menu-items > a:hover, .menu-items > button:hover { background: var(--hover); text-decoration: none; }
+.menu-items > button.copy { padding: 7px 14px; font: inherit; color: var(--fg); }
+.menu-heading { padding: 6px 14px 2px; font-size: 0.6875rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; overflow-wrap: anywhere; }
+.menu-items hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+body { margin: 0; }
+.doc { max-width: 1100px; margin: 0 auto; padding: 24px 16px 80px; }
+.doc > h1 { margin: 0 0 4px; font-size: 1.375rem; }
+.doc h2 { margin: 48px 0 4px; font-size: 1.125rem; }
+.doc .q { margin: 0 0 16px; color: var(--muted); max-width: 75ch; line-height: 1.55; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 20px; align-items: start; }
+.opt h3 { margin: 0 0 6px; font-size: 0.9375rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pick { font-size: 0.6875rem; padding: 1px 7px; border-radius: 99px; background: var(--on); color: var(--on-fg); }
+.screen { border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-height: 120px; container-type: inline-size; position: relative; }
+.why { font-size: 0.8125rem; color: var(--muted); line-height: 1.5; margin: 8px 0 0; }
+.sect { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 0; }
+.sect:first-child { margin-top: 0; }
+.sect h4 { margin: 0; font-size: 0.9375rem; color: var(--muted); font-weight: 600; }
+.row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.row .m { flex: 1; min-width: 0; }
+.row .t { font-weight: 600; overflow-wrap: anywhere; }
+.sub { font-size: 0.8125rem; color: var(--muted); line-height: 1.4; }
+.play { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--primary); color: #fff; font-size: 1rem; cursor: pointer; display: grid; place-items: center; }
+.x { flex: none; border: 0; background: none; color: var(--muted); min-width: 32px; min-height: 32px; border-radius: 8px; cursor: pointer; }
+.x:hover { background: var(--hover); color: var(--fg); }
+.watched { height: 3px; border-radius: 2px; background: var(--line); margin-top: 6px; max-width: 220px; overflow: hidden; }
+.watched i { display: block; height: 100%; background: var(--accent); }
+.hero { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.hero .t { font-size: 1.0625rem; font-weight: 700; }
+.hero .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
+.video { aspect-ratio: 16 / 9; background: linear-gradient(160deg, #26333f, #0c0f12); border-radius: 10px; position: relative; color: #f5f5f4; display: grid; place-items: center; overflow: hidden; }
+.video .card { background: rgb(20 18 16 / .88); border-radius: 12px; padding: 14px 18px; text-align: center; }
+.video .card p { margin: 0 0 10px; }
+.ov { background: rgb(255 255 255 / .12); border: 1px solid rgb(255 255 255 / .25); color: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.ov.p { background: #2563eb; border-color: #2563eb; }
+.chip { position: absolute; left: 12px; bottom: 28px; display: flex; gap: 10px; align-items: center; background: rgb(20 18 16 / .88); border-radius: 10px; padding: 6px 6px 6px 12px; font-size: 0.8125rem; }
+.seek { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 4px; background: rgb(255 255 255 / .25); border-radius: 2px; }
+.seek i { display: block; width: 28%; height: 100%; background: #60a5fa; border-radius: 2px; }
+.dl { height: 3px; margin-top: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.dl i { display: block; height: 100%; background: var(--muted); opacity: .5; }
+.ok { color: var(--good); }
+.menu-box { border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .2); margin: 6px 0 0 auto; width: max-content; max-width: 100%; padding: 4px 0; font-size: 0.875rem; }
+.menu-box button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 14px; font: inherit; color: var(--fg); cursor: pointer; }
+.menu-box button:hover { background: var(--hover); }
+.toast { display: flex; gap: 14px; align-items: center; justify-content: center; background: var(--fg); color: var(--bg); border-radius: 8px; padding: 8px 14px; margin-top: 12px; font-size: 0.8125rem; }
+.toast button { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.dialog { border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / .3); padding: 16px; }
+.dialog p { margin: 0 0 12px; font-size: 0.875rem; }
+.dialog div { display: flex; gap: 8px; justify-content: flex-end; }
+table.levels { border-collapse: collapse; font-size: 0.875rem; width: 100%; }
+table.levels td, table.levels th { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); white-space: normal; vertical-align: top; }
+@container (max-width: 360px) { .opt-hide-narrow { display: none; } }
+</style>
+</head>
+<body>
+<main class="doc">
+  <h1>Resume: design options</h1>
+  <p class="q">The viewer’s job is “carry on where we stopped, on whatever screen is nearest”. Each question below stands alone; reply with letters, such as <b>1A 2A 3B 4A 5B 6A</b>. Data is made up. The ✕ and Clear all controls work.</p>
+
+  <h2>1. Home page: how do I get back in?</h2>
+  <p class="q">This is where someone lands after switching devices. The count that matters is taps from here to moving video.</p>
+  <div class="opts">
+    <div class="opt"><h3>1A · Continue watching list <span class="pick">Recommended</span></h3>
+      <div class="screen" data-list>
+        <div class="sect"><h4>Continue watching</h4><button class="button quiet" data-clear>Clear all</button></div>
+        <div class="row" data-item><button class="play" aria-label="Resume">▶</button><div class="m"><div class="t">Pioneer One</div><div class="sub">S01E03 · 21 min left · 20 min ago</div><div class="watched"><i style="width:38%"></i></div></div><button class="x" aria-label="Remove">✕</button></div>
+        <div class="row" data-item><button class="play" aria-label="Resume">▶</button><div class="m"><div class="t">Tears of Steel (2012)</div><div class="sub">7 min left · yesterday</div><div class="watched"><i style="width:44%"></i></div></div><button class="x" aria-label="Remove">✕</button></div>
+        <div class="sect"><h4>Recently opened</h4><button class="button quiet" data-clear>Clear all</button></div>
+        <div class="row" data-item><div class="m"><div class="t">Sintel (2010) 1080p</div><div class="sub">opened 2 days ago · 100% on the server</div></div><button class="x" aria-label="Remove">✕</button></div>
+      </div>
+      <p class="why">One tap to play. Each title appears once. “Time left” answers “can I finish this tonight?” better than a timestamp. The title still opens the file list.</p>
+    </div>
+    <div class="opt"><h3>1B · One big card, then one list</h3>
+      <div class="screen" data-list>
+        <div class="hero" data-item><div class="sub">Carry on</div><div class="t">Pioneer One · S01E03</div><div class="watched"><i style="width:38%"></i></div><p class="actions"><button class="button primary">▶ Resume · 21 min left</button><button class="button quiet" data-remove>Remove</button></p></div>
+        <div class="sect"><h4>Recently opened</h4><button class="button quiet" data-clear>Clear all</button></div>
+        <div class="row" data-item><div class="m"><div class="t">Tears of Steel (2012)</div><div class="sub">7 min left · yesterday</div></div><button class="x" aria-label="Remove">✕</button></div>
+        <div class="row" data-item><div class="m"><div class="t">Sintel (2010) 1080p</div><div class="sub">opened 2 days ago</div></div><button class="x" aria-label="Remove">✕</button></div>
+      </div>
+      <p class="why">Fastest for the single most recent video and obvious on a TV or phone. The second unfinished video costs an extra tap.</p>
+    </div>
+    <div class="opt"><h3>1C · One list, resume on the row</h3>
+      <div class="screen" data-list>
+        <div class="sect"><h4>Recently opened</h4><button class="button quiet" data-clear>Clear all</button></div>
+        <div class="row" data-item><div class="m"><div class="t">Pioneer One</div><div class="sub">S01E03 · 20 min ago</div><button class="button" style="margin-top:6px">▶ Resume · 21 min left</button></div><button class="x" aria-label="Remove">✕</button></div>
+        <div class="row" data-item><div class="m"><div class="t">Tears of Steel (2012)</div><div class="sub">yesterday</div><button class="button" style="margin-top:6px">▶ Resume · 7 min left</button></div><button class="x" aria-label="Remove">✕</button></div>
+        <div class="row" data-item><div class="m"><div class="t">Sintel (2010) 1080p</div><div class="sub">opened 2 days ago</div></div><button class="x" aria-label="Remove">✕</button></div>
+      </div>
+      <p class="why">Least new interface. But one ✕ now has to mean two things, and unfinished videos sink under things merely browsed.</p>
+    </div>
+  </div>
+
+  <h2>2. Series: what appears after finishing an episode?</h2>
+  <p class="q">Stopping between episodes is probably as common as stopping mid-episode.</p>
+  <div class="opts">
+    <div class="opt"><h3>2A · Offer the next episode <span class="pick">Recommended</span></h3>
+      <div class="screen"><div class="sect"><h4>Continue watching</h4></div><div class="row"><button class="play">▶</button><div class="m"><div class="t">Pioneer One</div><div class="sub">Next: S01E04 · watched S01E03 last night</div></div><button class="x">✕</button></div></div>
+      <p class="why">A series stays in the list until its last episode in the torrent is finished. “Next” is the next video in the same torrent; other season packs aren’t guessed.</p>
+    </div>
+    <div class="opt"><h3>2B · Only unfinished videos</h3>
+      <div class="screen"><div class="sect"><h4>Recently opened</h4></div><div class="row"><div class="m"><div class="t">Pioneer One</div><div class="sub">finished S01E03 · last night</div></div><button class="x">✕</button></div></div>
+      <p class="why">Simpler and never guesses, but the series drops out of Continue watching just when someone wants the next one.</p>
+    </div>
+  </div>
+
+  <h2>3. Player: ask, or just resume?</h2>
+  <p class="q">After pressing ▶ Resume, a second question repeats the first. Following an ordinary file link is less clear-cut.</p>
+  <div class="opts">
+    <div class="opt"><h3>3A · Ask every time (today)</h3>
+      <div class="screen"><div class="video"><div class="card"><p>Resume from 14:02?</p><button class="ov p">Resume</button> <button class="ov">Start over</button></div><div class="seek"><i></i></div></div></div>
+      <p class="why">Never surprises. Costs a tap on every return, and nothing loads while it waits.</p>
+    </div>
+    <div class="opt"><h3>3B · Resume at once, offer Start over <span class="pick">Recommended</span></h3>
+      <div class="screen"><div class="video"><div class="chip">Resumed at 14:02 <button class="ov" data-startover>Start over</button></div><div class="seek"><i></i></div></div></div>
+      <p class="why">Plays immediately from a few seconds before the saved point. The chip leaves after about 10 s; seeking to the start remains possible.</p>
+    </div>
+  </div>
+
+  <h2>4. File list: how is each episode’s state shown?</h2>
+  <p class="q">The list already has a thin bar for “downloaded to the server”. A second, similar bar for “watched” is easy to misread.</p>
+  <div class="opts">
+    <div class="opt"><h3>4A · Words for watching, bar for download <span class="pick">Recommended</span></h3>
+      <div class="screen">
+        <div class="row"><button class="play">▶</button><div class="m"><div class="t">S01E02</div><div class="sub ok">✓ Watched</div><div class="dl"><i style="width:100%"></i></div></div><button class="x">⋯</button></div>
+        <div class="row"><button class="play">▶</button><div class="m"><div class="t">S01E03</div><div class="sub" style="color:var(--fg)">21 min left</div><div class="dl"><i style="width:60%"></i></div></div><button class="x">⋯</button></div>
+        <div class="row"><button class="play">▶</button><div class="m"><div class="t">S01E04</div><div class="dl"><i style="width:4%"></i></div></div><button class="x">⋯</button></div>
+        <div class="menu-box"><button>Mark as not watched</button><button>Download file</button></div>
+      </div>
+      <p class="why">No ambiguity. The file menu clears one episode.</p>
+    </div>
+    <div class="opt"><h3>4B · Bar for watching, words for download</h3>
+      <div class="screen">
+        <div class="row"><button class="play">▶</button><div class="m"><div class="t">S01E02 <span class="ok">✓</span></div><div class="watched"><i style="width:100%"></i></div><div class="sub">on the server</div></div><button class="x">⋯</button></div>
+        <div class="row"><button class="play">▶</button><div class="m"><div class="t">S01E03</div><div class="watched"><i style="width:38%"></i></div><div class="sub">60% on the server</div></div><button class="x">⋯</button></div>
+        <div class="row"><button class="play">▶</button><div class="m"><div class="t">S01E04</div><div class="sub">4% on the server</div></div><button class="x">⋯</button></div>
+      </div>
+      <p class="why">Reads like other video apps. Download progress becomes less glanceable.</p>
+    </div>
+  </div>
+
+  <h2>5. What does ✕ on a Continue watching row do?</h2>
+  <p class="q">“Get this out of my way” and “forget I watched it” are different wishes.</p>
+  <div class="opts">
+    <div class="opt"><h3>5A · Forgets the position</h3>
+      <div class="screen"><div class="row"><div class="m"><div class="t">Tears of Steel</div><div class="sub">✕ → moves to Recently opened, starts from 0:00 next time</div></div><button class="x">✕</button></div></div>
+      <p class="why">Literal, but destroys progress to tidy a list, and the title doesn’t leave the page.</p>
+    </div>
+    <div class="opt"><h3>5B · Removes from the home page, keeps the position <span class="pick">Recommended</span></h3>
+      <div class="screen"><div class="row"><div class="m"><div class="t">Tears of Steel</div><div class="sub">✕ → gone from the home page; opening it again still resumes</div></div><button class="x">✕</button></div></div>
+      <p class="why">One meaning for ✕ in both lists. Forgetting positions is a separate, explicit action on the file list.</p>
+    </div>
+    <div class="opt"><h3>5C · A menu with both</h3>
+      <div class="screen"><div class="row"><div class="m"><div class="t">Tears of Steel</div></div><button class="x">⋯</button></div><div class="menu-box"><button>Remove from this list</button><button>Forget playback position</button></div></div>
+      <p class="why">Most control, one more tap for the common tidy-up.</p>
+    </div>
+  </div>
+  <p class="why">Levels under the recommendation:</p>
+  <table class="levels"><tr><th>Level</th><th>Remove from home</th><th>Forget positions</th></tr>
+    <tr><td>One episode</td><td>n/a</td><td>File menu on the file list</td></tr>
+    <tr><td>One torrent (series)</td><td>✕ on its row</td><td>More menu on the file list</td></tr>
+    <tr><td>A whole list / everything</td><td>Clear all on each list</td><td>Settings → “Clear watch history”</td></tr></table>
+
+  <h2>6. How is Clear all protected?</h2>
+  <p class="q">State is shared by the household, so one tap affects every device.</p>
+  <div class="opts">
+    <div class="opt"><h3>6A · Do it, offer Undo <span class="pick">Recommended</span></h3>
+      <div class="screen" data-list><div class="sect"><h4>Recently opened</h4><button class="button quiet" data-clear>Clear all</button></div><div class="row" data-item><div class="m"><div class="t">Sintel (2010)</div></div><button class="x">✕</button></div><div class="row" data-item><div class="m"><div class="t">Big Buck Bunny (2008)</div></div><button class="x">✕</button></div></div>
+      <p class="why">No interruption, and mistakes are recoverable, including a single ✕. Needs the server to keep what was cleared for a short time.</p>
+    </div>
+    <div class="opt"><h3>6B · Ask first</h3>
+      <div class="screen"><div class="dialog"><p>Clear Recently opened on all devices? The files stay on the server.</p><div><button class="button">Cancel</button><button class="button danger">Clear all</button></div></div></div>
+      <p class="why">Cheaper to build. Interrupts every time and can’t be reversed.</p>
+    </div>
+  </div>
+</main>
+<script>
+for (const list of document.querySelectorAll('[data-list]')) {
+  const toast = document.createElement('div')
+  toast.className = 'toast'
+  toast.hidden = true
+  const label = document.createElement('span')
+  const undo = Object.assign(document.createElement('button'), { textContent: 'Undo' })
+  toast.append(label, undo)
+  list.append(toast)
+  let removed = []
+  const remove = (items, text) => { removed = items; for (const i of items) i.hidden = true; label.textContent = text; toast.hidden = !items.length }
+  undo.onclick = () => { for (const i of removed) i.hidden = false; toast.hidden = true }
+  list.addEventListener('click', e => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.matches('.x, [data-remove]')) remove([b.closest('[data-item]')], 'Removed')
+    if (b.matches('[data-clear]')) {
+      const items = []
+      for (let n = b.closest('.sect').nextElementSibling; n && !n.matches('.sect'); n = n.nextElementSibling) if (n.matches('[data-item]') && !n.hidden) items.push(n)
+      remove(items, `Cleared ${items.length}`)
+    }
+  })
+}
+for (const b of document.querySelectorAll('[data-startover]')) b.onclick = () => { const chip = b.parentElement; chip.firstChild.textContent = 'Playing from 0:00 '; b.remove() }
+</script>
+</body>
+</html>

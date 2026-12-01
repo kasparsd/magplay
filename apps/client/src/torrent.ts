@@ -2,14 +2,16 @@
 // /t?link=<id> opens a search result that only had a download link, then switches to /t/<infohash>.
 // A magnet parameter adds the full URI, retaining trackers and web seeds.
 import './lib/topbar.ts'
-import type { PeerStats, TorrentFileInfo, TorrentInfo, TorrentStatus } from '@magplay/api-contract'
+import { continueWith, resumePosition } from '@magplay/api-contract'
+import type { PeerStats, ProgressResponse, TorrentFileInfo, TorrentInfo, TorrentStatus } from '@magplay/api-contract'
 import type { Child } from './lib/ui.ts'
 import { api } from './lib/api.ts'
-import { requireElement, copyButton, el, episodeLabel, fill, formatBytes, formatClock as clock, formatSpeed, menu, menuHeading, menuSeparator, recall, setError, setStatus, shortHash, timeAgo } from './lib/ui.ts'
+import { requireElement, copyButton, el, episodeLabel, fill, formatBytes, formatClock as clock, formatTimeLeft, formatSpeed, menu, menuHeading, menuSeparator, setError, setStatus, shortHash } from './lib/ui.ts'
 import { returnTarget, sessionReturns } from './lib/back.ts'
 import { poll } from './lib/resource.ts'
 import { baseName, playerApps, streamUrl, urls } from './lib/urls.ts'
-import { progressKey, resumePosition } from './lib/progress.ts'
+import { watchHistory } from './lib/history.ts'
+import { clearWithUndo } from './lib/undo.ts'
 
 const params = new URLSearchParams(location.search)
 const status = requireElement('#status', HTMLParagraphElement)
@@ -54,26 +56,31 @@ async function load (): Promise<void> {
   history.replaceState(null, '', urls.torrent(t.infoHash))
   setStatus(status, '')
   showName(t.name)
-  render(t)
+  const activity = el('div', { className: 'live' })
+  const bars: FileBars = new Map()
+  shown = { t, activity, bars }
+  await showFiles()
+  pollActivity(t.infoHash, activity, bars)
 }
+
+/** The torrent on show, with the parts that outlive a redraw. */
+let shown: { t: TorrentInfo, activity: HTMLDivElement, bars: FileBars } | null = null
+const watched = watchHistory()
+/** Saved positions by file index. */
+type Progress = ProgressResponse['files']
 
 const fileLabel = (f: TorrentFileInfo): string => episodeLabel(f) || baseName(f.name)
 
 type FileBars = Map<number, HTMLSpanElement>
 
-/** Stored history is untrusted, including when another page wrote it. */
-function lastPlayed (ih: string): { idx: number, at: number } | null {
-  const value = recall(`last:${ih}`)
-  if (!value || typeof value !== 'object' || !('idx' in value) || !('at' in value)) return null
-  return typeof value.idx === 'number' && Number.isInteger(value.idx) && value.idx >= 0 &&
-    typeof value.at === 'number' && Number.isFinite(value.at)
-    ? { idx: value.idx, at: value.at }
-    : null
+/** Forgets one file's position, or with no file all of the torrent's, and redraws. */
+function forget (ih: string, idx?: number): void {
+  clearWithUndo(idx === undefined ? 'Playback positions forgotten' : 'Marked as not watched', () => watched.forget(ih, idx), showFiles).catch(console.error)
 }
 
 /** A thin bar under a file; pollActivity fills it with how much of the file is on the server. */
 function progressBar (bars: FileBars, f: TorrentFileInfo): HTMLDivElement {
-  const fillEl = el('span')
+  const fillEl = bars.get(f.idx) ?? el('span') // kept across redraws, with what it shows
   bars.set(f.idx, fillEl)
   return el('div', { className: 'bar', title: 'Downloaded to the server (not playback position)', ariaLabel: 'Download progress on the server' }, fillEl)
 }
@@ -88,13 +95,13 @@ function renderSummary (t: TorrentInfo, videos: TorrentFileInfo[]): HTMLParagrap
 }
 
 /** The main action, plus everything that applies to the whole torrent in one menu. */
-function renderActions (t: TorrentInfo, videos: TorrentFileInfo[]): HTMLParagraphElement {
+function renderActions (t: TorrentInfo, videos: TorrentFileInfo[], progress: Progress): HTMLParagraphElement {
   const total = t.files.reduce((sum, f) => sum + f.size, 0)
   const magnet = urls.magnet(t.infoHash, t.name)
-  // Pick up where this browser left off, otherwise start at the first video
-  const last = videos.find(f => f.idx === lastPlayed(t.infoHash)?.idx)
-  const first = last ?? videos[0]
-  const saved = first ? resumePosition(recall(progressKey(t.infoHash, first.idx))) : 0
+  // Pick up where playback was left, otherwise start at the first video
+  const found = continueWith(videos, progress)
+  const first = found?.file ?? videos[0]
+  const saved = found?.position ?? 0
   const onlyFile = t.files.length === 1 ? t.files[0] : undefined
   return el('p', { className: 'actions' },
     // Name the episode only when there's a choice of videos
@@ -109,32 +116,43 @@ function renderActions (t: TorrentInfo, videos: TorrentFileInfo[]): HTMLParagrap
       !!first && t.files.length > 1 && menuSeparator(),
       el('a', { href: magnet, textContent: 'Open in your torrent client' }),
       copyButton('Copy magnet link', magnet, 'Copy the magnet link'),
+      Object.keys(progress).length > 0 && menuSeparator(),
+      Object.keys(progress).length > 0 && el('button', { type: 'button', textContent: 'Forget all playback positions', onclick: () => { forget(t.infoHash) } }),
     ], { className: 'button' }))
 }
 
 /** Everything you can do with one file besides playing it in the browser. */
-function fileMenu (t: TorrentInfo, f: TorrentFileInfo): HTMLDetailsElement {
+function fileMenu (t: TorrentInfo, f: TorrentFileInfo, progress: Progress): HTMLDetailsElement {
   return menu('⋯', [
     menuHeading(baseName(f.name)),
     ...(f.isVideo ? playerApps(t.infoHash, f.idx, f.name).map(([label, href, title = '']) => el('a', { href, title, textContent: label })) : []),
     f.isVideo && copyButton('Copy stream link', streamUrl(t.infoHash, f.idx, f.name), 'Copy the stream link for any player'),
     f.isVideo && menuSeparator(),
     el('a', { href: urls.download(t.infoHash, f.idx, f.name), textContent: 'Download file' }),
+    !!progress[f.idx] && menuSeparator(),
+    !!progress[f.idx] && el('button', { type: 'button', textContent: 'Mark as not watched', onclick: () => { forget(t.infoHash, f.idx) } }),
   ], { title: 'More for this file', className: 'file-menu' })
 }
 
-function renderFiles (t: TorrentInfo, videos: TorrentFileInfo[], bars: FileBars): Child[] {
+/** Where a file was left, in words: the bar under it is the server's download. */
+function watchedState (f: TorrentFileInfo, progress: Progress): Child {
+  const entry = progress[f.idx]
+  if (entry?.completed) return el('div', { className: 'seen done', textContent: '✓ Watched' })
+  const at = resumePosition(entry)
+  return at > 0 && el('div', { className: 'seen', textContent: entry?.duration ? formatTimeLeft(entry.duration - at) : `Stopped at ${clock(at)}` })
+}
+
+function renderFiles (t: TorrentInfo, videos: TorrentFileInfo[], bars: FileBars, progress: Progress): Child[] {
   const others = t.files.filter(f => !f.isVideo)
-  const last = lastPlayed(t.infoHash)
   const videoRow = (f: TorrentFileInfo): HTMLLIElement => el('li', { className: 'file' },
     el('a', { className: 'play', href: urls.player(t.infoHash, f.idx), title: `Play ${fileLabel(f)} in the browser`, textContent: '▶' }),
     el('div', { className: 'main' },
       el('a', { href: urls.player(t.infoHash, f.idx), className: 'label', textContent: fileLabel(f) }),
-      last?.idx === f.idx && el('span', { className: 'badge', textContent: `last played ${timeAgo(last.at)}` }),
+      watchedState(f, progress),
       episodeLabel(f) && el('div', { className: 'filename', textContent: baseName(f.name) }),
       progressBar(bars, f)),
     el('span', { className: 'size', textContent: formatBytes(f.size) }),
-    fileMenu(t, f))
+    fileMenu(t, f, progress))
   const plainRow = (f: TorrentFileInfo): HTMLLIElement => el('li', { className: 'file plain' },
     el('div', { className: 'main' }, el('a', { className: 'label', href: urls.download(t.infoHash, f.idx, f.name), textContent: f.name }), progressBar(bars, f)),
     el('span', { className: 'size', textContent: formatBytes(f.size) }),
@@ -149,12 +167,17 @@ function renderFiles (t: TorrentInfo, videos: TorrentFileInfo[], bars: FileBars)
   ]
 }
 
-function render (t: TorrentInfo): void {
+/** Draws the torrent with its saved positions; playing still works when they can't be read. */
+async function showFiles (): Promise<void> {
+  if (!shown) return
+  const { t, activity, bars } = shown
+  const progress: Progress = await watched.progress(t.infoHash).catch(() => ({}))
   const videos = t.files.filter(f => f.isVideo)
-  const bars: FileBars = new Map()
-  const activity = el('div', { className: 'live' })
-  fill(requireElement('#torrent', HTMLDivElement), renderSummary(t, videos), renderActions(t, videos), activity, ...renderFiles(t, videos, bars))
-  pollActivity(t.infoHash, activity, bars)
+  const box = requireElement('#torrent', HTMLDivElement)
+  const othersOpen = box.querySelector<HTMLDetailsElement>('details.others')?.open ?? false
+  fill(box, renderSummary(t, videos), renderActions(t, videos, progress), activity, ...renderFiles(t, videos, bars, progress))
+  const others = box.querySelector<HTMLDetailsElement>('details.others')
+  if (others) others.open = othersOpen
 }
 
 function renderPeers (peers: PeerStats[]): HTMLTableElement {
@@ -191,3 +214,5 @@ function pollActivity (ih: string, box: HTMLDivElement, bars: FileBars): void {
 }
 
 load().catch(console.error)
+// A page kept for Back would still show positions from before the video played
+addEventListener('pageshow', e => { if (e.persisted) showFiles().catch(console.error) })

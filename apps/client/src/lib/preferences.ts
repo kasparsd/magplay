@@ -14,6 +14,7 @@ export const PREFERENCE = {
   volume: 'player.volume',
   muted: 'player.muted',
   browserConvert: 'playback.browserConvert',
+  shareHistory: 'history.shared',
 } as const
 
 /** The localStorage key for one browser setting: 'player.volume' → 'magplay:player:volume'. */
@@ -25,6 +26,8 @@ export interface Preferences {
   'player.muted': boolean
   /** Default on: this browser converts audio and repackages MKV itself when the server has no ffmpeg. Off hands that to the server's Node remux. */
   'playback.browserConvert': boolean
+  /** Default on: positions and the home page lists are the server's. Off: this browser keeps its own. */
+  'history.shared': boolean
 }
 export type PreferenceKey = keyof Preferences
 
@@ -60,8 +63,9 @@ export function readPreferences (store: PreferenceStorage | null = storage()): P
   const volume = out[PREFERENCE.volume]
   const muted = out[PREFERENCE.muted]
   const browserConvert = out[PREFERENCE.browserConvert]
-  if (typeof volume !== 'number' || typeof muted !== 'boolean' || typeof browserConvert !== 'boolean') throw new Error('Browser preference schema does not match Preferences')
-  return { 'player.volume': volume, 'player.muted': muted, 'playback.browserConvert': browserConvert }
+  const shareHistory = out[PREFERENCE.shareHistory]
+  if (typeof volume !== 'number' || typeof muted !== 'boolean' || typeof browserConvert !== 'boolean' || typeof shareHistory !== 'boolean') throw new Error('Browser preference schema does not match Preferences')
+  return { 'player.volume': volume, 'player.muted': muted, 'playback.browserConvert': browserConvert, 'history.shared': shareHistory }
 }
 
 export const getPreference = <K extends PreferenceKey>(key: K, store: PreferenceStorage | null = storage()): Preferences[K] => readPreferences(store)[key]

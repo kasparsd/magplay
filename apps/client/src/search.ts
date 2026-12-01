@@ -1,6 +1,6 @@
 // The search page, /?q=…&cat=…&play=…&res=…&size=…&sort=…: results from every source, each linking to its torrent page.
 import './lib/topbar.ts'
-import type { RecentTorrent, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
+import type { RecentList, RecentResponse, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
 import { asMagnet } from '@magplay/release-info'
 import { api } from './lib/api.ts'
 import { createCache, sessionStore, takeLatest } from './lib/resource.ts'
@@ -8,11 +8,13 @@ import { device, onDeviceChange } from './lib/device.ts'
 import { filterMenu } from './lib/filter-menu.ts'
 import { applyFilters, isFiltered, parseFilters } from './lib/filters.ts'
 import { NO_FILTERS, releaseFilters } from './lib/release-filters.ts'
+import { watchHistory } from './lib/history.ts'
 import { hasSources } from './lib/search-prompt.ts'
+import { clearWithUndo } from './lib/undo.ts'
 import { onStatus } from './lib/status-menu.ts'
-import { $, el, fill, recall, releaseRow, remember, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
+import { $, el, episodeLabel, fill, formatClock, formatTimeLeft, releaseRow, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
 import { urlState } from './lib/url-state.ts'
-import { urls } from './lib/urls.ts'
+import { baseName, urls } from './lib/urls.ts'
 
 const CATEGORIES = [
   { value: '', label: 'All' }, { value: '2000', label: 'Movies' }, { value: '5000', label: 'TV' }, { value: '3000', label: 'Audio' },
@@ -155,7 +157,73 @@ onStatus(({ checks, reachable }) => {
   document.querySelector('#recent .help')?.replaceWith(homeHelp())
 })
 
-/** The home page: torrents already in the cache, with where this browser left off. */
+const history = watchHistory()
+
+type Watching = RecentResponse['continueWatching'][number]
+type Opened = RecentResponse['recent'][number]
+
+const fileName = (file: { name: string, season: number | null, episode: number | null }): string => episodeLabel(file) || baseName(file.name)
+
+/** The ✕ that takes a torrent off the home page; its position and files are kept. */
+function removeButton (ih: string, name: string): HTMLButtonElement {
+  const button = el('button', { type: 'button', className: 'remove', textContent: '✕', title: 'Remove from this page until opened again', ariaLabel: `Remove ${name} from this list` })
+  button.addEventListener('click', () => {
+    // Keyboard users stay where they were: on the row that moved up into this one's place
+    const index = [...document.querySelectorAll('#recent button.remove')].indexOf(button)
+    button.disabled = true
+    clearWithUndo(`Removed ${name}`, () => history.remove({ infoHash: ih }), async () => {
+      await showRecent()
+      const buttons = document.querySelectorAll<HTMLButtonElement>('#recent button.remove')
+      buttons[Math.min(index, buttons.length - 1)]?.focus()
+    }).finally(() => { button.disabled = false }).catch(console.error)
+  })
+  return button
+}
+
+/** One tap plays; the name opens the files. */
+function watchingRow (t: Watching): HTMLLIElement {
+  const { next } = t
+  const name = t.name ?? t.infoHash
+  // A season pack's own name can name a season; the line below says which episode
+  const episode = episodeLabel(next)
+  const what = next.position
+    ? [episode, next.duration ? formatTimeLeft(next.duration - next.position) : `at ${formatClock(next.position)}`, timeAgo(next.at)]
+    : [`Next: ${fileName(next)}`, next.after && `watched ${fileName(next.after)} ${timeAgo(next.at)}`]
+  const watched = el('span')
+  if (next.position && next.duration) watched.style.width = `${(next.position / next.duration * 100).toFixed(1)}%`
+  return el('li', { className: 'watching' },
+    el('a', { className: 'resume', href: urls.player(t.infoHash, next.idx), textContent: '▶', title: next.position ? 'Resume' : 'Play', ariaLabel: `${next.position ? 'Resume' : 'Play'} ${[name, episode].filter(Boolean).join(' ')}` }),
+    el('div', { className: 'main' },
+      el('a', { className: 'title', href: urls.torrent(t.infoHash, { title: t.name }), textContent: name }),
+      el('div', { className: 'meta', textContent: what.filter(Boolean).join(' · ') }),
+      next.position > 0 && next.duration !== null && el('div', { className: 'watched', ariaHidden: 'true' }, watched)),
+    removeButton(t.infoHash, name))
+}
+
+function openedRow (t: Opened): HTMLLIElement {
+  const name = t.name ?? t.infoHash
+  const row = releaseRow({ ...t, name, size: t.length }, urls.torrent(t.infoHash, { title: t.name }), {
+    note: [
+      t.played ? `last played ${fileName(t.played)}, ${timeAgo(t.played.at)}` : `opened ${timeAgo(t.lastUsed)}`,
+      `${t.length ? Math.round((t.onDisk / t.length) * 100) : 0}% on the server`,
+    ].join(' · '),
+  })
+  row.append(removeButton(t.infoHash, name))
+  return row
+}
+
+/** A titled list with Clear all. */
+function homeList (title: string, list: RecentList, rows: HTMLLIElement[]): Node[] {
+  if (!rows.length) return []
+  const button = el('button', { type: 'button', className: 'button quiet', textContent: 'Clear all', ariaLabel: `Clear all: ${title}` })
+  button.addEventListener('click', () => {
+    button.disabled = true
+    clearWithUndo(`Cleared ${title}`, () => history.remove({ list }), showRecent).finally(() => { button.disabled = false }).catch(console.error)
+  })
+  return [el('div', { className: 'list-head' }, el('h2', { textContent: title }), button), el('ul', {}, ...rows)]
+}
+
+/** The home page: what to carry on with, then other torrents in the cache. */
 async function showRecent (): Promise<void> {
   const signal = beginSearch() // a search started meanwhile wins
   found = null
@@ -163,31 +231,13 @@ async function showRecent (): Promise<void> {
   fill($('#sources'))
   fill($('#source-errors'))
   results.hidden = true
-  const list = await api<RecentTorrent[]>('/api/recent', { signal }).catch(() => null)
+  const lists = await history.lists(signal).catch(() => null)
   if (signal.aborted) return
-  // Removing hides an item in this browser until it's opened again; nothing leaves the cache
-  const hidden = new Map(Object.entries((recall('hiddenRecent') ?? {}) as Record<string, number>))
-  const shown = (list ?? []).filter(t => !((hidden.get(t.infoHash) ?? -1) >= t.lastUsed))
-  const remove = (t: RecentTorrent, row: HTMLLIElement): void => {
-    hidden.set(t.infoHash, Date.now())
-    remember('hiddenRecent', Object.fromEntries([...hidden].filter(([ih]) => list?.some(t => t.infoHash === ih))))
-    row.remove()
-    if (!$('#recent li')) showRecent().catch(console.error)
-  }
-  fill($('#recent'), ...(shown.length
-    ? [el('h2', { textContent: 'Recently opened' }), el('ul', {}, ...shown.map(t => {
-        const last = recall(`last:${t.infoHash}`) as { label: string, at: number } | null
-        const onServer = t.length ? Math.round((t.onDisk / t.length) * 100) : 0
-        const row = releaseRow({ ...t, name: t.name ?? t.infoHash, size: t.length }, urls.torrent(t.infoHash, { title: t.name }), {
-          note: [
-            last ? `last played ${last.label}, ${timeAgo(last.at)}` : `opened ${timeAgo(t.lastUsed)}`,
-            `${onServer}% on the server`,
-          ].join(' · '),
-        })
-        row.append(el('button', { type: 'button', className: 'remove', textContent: '✕', title: 'Remove from this list (the files stay on the server)', ariaLabel: `Remove ${t.name ?? t.infoHash} from this list`, onclick: () => { remove(t, row) } }))
-        return row
-      }))]
-    : [homeHelp()]))
+  const sections = [
+    ...homeList('Continue watching', 'continue', (lists?.continueWatching ?? []).map(watchingRow)),
+    ...homeList('Recently opened', 'recent', (lists?.recent ?? []).map(openedRow)),
+  ]
+  fill($('#recent'), ...(sections.length ? sections : [homeHelp()]))
   $('#recent').hidden = false
 }
 
@@ -209,3 +259,5 @@ function fromUrl ({ restore = false } = {}): void {
 const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
 fromUrl({ restore: navigation?.type === 'back_forward' })
 url.onChange(() => { fromUrl({ restore: true }) })
+// A home page kept for Back would still list positions from before the video played
+addEventListener('pageshow', e => { if (e.persisted && !url.get().q) showRecent().catch(console.error) })

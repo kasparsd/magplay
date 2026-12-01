@@ -1,7 +1,7 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { PlaybackDecision, ProbeResult, TorrentInfo } from '@magplay/api-contract'
-import { PlaybackController, playRequested, PAUSE_GRACE_MS } from './playback-controller.ts'
+import type { PlaybackDecision, ProbeResult, ProgressEntry, ProgressUpdate, TorrentInfo } from '@magplay/api-contract'
+import { PlaybackController, playRequested, PAUSE_GRACE_MS, RESUMED_MS } from './playback-controller.ts'
 import type { PlaybackDeps, PlayerSnapshot } from './playback-controller.ts'
 import { ApiError } from './api.ts'
 
@@ -81,8 +81,19 @@ function fakeApi () {
   }
 }
 
+/** The saved history of file 0, in memory. */
+function fakeHistory (entry: ProgressEntry | null = null) {
+  const saves: ProgressUpdate[] = []
+  const store: PlaybackDeps['history'] = {
+    progress: () => Promise.resolve(entry ? { 0: entry } : {}),
+    save: (_ih, _idx, update) => { saves.push(update); return Promise.resolve() },
+  }
+  return { saves, store }
+}
+
 function setup (deps: Partial<PlaybackDeps> = {}) {
   const server = fakeApi()
+  const history = fakeHistory()
   const video = new FakeVideo()
   const beacons: string[] = []
   const visits: string[] = []
@@ -98,10 +109,11 @@ function setup (deps: Partial<PlaybackDeps> = {}) {
       caps: { h264: 'probably' } as unknown as PlaybackDeps['caps'],
       browserRemux: true,
       mediaSession: null,
+      history: history.store,
       ...deps,
     },
   })
-  return { server, video, beacons, visits, player }
+  return { server, video, beacons, visits, player, saves: history.saves }
 }
 
 /** Waits until the controller's snapshot passes `check`. */
@@ -415,4 +427,66 @@ test('a browser conversion that fails while playing offers Try again and the ser
   const s = await until(player, s => s.problem !== null)
   assert.deepEqual(s.problem?.actions, ['retry', 'server'])
   player.dispose()
+})
+
+/** Activates, answers the probe, and plays the first decision. */
+async function play (server: ReturnType<typeof fakeApi>, player: PlaybackController) {
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', direct())
+  await until(player, s => s.phase === 'playing')
+}
+
+test('an unfinished saved position resumes at once, a little earlier, and offers Start over for a while', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const history = fakeHistory({ position: 40, duration: 90, completed: false, at: 1 })
+  const { server, video, player } = setup({ history: history.store })
+  player.activate()
+  await server.respond('/api/probe/', info)
+  const request = await server.next('/api/play')
+  assert.equal((request.body as { start: number }).start, 35)
+  assert.equal(player.getSnapshot().resumed, 40)
+  video.currentTime = 35
+  request.resolve(direct())
+  await until(player, s => s.phase === 'playing')
+  assert.equal(history.saves.length, 0, 'the replayed seconds don’t move the saved position back')
+  video.currentTime = 41
+  video.dispatchEvent(new Event('seeked'))
+  assert.deepEqual(history.saves.map(s => s.position), [41])
+  t.mock.timers.tick(RESUMED_MS)
+  assert.equal(player.getSnapshot().resumed, null)
+  player.dispose()
+})
+
+test('Start over plays from the beginning and saves that', async () => {
+  const history = fakeHistory({ position: 40, duration: 90, completed: false, at: 1 })
+  const { server, player } = setup({ history: history.store })
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.next('/api/play')
+  player.startOver()
+  assert.equal(player.getSnapshot().resumed, null)
+  assert.deepEqual(history.saves, [{ position: 0, duration: 90, completed: false }])
+  player.dispose()
+})
+
+test('a position is saved only when it changed, so an idle tab leaves newer progress alone', async () => {
+  const { server, video, player, saves } = setup()
+  await play(server, player)
+  assert.deepEqual(saves, [{ position: 0, duration: 90, completed: false }])
+  video.currentTime = 30
+  video.dispatchEvent(new Event('seeked'))
+  video.dispatchEvent(new Event('seeked'))
+  player.dispose() // leaving at the same position
+  assert.deepEqual(saves.map(s => s.position), [0, 30])
+})
+
+test('when the saved position can’t be read, playback starts and nothing is overwritten', async () => {
+  const saves: ProgressUpdate[] = []
+  const { server, video, player } = setup({ history: { progress: () => Promise.reject(new Error('offline')), save: (_ih, _idx, u) => { saves.push(u); return Promise.resolve() } } })
+  await play(server, player)
+  video.currentTime = 30
+  video.dispatchEvent(new Event('seeked'))
+  player.dispose()
+  assert.deepEqual(saves, [])
 })

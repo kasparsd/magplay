@@ -22,9 +22,6 @@ for (const { name, file, width: videoWidth, ratio } of files) {
     for (const { width, height, titleAboveFold } of sizes) {
       await page.setViewportSize({ width, height })
       await page.reload()
-      await page.getByRole('button', { name: 'Start over', exact: true }).or(page.locator('#video[src]')).first().waitFor()
-      const startOver = page.getByRole('button', { name: 'Start over', exact: true })
-      if (await startOver.isVisible()) await startOver.click()
       await expectPlaying(page, videoWidth)
       const box = await page.locator('#stage').boundingBox()
       const label = `${name} at ${width}×${height}`
