@@ -1,5 +1,24 @@
 # magplay
 
+## 0.8.0
+
+### Minor
+
+- `@magplay/client` 0.2.0: The player has a new **Stats** panel with live download, conversion and buffer graphs. On wide screens it sits beside the video, also in fullscreen, and the **I** key toggles it. **Details** is now a section you expand to see the file's codecs and mode.
+- The search box accepts a torrent's info hash on its own, as well as a magnet link.
+- `@magplay/api-contract` 0.3.0, `@magplay/client` 0.2.0, `@magplay/indexers` 0.1.0, `@magplay/release-info` 0.1.0, `@magplay/torrent-engine` 0.1.0: Search now has its own row under the header, and buttons are easier to see. Search and title pages can be filtered by whether a release plays on your device, quality and size, and sorted; Explore takes several genres, years and qualities at once. Playback labels now reflect the device you are using and your conversion settings.
+
+### Patch
+
+- The README explains what magplay needs to work, and its Quick start now runs without an indexer.
+- `@magplay/client` 0.2.0: The player controls have a consistent icon set, **Stats** is a chart icon button, and its graphs appear straight away while data arrives.
+- The home page help and documentation describe magplay as a player for the videos in torrents, without assuming films or shows.
+- The player page no longer has a search field, which gives the video more height. Loading indicators look the same everywhere.
+- Error notices show their action button to the right of the message.
+- The MikroTik guide now lists which router models can run magplay and how much memory they have.
+- `@magplay/client` 0.2.0: The panel shown while a video is loading is now a single card that lists download, conversion and browser as one timeline, with the suggested next step as a clear button. Its details open as a separate panel you can close, and Open in is no longer repeated there; use the one beside the title.
+- `@magplay/client` 0.2.0: Pausing keeps the video on screen and ready to resume at once. After a minute the download and conversion stop, and Play starts again from the same position.
+
 ## 0.7.0
 
 ### Minor

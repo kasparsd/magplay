@@ -1,5 +1,18 @@
 # @magplay/client
 
+## 0.2.0
+
+### Minor
+
+- The player has a new **Stats** panel with live download, conversion and buffer graphs. On wide screens it sits beside the video, also in fullscreen, and the **I** key toggles it. **Details** is now a section you expand to see the file's codecs and mode.
+- Search now has its own row under the header, and buttons are easier to see. Search and title pages can be filtered by whether a release plays on your device, quality and size, and sorted; Explore takes several genres, years and qualities at once. Playback labels now reflect the device you are using and your conversion settings.
+
+### Patch
+
+- The player controls have a consistent icon set, **Stats** is a chart icon button, and its graphs appear straight away while data arrives.
+- The panel shown while a video is loading is now a single card that lists download, conversion and browser as one timeline, with the suggested next step as a clear button. Its details open as a separate panel you can close, and Open in is no longer repeated there; use the one beside the title.
+- Pausing keeps the video on screen and ready to resume at once. After a minute the download and conversion stop, and Play starts again from the same position.
+
 ## 0.1.0
 
 ### Minor
