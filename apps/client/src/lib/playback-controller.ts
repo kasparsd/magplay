@@ -7,7 +7,8 @@
 // (the first start, an audio switch or a retry; teardown aborts it) and per subtitle selection. Async work checks
 // only its own signal.
 import type Hls from 'hls.js'
-import type { BrowserCapabilities, PlaybackDecision, ProbeResult, TorrentFileInfo, TorrentInfo, TorrentStatus } from '@magplay/api-contract'
+import { progressEntry, resumePosition } from '@magplay/api-contract'
+import type { BrowserCapabilities, PlaybackDecision, ProbeResult, ProgressEntry, ProgressUpdate, TorrentFileInfo, TorrentInfo, TorrentStatus } from '@magplay/api-contract'
 import { api } from './api.ts'
 import type { ApiError } from './api.ts'
 import type { BrowserRemux, BrowserRemuxOptions, BrowserRemuxStats } from './browser-remux.ts'
@@ -20,7 +21,8 @@ import type { PlaybackAction, PlaybackPhase, PlaybackProblem, PlaybackSignals } 
 import { savedSpeed, speedLabel, steppedSpeed } from './player-speed.ts'
 import { preferredSubtitle, subtitleOptions } from './player-tracks.ts'
 import type { SubtitleOption } from './player-tracks.ts'
-import { progressEntry, progressKey, resumePosition } from './progress.ts'
+import { watchHistory } from './history.ts'
+import type { WatchHistory } from './history.ts'
 import { serialLatest, delay as sleep } from './requests.ts'
 import { seekTarget, spans } from './seek.ts'
 import type { Span } from './seek.ts'
@@ -37,7 +39,6 @@ type Failure = Partial<ApiError> & { name: string, message: string }
 /** What covers the video: a chip ('busy' spinner, 'notice', 'warn') or a card that waits for an answer. */
 export type Overlay =
   | { kind: 'busy' | 'notice' | 'warn', text: string }
-  | { kind: 'resume', at: number }
   | { kind: 'countdown', next: TorrentFileInfo, left: number }
   | { kind: 'missing', message: string }
 
@@ -93,6 +94,8 @@ export interface PlayerSnapshot {
   history: readonly PerfSample[]
   remux: BrowserRemuxStats | null
   overlay: Overlay | null
+  /** Where playback resumed from, while Start over is offered; null otherwise. */
+  resumed: number | null
   /** How far a growing HLS playlist can be seeked; null for other files. */
   growingEnd: number | null
   media: MediaState
@@ -107,6 +110,7 @@ export interface PlaybackDeps {
   caps: BrowserCapabilities
   browserRemux: boolean
   mediaSession: MediaSession | null
+  history: Pick<WatchHistory, 'progress' | 'save'>
 }
 
 export interface PlaybackOptions {
@@ -152,6 +156,14 @@ const median = (values: number[]): number => {
 const RATE_SAMPLES = 6
 /** How long a paused video stays loaded, its download and conversion running, before they are released. */
 export const PAUSE_GRACE_MS = 60_000
+
+/** Resuming starts this much before the saved position. */
+const REWIND_S = 5
+/** How long Start over is offered once a resumed video plays. */
+export const RESUMED_MS = 10_000
+/** How often a playing video saves its position; pauses, seeks and leaving save at once. */
+const SAVE_EVERY_MS = 10_000
+const progressSignature = ({ position, completed }: ProgressUpdate): string => `${Math.floor(position)} ${completed}`
 
 /** The diagnosis inputs for explainPlayback(). */
 export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
@@ -201,6 +213,14 @@ export class PlaybackController {
   private played = false
   private cancelNext = (): void => {}
   private lastProgressSave = 0
+  /** The position the server was last told or told us; the same one again isn't sent. */
+  private savedProgress = ''
+  /** False when the saved position couldn't be read, so this page doesn't overwrite it. */
+  private progressKnown = false
+  private resumed: number | null = null
+  private resumedTimer: ReturnType<typeof setTimeout> | undefined
+  /** The saved position playback is resuming; the few seconds replayed before it don't replace it. */
+  private resumePoint = 0
   private resumeAt = 0
   private hls: Hls | null = null
   private remux: BrowserRemux | null = null
@@ -245,6 +265,7 @@ export class PlaybackController {
       loadHls: async () => (await import('hls.js')).default,
       startBrowserRemux: async (...args) => (await import('./browser-remux.ts')).startBrowserRemux(...args),
       ...deps,
+      history: deps.history ?? watchHistory(),
       caps: deps.caps ?? measureCaps(video, window),
       browserRemux: deps.browserRemux ?? (browserCanRemux(window) && getPreference(PREFERENCE.browserConvert)),
       mediaSession: deps.mediaSession !== undefined ? deps.mediaSession : 'mediaSession' in navigator ? navigator.mediaSession : null,
@@ -317,6 +338,7 @@ export class PlaybackController {
       history: this.history,
       remux: this.remux?.stats() ?? null,
       overlay: this.overlay,
+      resumed: this.resumed,
       growingEnd: this.growingEnd(),
       media: {
         position: this.position(),
@@ -360,6 +382,7 @@ export class PlaybackController {
     if (!this.active) return
     if (this.grace) this.stop() // a page restored from the back/forward cache stays paused
     this.persistProgress(true)
+    this.endResumed()
     this.resumeAt = this.position()
     this.active = false
     this.activation.abort()
@@ -413,9 +436,8 @@ export class PlaybackController {
       this.played = true
       this.persistProgress(true)
       this.problem = null
+      if (this.resumed !== null) this.resumedTimer ??= setTimeout(() => { this.endResumed() }, RESUMED_MS)
       this.setPhase('playing')
-      // For "Continue" on the torrent page and the home page
-      if (this.file) remember(`last:${this.ih}`, { idx: this.idx, label: fileLabel(this.file), at: Date.now() })
     })
     on('error', () => {
       if (isLocal(this.decision)) this.fail('Playback stopped', this.video.error?.message || `Media error ${this.video.error?.code}`)
@@ -500,16 +522,28 @@ export class PlaybackController {
   }
 
   private persistProgress (force = false, ended = false): void {
-    if (!this.decision || this.video.readyState < 2) return
+    // A growing playlist plays from the start until it reaches the resume position
+    if (!this.decision || this.video.readyState < 2 || this.deferredSeek) return
+    const position = this.position()
+    if (position >= this.resumePoint) this.resumePoint = 0
+    else if (position >= this.resumePoint - REWIND_S - 2) return
     const now = Date.now()
-    if (!force && now - this.lastProgressSave < 5000) return
+    if (!force && now - this.lastProgressSave < SAVE_EVERY_MS) return
     // A growing HLS playlist's local duration is not the whole file duration.
     const total = this.decision.duration ?? (isLocal(this.decision) ? this.video.duration : null)
-    const entry = progressEntry(this.position(), total, { ended, at: now })
+    const entry = progressEntry(position, total, { ended })
     if (entry) {
-      remember(progressKey(this.ih, this.idx), entry)
+      this.saveProgress(entry)
       this.lastProgressSave = now
     }
+  }
+
+  /** Tells the server, unless nothing changed: a tab left idle must not undo what another device saved since. */
+  private saveProgress (entry: ProgressUpdate): void {
+    const key = progressSignature(entry)
+    if (!this.progressKnown || key === this.savedProgress) return
+    this.savedProgress = key
+    this.deps.history.save(this.ih, this.idx, entry).catch(console.error)
   }
 
   private mediaActions (handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler | null>>): void {
@@ -542,8 +576,11 @@ export class PlaybackController {
   private async loadInfo (): Promise<void> {
     const signal = AbortSignal.any([this.activation.signal, this.halt.signal])
     let probe: ProbeResult
+    let progress: ProgressEntry | null | undefined // undefined: it couldn't be read
     try {
+      const reading = this.deps.history.progress(this.ih, signal).then(files => files[this.idx] ?? null, () => undefined)
       probe = await this.deps.api<ProbeResult>(`/api/probe/${this.ih}/${this.idx}`, { signal })
+      progress = await reading
       if (signal.aborted) return
       this.info = probe
     } catch (error) {
@@ -557,10 +594,13 @@ export class PlaybackController {
     this.subtitleChoices = subtitleOptions(probe)
     // The remembered subtitle language turns subtitles on for this file when it has that language
     this.subtitles = this.lastSubtitles = preferredSubtitle(this.subtitleChoices, recall(PREF.subtitles))
-    const saved = resumePosition(recall(progressKey(this.ih, this.idx)), probe.duration)
-    this.pendingPosition = saved
-    if (saved) this.ask({ kind: 'resume', at: saved })
-    else this.start(0).catch(console.error)
+    this.progressKnown = progress !== undefined
+    this.savedProgress = progress ? progressSignature(progress) : ''
+    const saved = resumePosition(progress, probe.duration)
+    // Resumes at once, a little earlier so the viewer picks up the thread; Start over stays offered for a while
+    this.resumePoint = saved
+    this.resumed = saved || null
+    this.start(Math.max(0, saved - REWIND_S)).catch(console.error)
     this.changed()
   }
 
@@ -829,9 +869,20 @@ export class PlaybackController {
     this.start(at).catch(console.error)
   }
 
+  private endResumed (): void {
+    clearTimeout(this.resumedTimer)
+    this.resumedTimer = undefined
+    if (this.resumed === null) return
+    this.resumed = null
+    this.changed()
+  }
+
   /** Forgets the saved position and plays from the beginning. */
   startOver (): void {
-    remember(progressKey(this.ih, this.idx), progressEntry(0, this.info?.duration))
+    this.endResumed()
+    this.resumePoint = 0
+    const entry = progressEntry(0, this.info?.duration)
+    if (entry) this.saveProgress(entry)
     this.playFrom(0)
   }
 
@@ -930,11 +981,13 @@ export class PlaybackController {
   /** Jumps to `t`; the server, or a browser remux, converts from there if it must. */
   seek (t: number): void {
     const at = Math.max(0, Math.min(t, (this.duration() || Infinity) - 1))
+    this.resumePoint = 0 // the viewer chose another place
+    this.endResumed()
     // While stopped, a seek only moves where Play will start
     if (this.stopped) {
       this.pendingPosition = at
       const entry = progressEntry(at, this.info?.duration)
-      if (entry) remember(progressKey(this.ih, this.idx), entry)
+      if (entry) this.saveProgress(entry)
       return this.changed()
     }
     if (!this.decision) return

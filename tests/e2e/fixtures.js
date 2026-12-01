@@ -105,6 +105,8 @@ export const test = base.extend({
     try { await use(app) } finally { await app.close() }
   }, { scope: 'worker' }],
   page: async ({ page, app }, use, testInfo) => {
+    // Watch history lives on the server, which the worker's tests share: each test starts without any
+    await page.request.delete(`${app.origin}/api/progress`)
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
     // The application/indexer/bytes are local. Fail unexpected browser network

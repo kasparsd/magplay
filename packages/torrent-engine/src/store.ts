@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import parseTorrent from 'parse-torrent'
 import { badges, contentWarning, listFiles } from '@magplay/release-info'
-import type { PlaybackEffort, TitleBadges } from '@magplay/release-info'
+import type { ListedFile, PlaybackEffort, TitleBadges } from '@magplay/release-info'
 
 export interface RecentTorrent {
   infoHash: string
@@ -23,6 +23,12 @@ export interface RecentTorrent {
   format: TitleBadges['format']
   /** From the saved file list when it has no video, else from the title. */
   warning: string | null
+  /** The video files in the saved metadata, in season and episode order. */
+  videos: Array<Pick<ListedFile, 'idx' | 'name' | 'season' | 'episode'>>
+}
+
+function videos (name: string, files: Array<{ name: string, path: string, length: number }> | undefined): RecentTorrent['videos'] {
+  return listFiles({ name, files: files ?? [] }).filter(f => f.isVideo).map(({ idx, name, season, episode }) => ({ idx, name, season, episode }))
 }
 
 /** What a search result would show for this torrent, judged from the title and the saved file list. */
@@ -56,7 +62,7 @@ export async function listCached (dir: string, limit: number, lastUsed: (infoHas
     const [meta, stat] = await Promise.all([fs.readFile(path.join(folder, META)).catch(() => null), fs.stat(folder).catch(() => null)])
     if (!meta || !stat) return null
     const parsed = await parseTorrent(meta).catch(() => null)
-    return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder, ...labels(parsed.name ?? null, parsed.files) }
+    return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder, videos: videos(parsed.name ?? '', parsed.files), ...labels(parsed.name ?? null, parsed.files) }
   }))
   const list = entries.filter(e => e !== null).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, limit)
   // How much is on the server; the folder holds the data and the metadata file

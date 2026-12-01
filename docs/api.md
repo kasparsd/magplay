@@ -12,7 +12,13 @@ Any HTTP client can use the API. A request other than GET or HEAD that a browser
 | `GET /api/explore/facets?type=&genre=&year=&res=` | Genre, year and resolution counts under those filters: `{genres:[{value, label, count, estimate?}], years, resolutions}`. Slow on a big index (tens of seconds for TV), so cached 15 min and warmed for both types at startup. `estimate: true` marks a count BitMagnet only estimated from Postgres statistics (genre estimates can be 100× too low); Explore shows those without a number. |
 | `GET /api/explore/latest?type=` | The newest releases, matched or not |
 | `GET /api/title/:type/:source/:id?title=&year=` | A title's metadata and its releases in BitMagnet, from the 100 most-seeded search hits for its name; `truncated: true` when there were more hits |
-| `GET /api/recent` | Torrents with saved metadata in the cache, most recently used first: `[{infoHash, name, length, onDisk, lastUsed, badges, likelyDirect, playbackEffort, warning}]`, the last four as on a search result |
+| `GET /api/cached` | Torrents with saved metadata in the cache, most recently used first, at most 200: `[{infoHash, name, length, onDisk, lastUsed, badges, likelyDirect, playbackEffort, format, warning, videos:[{idx, name, season, episode}]}]`. `badges`, `likelyDirect`, `playbackEffort` and `warning` are as on a search result. Listing doesn't count as use. |
+| `GET /api/recent` | The home page lists from the shared [watch history](progress.md): `{continueWatching, recent}`, the same torrents without `videos`, 20 each. A `continueWatching` row has `next: {idx, name, season, episode, position, duration, after, at}`; a `recent` row has `played` (the video played last, with its entry) or null. A torrent is in one list at most. |
+| `DELETE /api/recent/:ih`, `DELETE /api/recent?list=continue\|recent` | Removes one torrent, or one whole list, from the home page until used again, keeping positions. Returns `{undo}`. |
+| `GET /api/progress/:ih` | `{files: {[idx]: {position, duration, completed, at}}}`. Never loads the torrent. |
+| `PUT /api/progress/:ih/:idx` `{position, duration, completed}` | Saves a video's position; the server sets `at` |
+| `DELETE /api/progress/:ih/:idx`, `/api/progress/:ih`, `/api/progress` | Forgets one video's position, a torrent's, or every position. Returns `{undo}`. |
+| `POST /api/undo/:id` | Reverses one of those deletions, keeping anything saved since; 410 once used, or after 20 newer ones or a restart |
 | `GET /api/search?q=&cat=` | Searches all sources; a magnet link or bare v1 info hash in `q` instead returns that one torrent without contacting them. Returns `{results: [{title, infoHash, magnet, linkId, size, seeders\|null, sources, badges, likelyDirect, playbackEffort}], sources: [{name, ok, count, error, ms}]}`, where `playbackEffort` is `direct`, `remux`, `transcode` or `null`, with results sorted by seeders, then size. 502 only if every source fails. |
 | `POST /api/torrents` `{infoHash \| magnet \| linkId}` | Adds or reuses the torrent, waits for metadata (504 after `METADATA_TIMEOUT_S`) and returns `{infoHash, name, files:[{idx, name, size, isVideo, isSub, season, episode}]}`. Nothing is downloaded until a file is streamed. `linkId` refers to a download link from a recent search (410 if it has expired). |
 | `GET /api/torrents/:ih` | The same as `POST /api/torrents` with an infohash: loads the torrent if needed and returns its file list |
@@ -37,5 +43,5 @@ Any HTTP client can use the API. A request other than GET or HEAD that a browser
 | `GET /health` | 200 `{ ok, uptimeS }`; 503 once shutdown has begun |
 
 See also the README's [Configuration](../README.md#configuration) and the
-[HTTP caching](http-caching.md) reference.<|end|><|start|>Assistant to=bash<|channel|>analysis <|constrain|>xml<|message|><rfl:parameter name="path">
+[HTTP caching](http-caching.md) reference.
 /Users/kaspars/Projects/madplay/docs/http-caching.md

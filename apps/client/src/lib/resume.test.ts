@@ -1,24 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { progressKey, progressEntry, resumePosition } from './progress.ts'
-import type { ProgressEntry } from './progress.ts'
+import { progressEntry, resumePosition } from '@magplay/api-contract'
+import type { ProgressUpdate } from '@magplay/api-contract'
 
 /** progressEntry() for inputs that must produce a record. */
-function entry (...args: Parameters<typeof progressEntry>): ProgressEntry {
+function entry (...args: Parameters<typeof progressEntry>): ProgressUpdate {
   const record = progressEntry(...args)
   assert.ok(record)
   return record
 }
 
-test('progress keys are per torrent file, separate from legacy last-episode history', () => {
-  assert.equal(progressKey('abc', 2), 'progress:abc:2')
-  assert.notEqual(progressKey('abc', 2), progressKey('abc', 3))
-  assert.notEqual(progressKey('abc', 2), progressKey('def', 2))
-})
-
-test('meaningful progress retains absolute position, duration and save time', () => {
-  const record = entry(35.5, 90, { at: 123 })
-  assert.deepEqual(record, { position: 35.5, duration: 90, completed: false, at: 123 })
+test('meaningful progress retains absolute position and duration', () => {
+  const record = entry(35.5, 90)
+  assert.deepEqual(record, { position: 35.5, duration: 90, completed: false })
   assert.equal(resumePosition(record, 90), 35.5)
 })
 

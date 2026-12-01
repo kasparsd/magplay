@@ -85,6 +85,8 @@ You don't need to open any ports on your router. Forwarding the torrent port (`6
   router's container host: the browser repackages MKV and converts AC3/DTS
   audio itself.
 - Downloads individual files or whole torrents as a tar archive, with resume.
+- Resumes videos on any device and keeps a **Continue watching** list, shared
+  by default; each browser can keep its own instead.
 - Keeps a cache with LRU eviction; torrents in use are never evicted.
 - No login by design; only expose on a private network (WireGuard).
 
@@ -150,7 +152,7 @@ a prerelease (such as `vX.Y.Z-rc.1`) gets only its exact version. Every push to
 Each page has its own URL, so Back, reload, bookmarks and new tabs all work.
 
 - **Search** (`/?q=…`). Paste a magnet link or info hash to look up that torrent directly, without a configured indexer, or enter text to search every source. Filter the results by category, playback on this device, quality and size, and sort them. Each source returns at most 100 results.
-- **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For torrents with videos, one **Play** button (or **Resume**, to continue where you left off), plus per-file rows.
+- **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For torrents with videos, one **Play** button (or **Resume**, to continue where you left off), plus per-file rows that show what you have watched.
 - **Player** (`/play/<infohash>/<file>`). Messages appear on the video; Audio,
   subtitles and **Next** are in the controls; **Open in** (external players),
   **Stats** (live download, conversion and buffer) and **Details** (the file)
@@ -249,7 +251,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `FFMPEG_PATH` | `ffmpeg` | Path to the binary when it isn't on `PATH`. When ffmpeg doesn't run, the server starts anyway as the core image does (the ffmpeg status check reads “Not installed” and stays green), without remux, transcode or embedded subtitles. |
 
 Local safeguards reject excess jobs with a retryable 503 rather than an unbounded
-queue. See [resource limits](docs/resources.md), [player lifetime handling](docs/lifecycle.md), and [per-file Resume/Start over behavior](docs/progress.md). HLS disk limits are soft; use a filesystem/container quota for a hard bound.
+queue. See [resource limits](docs/resources.md), [player lifetime handling](docs/lifecycle.md), and [watch history and resume](docs/progress.md). HLS disk limits are soft; use a filesystem/container quota for a hard bound.
 
 `TORRENT_CHECK_TIMEOUT_S` (default `7200`) separately bounds cached-piece
 verification after metadata arrives. `DHT_ENABLED=false` and `LSD_ENABLED=false`
@@ -467,7 +469,7 @@ policy:** [docs/http-caching.md](docs/http-caching.md).
 - [VPN guide](docs/vpn.md) and [compose.vpn.yml](tools/docker/compose.vpn.yml).
 - [Deployment acceptance](docs/deployment-acceptance.md).
 - [Resource limits](docs/resources.md), [lifecycle](docs/lifecycle.md),
-  [progress](docs/progress.md).
+  [watch history](docs/progress.md).
 
 ## Development
 

@@ -35,6 +35,45 @@ async function start (t: { after: (fn: () => Promise<void>) => void }, env: Env 
 
 const errorBody = async (res: Response): Promise<unknown> => ((await res.json()) as { error?: unknown }).error
 
+test('playback positions are saved, read, cleared at each level and kept through a restart', { timeout: 20_000 }, async t => {
+  const { origin, app, dir } = await start(t)
+  const ih = 'a'.repeat(40)
+  const put = (url: string, body: unknown): Promise<Response> => fetch(origin + url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const files = async (): Promise<string[]> => Object.keys(((await (await fetch(`${origin}/api/progress/${ih}`)).json()) as { files: object }).files)
+  const remove = (url: string): Promise<Response> => fetch(origin + url, { method: 'DELETE' })
+
+  const entry = { position: 12.5, duration: null, completed: false }
+  for (const idx of [0, 1]) assert.equal((await put(`/api/progress/${ih.toUpperCase()}/${idx}`, entry)).status, 200)
+  assert.deepEqual(await files(), ['0', '1'])
+  for (const [url, body] of [[`/api/progress/${ih}/-1`, entry], ['/api/progress/short/0', entry], [`/api/progress/${ih}/0`, { ...entry, position: -1 }], [`/api/progress/${ih}/0`, { position: 1 }]] as const) {
+    assert.equal((await put(url, body)).status, 400, url)
+  }
+  assert.equal((await fetch(`${origin}/api/progress/${ih}`, { method: 'DELETE', headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403)
+  assert.equal((await remove(`/api/progress/${ih}/0`)).status, 200)
+  assert.deepEqual(await files(), ['1'])
+  assert.equal((await remove(`/api/progress/${ih}`)).status, 200)
+  assert.deepEqual(await files(), [])
+  await put(`/api/progress/${ih}/2`, entry)
+  assert.equal((await remove('/api/progress')).status, 200)
+  assert.deepEqual(await files(), [])
+
+  assert.equal((await remove('/api/recent')).status, 400)
+  for (const url of [`/api/recent/${ih}`, '/api/recent?list=recent', '/api/recent?list=continue']) assert.equal((await remove(url)).status, 200, url)
+  assert.deepEqual(await (await fetch(`${origin}/api/cached`)).json(), [])
+  await put(`/api/progress/${ih}/4`, entry)
+  const { undo } = (await (await remove(`/api/progress/${ih}`)).json()) as { undo: string }
+  assert.equal((await fetch(`${origin}/api/undo/${undo}`, { method: 'POST' })).status, 200)
+  assert.deepEqual(await files(), ['4'])
+  assert.equal((await fetch(`${origin}/api/undo/${undo}`, { method: 'POST' })).status, 410)
+  await remove('/api/progress')
+  assert.deepEqual(await (await fetch(`${origin}/api/recent`)).json(), { continueWatching: [], recent: [] })
+
+  await put(`/api/progress/${ih}/3`, entry)
+  await app.close() // writes what was still waiting
+  const saved = JSON.parse(await fs.readFile(path.join(dir, 'state.json'), 'utf8')) as { torrents: Record<string, { files: object }> }
+  assert.deepEqual(Object.keys(saved.torrents[ih]!.files), ['3'])
+})
+
 test('HTTP server serves pages and modules, rejects bad routes and remains healthy', { timeout: 20_000 }, async t => {
   const { origin } = await start(t)
   const pages = ['/', '/t/', '/play/ih/0', '/explore', '/title/movie/tmdb/1', '/settings']

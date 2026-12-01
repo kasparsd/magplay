@@ -64,5 +64,5 @@ hash (`search.js`, `style.css`) and `public, max-age=31536000, immutable` for
 benchmarked.
 
 See also the README's [reverse proxy notes](../README.md#troubleshooting) and
-[Configuration](../README.md#configuration).<|end|><|start|>Assistant to=bash<|channel|>analysis <|constrain|>xml<|message|><rfl:parameter name="path">
+[Configuration](../README.md#configuration).
 /Users/kaspars/Projects/madplay/docs/dependencies.md

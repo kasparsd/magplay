@@ -95,11 +95,7 @@ test('mixed torrents keep resume and video menus while offering downloads for ot
   const info = await (await page.request.get(app.torrent.replace('/t/', '/api/torrents/'))).json() as TorrentInfo
   const video = info.files.find(f => f.isVideo)
   if (!video) throw new Error('Expected a video in the mixed fixture')
-  await page.goto(origin)
-  await page.evaluate(({ ih, idx }) => {
-    localStorage.setItem(`magplay:last:${ih}`, JSON.stringify({ idx, at: Date.now() }))
-    localStorage.setItem(`magplay:progress:${ih}:${idx}`, JSON.stringify({ position: 25, duration: 90, completed: false, at: Date.now() }))
-  }, { ih: info.infoHash, idx: video.idx })
+  await page.request.put(`${origin}/api/progress/${info.infoHash}/${video.idx}`, { data: { position: 25, duration: 90, completed: false } })
   await page.goto(app.torrent)
   const torrent = page.locator('#torrent')
   await expect(torrent.locator('.actions a.primary')).toHaveText(/Resume.*at 0:25/)

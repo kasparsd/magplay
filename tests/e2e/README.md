@@ -49,7 +49,7 @@ Coverage:
 - Back removes the previous HLS session; Forward can play again.
 - Cancelling the next-episode countdown prevents navigation; pagehide clears the countdown and polling.
 - Leaving during probing or before a playback response is known cannot strand a new HLS session; a restored activation can play again.
-- Direct/HLS per-file resume, Start over, absolute HLS offsets, completion detection and blocked storage.
+- Direct/HLS per-file resume without a question, on any device; Start over, absolute HLS offsets, completion detection, blocked storage, and a browser keeping its own history with sharing off.
 - Retryable HLS admission overload does not disrupt other admitted players.
 
 - Cache headers, conditional GET/HEAD, raw/tar ranges, completed/progressive subtitles and HLS session freshness.

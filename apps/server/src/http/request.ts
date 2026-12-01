@@ -1,6 +1,6 @@
 // Request bodies are unknown until checked here; responses are typed by the api-contract shape they send.
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { AddTorrentRequest, PlayRequest } from '@magplay/api-contract'
+import type { AddTorrentRequest, PlayRequest, ProgressUpdate } from '@magplay/api-contract'
 import { HttpError } from './errors.ts'
 
 /** Sends a JSON body; the type parameter names the api-contract response it must match. */
@@ -45,6 +45,25 @@ export function parsePlayRequest (body: Record<string, unknown>): PlayRequest {
     ...(typeof body.browserRemux === 'boolean' && { browserRemux: body.browserRemux }),
     caps: Object.fromEntries(Object.entries(caps).map(([key, value]) => [key, !!value])),
   }
+}
+
+const isSeconds = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+
+/** The torrent, and where given the file, that a progress or recent route names. */
+export function parseInfoHash (value: string): string {
+  if (!/^[a-f0-9]{40}$/i.test(value)) throw new HttpError(400, 'Invalid info hash')
+  return value.toLowerCase()
+}
+export function parseFileIndex (value: string): number {
+  if (!/^\d{1,6}$/.test(value)) throw new HttpError(400, 'Invalid file index')
+  return Number(value)
+}
+
+/** PUT /api/progress/:ih/:idx. */
+export function parseProgress (body: Record<string, unknown>): ProgressUpdate {
+  const { position, duration, completed } = body
+  if (!isSeconds(position) || (duration !== null && !isSeconds(duration)) || typeof completed !== 'boolean') throw new HttpError(400, 'Invalid playback progress')
+  return { position, duration, completed }
 }
 
 const optionalString = (v: unknown): string | undefined => typeof v === 'string' && v ? v : undefined

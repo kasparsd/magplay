@@ -57,8 +57,16 @@ a.title { color: var(--fg); overflow-wrap: anywhere; }
   .source-errors li:has(button) { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--space-2); }
 }
 .source-errors:empty { display: none; }
-#recent h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin: 0 0 var(--space-1); }
-#recent .help + h2, #recent ul + h2 { margin-top: var(--space-5); }
+#recent h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin: 0; }
+#recent .list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); padding: 0; border: 0; }
+#recent ul + .list-head { margin-top: var(--space-5); }
+#recent li.watching { align-items: center; }
+#recent a.resume { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: #fff; }
+#recent a.resume:hover { background: var(--primary-hover); text-decoration: none; }
+#recent .watching .title { font-weight: 600; }
+#recent .watching .meta { font-size: 0.8125rem; color: var(--muted); }
+#recent .watched { height: 3px; margin-top: 6px; max-width: 220px; border-radius: 2px; background: var(--line); overflow: hidden; }
+#recent .watched span { display: block; height: 100%; background: var(--accent); }
 #recent ul { list-style: none; margin: 0; padding: 0; }
 #recent li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 #recent li .main { flex: 1; min-width: 0; }
@@ -75,4 +83,5 @@ a.title { color: var(--fg); overflow-wrap: anywhere; }
   #recent li .main { grid-column: 1; grid-row: 1; }
   #recent li .size { grid-column: 1; grid-row: 2; text-align: left; white-space: normal; }
   #recent button.remove { grid-column: 2; grid-row: 1; }
+  #recent li.watching { display: flex; gap: 10px; }
 }
