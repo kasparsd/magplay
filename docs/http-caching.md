@@ -15,6 +15,10 @@ too.
 | HLS playlists, `init.mp4`, `.m4s` segments and `.vtt` | `no-store` | Made on demand per player session and gone when it closes; a growing playlist and the subtitles change as conversion goes on. |
 | Other APIs (search, Explore/title, torrent description, recent, status, health), `.m3u` playlists | `no-store` | Mutable state, expiring link IDs, keepalive side effects or forwarded-host-dependent links. Explore's existing in-process cache is separate from HTTP caching. |
 
+## Compression
+
+`npm run build` writes Brotli (`.br`) and gzip (`.gz`) copies beside the built scripts and stylesheet (`tools/scripts/compress-assets.mjs`), and `/assets/…` sends the best one the request's `Accept-Encoding` allows, with `Vary: Accept-Encoding` and a separate ETag per encoding. Nothing is compressed per request. Browsers ask for Brotli only over HTTPS, so plain HTTP gets gzip. HTML pages, API responses and media are sent uncompressed. `npm run dev` skips the step and serves the files as built.
+
 ## Security headers
 
 Every response, including the metrics port, carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (the back links read the same-origin referrer) and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment, USB, serial and Bluetooth. HTML pages add a `Content-Security-Policy` that allows only this origin (plus `blob:` for media and workers and `'wasm-unsafe-eval'` for the browser remux encoders), no inline script or style, `object-src 'none'`, `base-uri 'none'` and `frame-ancestors 'none'`. Raw files and tar downloads send `Content-Security-Policy: sandbox; default-src 'none'`, so a torrent's own `.html` or `.svg` opened directly cannot run script on the app's origin, while `<video>` playback is unaffected. Pages also send `Speculation-Rules: "/speculation-rules.json"`, a prefetch rule limited to the page routes. A reverse proxy must pass these headers through, and a proxy that injects scripts or styles into pages will be blocked by the policy. Anything the client starts loading from another origin fails under the policy, which is intended. `Connection-Allowlist` is not used: it is Chrome-only.
@@ -60,7 +64,7 @@ serving old code that imports the previous release's chunks.
 The page routes (`/play/…`, `/t/…`) live in Node, so let Node serve the pages. A
 frontend may serve `dist/client/assets/` itself, with `no-cache` for files without a
 hash (`search.js`, `style.css`) and `public, max-age=31536000, immutable` for
-`[name]-[HASH]` files, and proxy everything else to Node. Deploy the frontend and backend together. No Node/proxy speedup has been
+`[name]-[HASH]` files, and proxy everything else to Node. The `.gz` and `.br` copies beside them suit Nginx's `gzip_static` and `brotli_static`. Deploy the frontend and backend together. No Node/proxy speedup has been
 benchmarked.
 
 See also the README's [reverse proxy notes](../README.md#troubleshooting) and

@@ -3,8 +3,9 @@
 // under content-hashed names.
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { FileNotFoundError, route, sendCached, serveFile } from '@magplay/http-kit'
+import { acceptsEncoding, FileNotFoundError, route, sendCached, serveFile } from '@magplay/http-kit'
 import type { Handler, Route } from '@magplay/http-kit'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = { '.js': 'text/javascript', '.css': 'text/css' }
 /** Shared chunks, named by esbuild's `[name]-[hash]`; never client sources, tests or source maps. */
@@ -13,6 +14,22 @@ const CHUNK = /^[\w-]+-[A-Z0-9]{8}\.js$/
 const ENTRY = /^[a-z]+\.(?:js|css)$/
 /** A hashed URL never changes content, so any cache may keep it for good. */
 const IMMUTABLE = 'public, max-age=31536000, immutable'
+
+/** The copies `npm run build` writes beside each asset, best first. */
+const ENCODINGS = [['br', '.br'], ['gzip', '.gz']] as const
+
+/** The file to send for an asset: a compressed copy the client accepts, or the file itself. Sets the headers to match. */
+async function encoded (req: IncomingMessage, res: ServerResponse, file: string): Promise<string> {
+  res.setHeader('Vary', 'Accept-Encoding')
+  for (const [encoding, extension] of ENCODINGS) {
+    if (!acceptsEncoding(req, encoding)) continue
+    if (await fs.access(file + extension).then(() => true, () => false)) {
+      res.setHeader('Content-Encoding', encoding)
+      return file + extension
+    }
+  }
+  return file
+}
 
 /**
  * What a page may load: only this server. Blob URLs carry the player's MediaSource and hls.js workers, and the
@@ -58,7 +75,8 @@ export function staticRoutes ({ pagesDir, distDir }: { pagesDir: string, distDir
    * its imports, the new chunk URLs. Read on every request, so a rebuild needs no restart.
    */
   const revalidated = (file: string, type: string): Handler<unknown> => async ({ req, res }) => {
-    const body = await fs.readFile(file, 'utf8').catch(() => { throw new FileNotFoundError('Not found') })
+    const source = type === 'text/html' ? file : await encoded(req, res, file)
+    const body = await fs.readFile(source).catch(() => { throw new FileNotFoundError('Not found') })
     const headers = { 'Content-Type': `${type}; charset=utf-8` }
     sendCached(req, res, body, type === 'text/html'
       ? { ...headers, 'Content-Security-Policy': CONTENT_SECURITY_POLICY, 'Speculation-Rules': '"/speculation-rules.json"' }
@@ -79,11 +97,13 @@ export function staticRoutes ({ pagesDir, distDir }: { pagesDir: string, distDir
       res.writeHead(301, { Location: `/play/${query.get('ih')}/${query.get('idx')}` })
       res.end()
     }),
-    route('GET', '/assets/:name', (ctx) => {
+    route('GET', '/assets/:name', async (ctx) => {
       const { name } = ctx.params
       const file = path.join(distDir, 'assets', name)
       const type = CONTENT_TYPES[path.extname(name)] ?? 'application/octet-stream'
-      if (CHUNK.test(name)) return serveFile(ctx.req, ctx.res, file, `${type}; charset=utf-8`, IMMUTABLE)
+      if (CHUNK.test(name)) {
+        return serveFile(ctx.req, ctx.res, await encoded(ctx.req, ctx.res, file), `${type}; charset=utf-8`, IMMUTABLE)
+      }
       if (ENTRY.test(name)) return revalidated(file, type)(ctx)
       throw new FileNotFoundError('Not found')
     }),

@@ -19,8 +19,17 @@ export function notModified (req: Request, etag: string, modified?: number): boo
   return modified !== undefined && Number.isFinite(since) && Math.floor(modified / 1000) * 1000 <= since
 }
 
+/** Whether `Accept-Encoding` names this encoding with a non-zero quality. */
+export function acceptsEncoding (req: Request, encoding: string): boolean {
+  const header = req.headers['accept-encoding']?.toString() ?? ''
+  return header.split(',').some(part => {
+    const [name = '', ...params] = part.split(';').map(value => value.trim().toLowerCase())
+    return name === encoding && !params.some(param => /^q=0(\.0*)?$/.test(param))
+  })
+}
+
 /** Small, already materialized representations only; never hash torrent/media streams. */
-export function sendCached (req: Request, res: ServerResponse, body: string, headers: OutgoingHttpHeaders, policy = 'private, no-cache'): void {
+export function sendCached (req: Request, res: ServerResponse, body: string | Buffer, headers: OutgoingHttpHeaders, policy = 'private, no-cache'): void {
   const etag = `"${createHash('sha256').update(body).digest('hex')}"`
   const out = { ...headers, 'Cache-Control': policy, ETag: etag }
   if (notModified(req, etag)) {
