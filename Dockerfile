@@ -37,6 +37,7 @@ RUN npm ci
 COPY tsconfig.base.json ./
 COPY apps ./apps
 COPY packages ./packages
+COPY tools/scripts/compress-assets.mjs ./tools/scripts/
 RUN npm run build
 
 # ffmpeg for the `full` image, built to do only what magplay asks of it (packages/playback/src/media.ts): copy or
