@@ -200,12 +200,11 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   const runLoad = createLimiter(() => live().maxLoads, () => { metrics.reject('torrent', 'capacity'); logger.warn('resource.rejected', { resource: 'torrent', reason: 'capacity' }); return new EngineBusyError('Torrent initialization is busy. Try again shortly.') })
   const client = new WebTorrent({
     torrentPort: port,
-    dhtPort: port,
+    dhtPort: 0, // uTP takes the UDP side of the peer port; the DHT uses a port of its own
     dht,
     lsd,
     natUpnp: false, // inside Docker; publish the port in Compose instead
     natPmp: false,
-    utp: false, // uTP would bind the same UDP port as the DHT; peers connect over TCP
   })
   client.on('error', (err: Error) => logger.error('torrent.client.failed', { err }))
 

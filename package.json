@@ -17,6 +17,7 @@
   "scripts": {
     "prestart": "npm run build",
     "start": "node --env-file-if-exists=.env apps/server/src/main.ts",
+    "postinstall": "node tools/scripts/patch-webtorrent.mjs",
     "test": "npm run build && node --test '{apps,packages}/**/*.test.{js,ts}'",
     "test:e2e": "npm run build && playwright test --reporter=line",
     "test:peers": "node --test tests/integration/*.test.js",

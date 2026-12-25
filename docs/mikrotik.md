@@ -66,10 +66,10 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 - The YAML's port mappings are defaults, published on the router IP. Change the router-side ports per install with the app's `firewall-redirects` property, in `router-port:container-port:protocol:name` form, when something on the router already uses 8080 or 6881 (another app, or a second torrent client):
 
 ```routeros
-/app/set magplay firewall-redirects="8081:8080:web,6882:6881,6882:6881/udp:dht"
+/app/set magplay firewall-redirects="8081:8080:web,6882:6881,6882:6881/udp:utp"
 ```
 
-   The container side stays as the image serves it unless you also change `PORT` (web) or `TORRENT_PORT` (peers and DHT) on the environment; a redirect's two sides have to match whatever the container listens on. Keep the `web` name on the HTTP port so the app keeps its `ui-url`.
+   The container side stays as the image serves it unless you also change `PORT` (web) or `TORRENT_PORT` (peers, TCP and uTP) on the environment; a redirect's two sides have to match whatever the container listens on. Keep the `web` name on the HTTP port so the app keeps its `ui-url`.
 - The store entry tracks `edge`. To pin a version, publish a forked store file with a pinned tag and point `app-store-urls` at it. Editing a store entry's YAML in place (`/app/edit magplay yaml`) is documented for blank custom apps and has been reported as rejected for store entries, so it is unverified here. `/app/update` re-pulls and restarts; `auto-update=yes` does it per boot.
 - The indexer is best set on the app's environment, in `service:key=value` form, then restart the app. A value set this way is not stored in `/data` with the saved settings ([cleanup](#cleanup-deletes-settings)), and Settings shows it read-only (more sources can still be added there). An API key set this way is stored in the router configuration. Whether the environment survives `/app/cleanup` is unverified:
 
@@ -143,7 +143,6 @@ Following MikroTik's [container manual](https://manual.mikrotik.com/docs/contain
 - The pull downloads and extracts about 40 MB of layers; with a fast link it took about 20 seconds on the emulated router. The container is added stopped, so start it.
 - `memory-max=402653184` is the 384 MiB limit the memory notes were measured under, hard, in bytes. It kills the container if it passes it. `memory-high` throttles and reclaims instead of killing and may suit a router better; pick from a device run.
 - `logging=yes` sends the server's JSON log to RouterOS's log. `/container/log` (7.20+) keeps the last messages.
-- Starting up logs a `Cannot find module` stack from `utp.cjs`. That is the known, harmless uTP warning ([dependencies](dependencies.md)), not a failure.
 
 ### DNS
 
@@ -161,7 +160,7 @@ The bridge is a routed subnet, so LAN clients may open `http://172.17.0.2:8080/`
 
 A request through such a rule (from outside the router) reached the UI, `/api/debug` and `PATCH /api/settings` on the emulated router.
 
-Peers: outbound connections work through the masquerade rule. Inbound peers and DHT need `6881` forwarded to the container on **both TCP and UDP** from the interface the peers come from, and `TORRENT_PORT` unchanged. Without it, torrents work with fewer peers. For public torrent traffic, see also [the VPN deployment](vpn.md); a VPN on the router is a RouterOS routing matter, not something the container configures.
+Peers: outbound connections work through the masquerade rule. Inbound peers need `6881` forwarded to the container on **both TCP and UDP** from the interface the peers come from, and `TORRENT_PORT` unchanged (the DHT uses a port of its own and needs nothing forwarded). Without it, torrents work with fewer peers. For public torrent traffic, see also [the VPN deployment](vpn.md); a VPN on the router is a RouterOS routing matter, not something the container configures.
 
 The write protection against other websites ([architecture](architecture.md)) compares the page's `Origin` or `Sec-Fetch-Site` with the `Host` it was loaded from, so any address that serves the page works, including the router's NAT address.
 

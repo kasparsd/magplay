@@ -5,6 +5,8 @@ COPY package.json package-lock.json ./
 COPY apps ./apps
 COPY packages ./packages
 RUN find apps packages -type f ! -name package.json -delete
+# Runs after npm install (package.json `postinstall`).
+COPY tools/scripts/patch-webtorrent.mjs ./tools/scripts/
 
 FROM node:24-alpine AS deps
 WORKDIR /app
@@ -13,8 +15,16 @@ COPY --from=manifests /app ./
 # hls.js is bundled into the client at build time, so the runtime never serves it from node_modules.
 # What remains is the current platform's prebuild, stripped, and the one build variant Node loads:
 # published packages also ship other platforms, browser bundles, TypeScript sources and tests.
-RUN npm ci --omit=dev \
- && apk add --no-cache binutils \
+# utp-native is compiled here: it has no arm64 Linux prebuild, and its x64 one is built for glibc and segfaults on
+# musl. A failed build of an optional dependency is silent, hence the require.
+# The headers come with the node image (npm_config_nodedir), and nothing of the toolchain reaches the runtime stages.
+RUN apk add --no-cache binutils python3 make g++ \
+ && export npm_config_nodedir=/usr/local \
+ && npm ci --omit=dev \
+ && npm_config_build_from_source=true npm rebuild utp-native \
+ && node -e "require('utp-native')" \
+ && rm -rf node_modules/utp-native/prebuilds node_modules/utp-native/deps node_modules/utp-native/build/Release/obj.target \
+      node_modules/utp-native/build/Release/.deps node_modules/utp-native/build/Release/utp.a \
  && platform="$(node -p 'process.platform + "-" + process.arch')" \
  && find node_modules -type d -path '*/prebuilds/*' -prune ! -name "$platform" -exec rm -rf {} + \
  && find node_modules -name '*.node' -exec strip --strip-unneeded {} + \
