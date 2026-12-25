@@ -458,6 +458,24 @@ test('an unfinished saved position resumes at once, a little earlier, and offers
   player.dispose()
 })
 
+test('native HLS follows the playlist’s start, and is sought only if it did not', async t => {
+  Object.defineProperty(navigator, 'vendor', { value: 'Apple Computer, Inc.', configurable: true })
+  t.after(() => { Reflect.deleteProperty(navigator, 'vendor') })
+  for (const [startedAt, position] of [[35.2, 35.2], [0, 35]] as const) {
+    const history = fakeHistory({ position: 40, duration: 90, completed: false, at: 1 })
+    const { server, video, player } = setup({ history: history.store })
+    video.canPlayType = () => 'maybe'
+    player.activate()
+    await server.respond('/api/probe/', info)
+    await server.respond('/api/play', { mode: 'remux', reason: 'container', duration: 90, url: '/hls/x/index.m3u8', session: 'x' })
+    await until(player, () => video.src === '/hls/x/index.m3u8')
+    video.currentTime = startedAt
+    video.dispatchEvent(new Event('loadedmetadata'))
+    assert.equal(video.currentTime, position)
+    player.dispose()
+  }
+})
+
 test('Start over plays from the beginning and saves that', async () => {
   const history = fakeHistory({ position: 40, duration: 90, completed: false, at: 1 })
   const { server, player } = setup({ history: history.store })

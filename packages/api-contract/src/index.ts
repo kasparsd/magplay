@@ -212,7 +212,14 @@ export interface ReadWait {
  * (the player's id) adds `wait`, measured over `need` bytes. Polling
  * must not be cached or automatically retried by the transport.
  */
-export type TorrentStatus = { preparation: PlaybackPreparation | null } & ({
+export type TorrentStatus = {
+  preparation: PlaybackPreparation | null
+  /**
+   * Bytes per second the browser has been accepting of the polled session's segments; null while unknown. Behind a
+   * buffering reverse proxy this measures the proxy, so it can read too high.
+   */
+  delivery?: number | null
+} & ({
   loaded: false
   session: SessionStats | null
 } | {

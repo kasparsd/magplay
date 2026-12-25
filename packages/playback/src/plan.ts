@@ -2,8 +2,11 @@
 // playlist up front, so every ffmpeg run must cut the same segments wherever it starts: copied video is cut on
 // keyframes from the file's index, transcoded video on keyframes ffmpeg forces at fixed times.
 
-/** Target segment length in seconds. Copied video makes longer segments where keyframes are further apart. */
-export const SEGMENT_SECONDS = 6
+/**
+ * Target segment length in seconds, kept short because a segment has to arrive whole before anything plays, which
+ * on a slow link is most of the wait. Copied video makes longer segments where keyframes are further apart.
+ */
+export const SEGMENT_SECONDS = 4
 /** Times closer than this are the same instant (Matroska stores milliseconds; tfdt rounds to the track timescale). */
 export const TIME_TOLERANCE = 0.02
 /**
@@ -82,10 +85,12 @@ export interface PlaylistOptions {
   /** VOD: the whole file is listed. Otherwise an EVENT playlist that grows, ended once conversion finished. */
   vod: boolean
   ended: boolean
+  /** Where the player should begin, in seconds on the file's timeline; unset or 0 means the beginning. */
+  start?: number
 }
 
 /** The media playlist: an fMP4 init section and seg_<n>.m4s entries. */
-export function renderPlaylist ({ starts, end, vod, ended }: PlaylistOptions): string {
+export function renderPlaylist ({ starts, end, vod, ended, start = 0 }: PlaylistOptions): string {
   const durations = starts.map((t, i) => Math.max(0, (starts[i + 1] ?? end) - t))
   const target = Math.max(1, Math.ceil(Math.max(0, ...durations)))
   return [
@@ -95,6 +100,8 @@ export function renderPlaylist ({ starts, end, vod, ended }: PlaylistOptions): s
     '#EXT-X-MEDIA-SEQUENCE:0',
     `#EXT-X-PLAYLIST-TYPE:${vod ? 'VOD' : 'EVENT'}`,
     '#EXT-X-INDEPENDENT-SEGMENTS',
+    // Native HLS loads from here, instead of fetching segment 0 before the page can seek
+    ...(start > 0 ? [`#EXT-X-START:TIME-OFFSET=${start.toFixed(6)},PRECISE=YES`] : []),
     '#EXT-X-MAP:URI="init.mp4"',
     ...durations.flatMap((d, i) => [`#EXTINF:${d.toFixed(6)},`, `seg_${i}.m4s`]),
     ...(vod || ended ? ['#EXT-X-ENDLIST'] : []),

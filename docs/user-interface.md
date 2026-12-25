@@ -102,6 +102,7 @@ The step being waited on is also marked as the current one; none is when the wai
 | Conversion is too slow | recent conversion speed stayed below the playback speed, with little prepared | | other release |
 | Converting video / Preparing the stream / Repackaging in this browser | nothing playable is prepared yet | | the server, after 10 s of in-browser repackaging |
 | Converting up to 1:20 | a seek waits for a growing playlist to reach it | converted share of the way | |
+| Connection is too slow | prepared video isn’t buffered yet, and the server measured it reaching this device slower than playback needs | | other release |
 | Loading into the browser | prepared video isn’t buffered yet, or the whole file is on the server | | |
 | Playback is waiting | status is out of date, or nothing identifies the cause | | |
 

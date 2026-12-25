@@ -17,6 +17,7 @@ import { HttpError, toHttpError } from './http/errors.ts'
 import { json } from './http/request.ts'
 import { apiRoutes } from './http/routes.ts'
 import { SECURITY_HEADERS, staticRoutes } from './http/static.ts'
+import { createDelivery } from './services/delivery.ts'
 import { createExplore } from './services/explore.ts'
 import { createHistory } from './services/history.ts'
 import { createPlay } from './services/play.ts'
@@ -65,6 +66,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
 
   let detectedEncoders: string[] = []
   const tabs = createTabs(() => hls)
+  const delivery = createDelivery()
   const hls = createHlsSessions({
     dir: path.join(boot.cacheDir, 'hls'),
     logger: log.child({ component: 'hls' }),
@@ -73,7 +75,10 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       const c = current()
       return { ffmpegPath: c.ffmpegPath, maxSessions: c.maxHlsSessions, hlsMaxBytes: c.hlsMaxBytes, minFreeBytes: c.minFreeBytes, transcodeMaxHeight: c.transcodeMaxHeight, transcodeEncoder: c.transcodeEncoder, vaapiDevice: c.vaapiDevice, detectedEncoders }
     },
-    onStop: tabs.forget,
+    onStop: id => {
+      tabs.forget(id)
+      delivery.forget(id)
+    },
     ...(spawnProcess && { spawnProcess }),
   })
   const media = createMediaTools({
@@ -147,7 +152,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       json(res, closing ? 503 : 200, { ok: !closing, uptimeS: Math.round((Date.now() - startedAt) / 1000) })
     }),
     ...staticRoutes({ pagesDir, distDir }),
-    ...apiRoutes({ engine, hls, tabs, play, search, history, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
+    ...apiRoutes({ engine, hls, delivery, tabs, play, search, history, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
   ])
 
   async function handle (req: IncomingMessage, res: ServerResponse): Promise<void> {

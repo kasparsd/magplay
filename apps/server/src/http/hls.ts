@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import { FileNotFoundError } from '@magplay/http-kit'
 import type { HlsSessions } from '@magplay/playback'
+import type { Delivery } from '../services/delivery.ts'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
@@ -14,17 +15,17 @@ function send (res: ServerResponse, type: string, body: string | Buffer): void {
   res.end(body)
 }
 
-export async function serveHls (req: IncomingMessage, res: ServerResponse, sessions: HlsSessions, id: string, file: string): Promise<void> {
+export async function serveHls (req: IncomingMessage, res: ServerResponse, sessions: HlsSessions, delivery: Delivery, id: string, file: string): Promise<void> {
   const left = new AbortController()
   res.on('close', () => left.abort())
   try {
-    await respond(req, res, sessions, id, file, left.signal)
+    await respond(req, res, sessions, delivery, id, file, left.signal)
   } catch (err) {
     if (!left.signal.aborted) throw err // hls.js gave up on the request (a seek, or the page closed): nothing to answer
   }
 }
 
-async function respond (req: IncomingMessage, res: ServerResponse, sessions: HlsSessions, id: string, file: string, signal: AbortSignal): Promise<void> {
+async function respond (req: IncomingMessage, res: ServerResponse, sessions: HlsSessions, delivery: Delivery, id: string, file: string, signal: AbortSignal): Promise<void> {
   if (file === 'index.m3u8') return send(res, 'application/vnd.apple.mpegurl', await sessions.playlist(id, signal))
   if (file === 'init.mp4') return send(res, 'video/mp4', await fs.promises.readFile(await sessions.init(id, signal)))
   const sub = /^sub_(\d+)\.vtt$/.exec(file)
@@ -39,6 +40,7 @@ async function respond (req: IncomingMessage, res: ServerResponse, sessions: Hls
     res.end()
     return
   }
+  delivery.track(id, res)
   for (const f of files) await pipeline(fs.createReadStream(f), res, { end: false, signal })
   res.end()
 }

@@ -404,6 +404,13 @@ seeking gets slow. Links in `.m3u` files honour
 `X-Forwarded-Proto`/`X-Forwarded-Host`. For the full caching/proxy policy see
 [docs/http-caching.md](docs/http-caching.md).
 
+**Slow over WireGuard or mobile data:** run the connection test in Settings →
+Debug on that device. If it shows a speed below the file's bitrate (the wait
+panel names both), the link is the limit: choose a smaller release. If pages
+open but the test and videos stay at zero, large packets are being lost. Set
+`MTU = 1280` in the `[Interface]` section of the WireGuard configuration on
+both ends, reconnect and test again.
+
 **VPN:** magplay makes torrent connections from the server. An optional
 [Gluetun deployment](docs/vpn.md) routes its public torrent traffic through a
 VPN while keeping the web UI accessible locally. See the
