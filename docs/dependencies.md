@@ -5,7 +5,7 @@ to exact versions.
 
 | Package | Version | Purpose | Maintainers |
 |---|---|---|---|
-| [`webtorrent`](https://github.com/webtorrent/webtorrent) | 3.0.21 | Torrent client (DHT, trackers, TCP) | WebTorrent project: Feross Aboukhadijeh, Mathias Buus, Diego Rodríguez Baquero, Alex (alxhotel) and others |
+| [`webtorrent`](https://github.com/webtorrent/webtorrent) | 3.0.21 | Torrent client (DHT, trackers, TCP and uTP), patched to dial TCP first | WebTorrent project: Feross Aboukhadijeh, Mathias Buus, Diego Rodríguez Baquero, Alex (alxhotel) and others |
 | [`parse-torrent`](https://github.com/webtorrent/parse-torrent) | 11.0.24 | Parse magnets and .torrent files (also used inside webtorrent) | WebTorrent project |
 | [`fast-xml-parser`](https://github.com/NaturalIntelligence/fast-xml-parser) | 5.11.2 | Torznab XML | Amit Gupta (NaturalIntelligence) |
 | [`hls.js`](https://github.com/video-dev/hls.js) | 1.7.3 | HLS playback in Firefox/Chrome, bundled into the client | video-dev: Rob Walch, Tom Jenkinson, Guillaume du Pontavice |
@@ -28,7 +28,14 @@ project (feross, mafintosh, jhiesey, ThaUnknown…) and common Node utilities.
   tracker in `EXTRA_TRACKERS` still announces but never gets WebRTC peers.
   Peers connect over TCP and UDP only. Restoring WebRTC means deleting the
   workspace and allowing `node-datachannel`'s install script again.
-- uTP is turned off (it would share the DHT's UDP port), so `utp-native` prints
-  a harmless "Cannot find module" warning at startup on Linux.
+- `utp-native` (C++ `libutp`) carries uTP, which listens on the UDP side of
+  `TORRENT_PORT`; the DHT takes a random port. The Docker image compiles it:
+  there is no arm64 Linux prebuild, and the x64 one segfaults on musl.
+
+WebTorrent dials uTP first and tries TCP only after four failures, about 40 s
+later. `tools/scripts/patch-webtorrent.mjs` runs after `npm install` and turns
+that round: TCP first, then uTP and TCP in turns, four attempts in all. It
+fails the install if an upgrade changes the code it replaces, and
+`tests/integration/utp.test.js` covers both transports.
 
 See also the README's [Development](../README.md#development) section.

@@ -107,7 +107,7 @@ services:
     ports:
       - "3382:8080"
       - "6881:6881/tcp"   # torrent peers
-      - "6881:6881/udp"   # DHT
+      - "6881:6881/udp"   # peers over uTP
     environment:
       CACHE_MAX_GB: "50"
       # To search by name, add one or more indexers you have set up:
@@ -245,7 +245,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `CACHE_DIR` | `./data` | Torrent data (`torrents/<infohash>/`) and HLS sessions (`hls/`). The Docker image overrides this to `/data`. |
 | `CACHE_MAX_GB` | `50` | The data of least-recently-used torrents is deleted above this (checked every minute; torrents in use are kept) |
 | `MIN_FREE_GB` | `1` | Torrent data is also deleted to keep this much, and up to 1 GB more, free on the cache's disk; video conversions stop below it |
-| `TORRENT_PORT` | `6881` | TCP (peers) and UDP (DHT). Publish both in Compose. |
+| `TORRENT_PORT` | `6881` | Peers over TCP and, on UDP, over uTP. Publish both in Compose. The DHT uses a random UDP port of its own, which needs no publishing. |
 | `EXTRA_TRACKERS` | none | Comma-separated tracker URLs (`udp:`, `http(s):`, `ws(s):`) added to every public torrent. BitMagnet magnets often have none, so peer discovery then relies on DHT; a list such as [ngosang/trackerslist](https://github.com/ngosang/trackerslist) helps. Each tracker sees your address and the info hash of what you open, so choose them yourself. A torrent flagged private never gets them; a magnet link can't say, so it does until its metadata shows otherwise, and a `torrent.private.extra_trackers` warning is logged then. |
 | `METADATA_TIMEOUT_S` | `60` | Give up fetching a torrent's file list after this |
 | `IDLE_TORRENT_MIN` | `30` | Unload torrents nobody has streamed or watched for this long (data stays on disk) |
