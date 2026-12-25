@@ -1,6 +1,7 @@
 /* Fields (where you type or pick a value) have a strong border and no fill. Buttons (what you press) are a flat fill
    with a visible border. No shadows. Both are at least var(--target) tall. */
-input:not([type="range"], [type="radio"], [type="checkbox"]), select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: var(--radius); padding: 0 12px; min-height: var(--target); }
+/* Never under 16px: iOS zooms the page into a focused field with smaller text, and leaves it zoomed. */
+input:not([type="range"], [type="radio"], [type="checkbox"]), select, textarea { font: inherit; font-size: max(1rem, 16px); color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: var(--radius); padding: 0 12px; min-height: var(--target); }
 textarea { padding-block: 10px; }
 
 /* `.button` on a <details> styles its summary, not the box around its menu.

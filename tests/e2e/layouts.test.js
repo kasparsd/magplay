@@ -27,6 +27,13 @@ async function expectReachable (page, locator, label) {
   }), { message: `${label} is reachable` }).toBe(true)
 }
 
+/** iOS zooms the page into a focused field with text under 16px. */
+const expectNoFocusZoom = async (page, label) => {
+  const small = await page.locator('input:not([type="range"], [type="radio"], [type="checkbox"]), select, textarea')
+    .evaluateAll(fields => fields.filter(f => parseFloat(getComputedStyle(f).fontSize) < 16).map(f => f.id || f.name || f.type))
+  expect(small, `${label}: fields that would zoom on focus`).toEqual([])
+}
+
 /** A page wider than the screen makes a phone zoom out or scroll sideways, and moves sticky bars off screen. */
 const expectNoOverflow = (page, label) =>
   expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - Math.round(visualViewport.width)), { message: `${label}: no wider than the screen` }).toBeLessThanOrEqual(0)
@@ -42,11 +49,12 @@ for (const [name, use] of Object.entries(layouts)) {
         ['search', `${app.origin}/?q=fixtures`, 'text=Playback fixtures'],
         ['explore', `${app.origin}/explore`, '.topbar .status-button'],
         ['torrent', app.torrent, 'li.file'],
-        ['settings', `${app.origin}/settings`, '#savebar-save >> visible=false'],
+        ['settings', `${app.origin}/settings`, '#settings-body select'],
       ]) {
         await page.goto(url)
         await page.locator(ready).first().waitFor({ state: 'attached' })
         await expectNoOverflow(page, label)
+        await expectNoFocusZoom(page, label)
         await shot(page, testInfo, label)
       }
       await page.locator('#row-setting-content-showAdult label').first().click()

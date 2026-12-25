@@ -1,0 +1,29 @@
+/* Touch devices: the controls behave like an app's, the content stays a web page's. Imported last, to win ties. */
+
+/* Taps are taps: no double-tap zoom. Named on the controls too, as a scrolling menu or dialog doesn't take it from
+   <html> in every browser. Pinch zoom still works. */
+html, a, button, input, select, textarea, label, summary { touch-action: manipulation; }
+/* A phone turned sideways keeps the text size */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* A held or double-tapped control selects no text. Names, errors, logs and facts can still be selected, and links in
+   menus keep the long-press callout. */
+button, details.menu > summary, #details > summary, .button:not(details), .topbar a, .seg, .filter-options label, .chrome { -webkit-user-select: none; user-select: none; }
+a.button, .topbar a, .chrome .pill-link { -webkit-touch-callout: none; }
+/* Scrolling to the end of a menu doesn't carry on into the page */
+.menu-items { overscroll-behavior: contain; }
+
+@media (pointer: coarse) {
+  /* Small targets grow to a comfortable size */
+  :is(.menu-items, .chrome .menu-items) > :is(a, button) { min-height: var(--target); align-content: center; }
+  a.play { width: var(--target); height: var(--target); }
+  #recent button.remove { min-width: var(--target); min-height: var(--target); }
+  details.file-menu > summary { display: grid; place-items: center; min-width: var(--target); min-height: var(--target); }
+  details.others > summary, .live details > summary, .resource-groups summary { padding-block: var(--space-3); }
+  .snack button, .snack button.action, #stage .resumed .button { min-width: var(--target); min-height: var(--target); }
+  /* Buttons on a video card and the lone back and home links: a taller area to tap, without growing them */
+  #overlay .card .button, .back a, .brand { position: relative; }
+  #overlay .card .button::after, .back a::after, .brand::after { content: ""; position: absolute; inset: calc(-1 * var(--touch-slop) - 1px) 0; }
+  /* Copy links sit inside a line of text: a taller area to tap, without moving the line */
+  button.copy:not(.menu-items > button) { position: relative; }
+  button.copy:not(.menu-items > button)::after { content: ""; position: absolute; inset: calc(-1 * var(--touch-slop)) 0; }
+}

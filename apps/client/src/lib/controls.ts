@@ -40,7 +40,8 @@ export const optionalNote = (def: SettingDef | ItemFieldDef): Child =>
 const text = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 
 function textInput (def: Field & { type: 'text' | 'url' }, value: unknown, ctx: ControlContext): HTMLInputElement {
-  const input = el('input', { id: ctx.id, type: def.type === 'url' ? 'url' : 'text', value: text(value), disabled: !!ctx.disabled, spellcheck: false, autocomplete: 'off' })
+  const input = el('input', { id: ctx.id, type: def.type === 'url' ? 'url' : 'text', value: text(value), disabled: !!ctx.disabled, spellcheck: false, autocomplete: 'off', autocapitalize: 'none' })
+  input.setAttribute('autocorrect', 'off')
   input.setAttribute('aria-label', ctx.label)
   if (!ctx.disabled && def.placeholder) input.placeholder = def.placeholder
   input.addEventListener('input', () => ctx.onChange?.(input.value, false))
