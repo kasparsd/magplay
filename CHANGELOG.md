@@ -1,5 +1,15 @@
 # magplay
 
+## 0.9.1
+
+### Patch
+
+- On phones and tablets, tapping a field no longer zooms the page on iOS, double taps don't zoom, small controls are easier to tap, and holding a button no longer selects its text.
+- The Docker Compose examples now send smaller network packets, so watching over WireGuard works without changing its settings when the browser connects straight to magplay. To get this in an existing setup, copy the `sysctls` and `networks` lines from the README's quick start. Behind a reverse proxy, set `MTU = 1280` on the WireGuard connection instead.
+- magplay now also connects to peers over uTP, so it can reach peers that don't accept TCP. Publish both TCP and UDP for the torrent port, as the Compose examples already do.
+- Pages load less data: scripts and styles are now sent compressed, which makes the audio conversion downloads about 75% smaller.
+- Videos the server repackages start sooner on a slow connection, such as a phone on mobile data over WireGuard: less has to load before the first frame, and resuming in Safari no longer loads the beginning first. When the connection is slower than the video needs, the player says so and shows both speeds.
+
 ## 0.9.0
 
 ### Minor
