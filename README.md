@@ -120,9 +120,16 @@ services:
     volumes:
       - magplay_data:/data
       - /run/avahi-daemon:/run/avahi-daemon:ro   # optional: .local names in source URLs
+    sysctls:
+      net.ipv4.tcp_mtu_probing: "1"
 
 volumes:
   magplay_data:
+
+networks:
+  default:
+    driver_opts:
+      com.docker.network.driver.mtu: "1280"   # small packets, so WireGuard needs no tuning
 ```
 
 Start it:
@@ -407,9 +414,11 @@ seeking gets slow. Links in `.m3u` files honour
 **Slow over WireGuard or mobile data:** run the connection test in Settings →
 Debug on that device. If it shows a speed below the file's bitrate (the wait
 panel names both), the link is the limit: choose a smaller release. If pages
-open but the test and videos stay at zero, large packets are being lost. Set
+open but the test and videos stay at zero, large packets are being lost. The
+[quick start](#quick-start)'s network settings avoid that when the browser
+connects straight to magplay. With a reverse proxy, Gluetun or no Docker, set
 `MTU = 1280` in the `[Interface]` section of the WireGuard configuration on
-both ends, reconnect and test again.
+either end instead, reconnect and test again.
 
 **VPN:** magplay makes torrent connections from the server. An optional
 [Gluetun deployment](docs/vpn.md) routes its public torrent traffic through a

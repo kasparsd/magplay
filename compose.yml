@@ -34,6 +34,9 @@ services:
       - magplay_data:/data
       # The host's avahi-daemon resolves .local (mDNS) names in source URLs; harmless where avahi isn't installed
       - /run/avahi-daemon:/run/avahi-daemon:ro
+    # When a VPN still drops large packets on the way to a browser, send smaller ones after a few seconds instead of stalling
+    sysctls:
+      net.ipv4.tcp_mtu_probing: "1"
     # Uncomment for hardware transcoding: GPU device access (VAAPI/NVENC/QSV) and driver libraries on the host
     # devices:
     #   - /dev/dri:/dev/dri
@@ -144,6 +147,9 @@ networks:
   observability:
     internal: true
   default:
+    # Small enough for WireGuard and mobile links that silently drop larger packets, which leaves videos stuck at zero
+    driver_opts:
+      com.docker.network.driver.mtu: "1280"
     ipam:
       # Docker fell back to 172.30.0.0/24 on a host with many networks, which hid the LAN (and BitMagnet); pin a rarely used range
       config:

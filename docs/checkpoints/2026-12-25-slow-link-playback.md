@@ -20,6 +20,16 @@ The server was never the wait. Changes: segments of at least 4 s instead of 6 s,
 
 With the link at 30 Mbit/s, dropping WireGuard packets over 1400 bytes left `/health` at 2 ms while the speed test and a 54 KB script received nothing. A tunnel MTU of 1280 restored full speed (3.4 MB/s) on the same path. The same setup without drops, only fragmented by a 1400-byte path, ran at full speed.
 
+Lowering the MTU on one end is enough, because each end tells the other the largest TCP segment it accepts. The Compose examples therefore set the container network to 1280, with MTU probing as a fallback for smaller paths. The README quick start (with the `magplay-core:edge` image), over the same broken tunnel:
+
+| Compose file | Speed test |
+| --- | --- |
+| Before | nothing received |
+| `net.ipv4.tcp_mtu_probing: "1"` only | first byte after 6.5 s |
+| With the 1280 network as well | first byte after 4 ms, 3.4 MB/s |
+
+A reverse proxy ends the browser's connection itself, so these settings don't reach it, and a container that shares Gluetun's network doesn't get them.
+
 ## Not checked
 
 - The reported server and phone: the address is private, so which of the two causes applied there is unknown.
