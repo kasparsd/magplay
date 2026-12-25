@@ -118,6 +118,31 @@ test('an incomplete file alone never makes the download the delay', () => {
   assert.equal(explainPlayback(signals({ decision: direct, buffer: 8, status: partial({ session: null }) }))?.key, 'waiting')
 })
 
+test('a connection measured slower than the file needs is named, and only then', () => {
+  const decision = { mode: 'remux' as const, reason: 'Container', duration: 90, url: '/hls/s/index.m3u8', session: 's', growing: false, subtitles: [] }
+  const ready = session({ readyUntil: 42, speed: 5 })
+  const explain = (delivery: number | null, over: Partial<PlaybackSignals> = {}) =>
+    explainPlayback(signals({ ...sized, decision, status: { ...status({ session: ready }), delivery }, ...over }))!
+  const slow = explain(770_000)
+  assert.equal(slow.key, 'link-slow')
+  assert.equal(slow.title, 'Connection is too slow')
+  assert.equal(slow.evidence, '770 KB/s to this device · needs 1.1 MB/s')
+  assert.deepEqual(values(slow)[2], ['browser', '0.7× real time', 'slow'])
+  assert.deepEqual(slow.facts.find(([name]) => name === 'Sent to this device'), ['Sent to this device', '770 KB/s'])
+  assert.deepEqual(slow.actions, ['release'])
+
+  const fast = explain(3_000_000)
+  assert.equal(fast.key, 'browser')
+  assert.equal(fast.evidence, '42 s ready · 3.0 MB/s to this device')
+  const unknown = explain(null)
+  assert.equal(unknown.key, 'browser')
+  assert.equal(unknown.evidence, '42 s of video is ready on the server')
+  // Nothing to compare with: no duration, or a transcode whose bitrate differs from the file's
+  assert.equal(explain(770_000, { duration: 0 }).key, 'browser')
+  assert.equal(explain(770_000, { decision: { ...decision, mode: 'transcode' } }).key, 'browser')
+  assert.equal(explain(770_000, { waitingMs: 500 }).key, 'brief')
+})
+
 test('direct playback keeps the conversion step and says it is not needed', () => {
   const model = explainPlayback(signals({ ...sized, decision: direct, status: partial({ session: null }) }))!
   assert.deepEqual(values(model)[1], ['convert', 'not needed', ''])

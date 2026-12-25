@@ -12,7 +12,7 @@ import { TIMELINE_OFFSET } from './media.ts'
 import { fragment, initSegment } from './test-helpers.ts'
 
 const info = { duration: 60, startTime: 0, video: { codec: 'h264' }, audio: [], subtitles: [{ index: 0, codec: 'subrip', language: null, title: null, text: true }] }
-/** A keyframe every 2 s: the plan cuts segments at 0, 6, 12 … 54. */
+/** A keyframe every 2 s: the plan cuts segments at 0, 4, 8 … 56. */
 const keyframes = Array.from({ length: 30 }, (_, i) => i * 2)
 
 class FakeProcess extends EventEmitter {
@@ -97,9 +97,24 @@ test('the playlist lists every planned segment up front, on the file timeline', 
   const { s } = start()
   const playlist = await hls.playlist(s.id)
   assert.match(playlist, /#EXT-X-PLAYLIST-TYPE:VOD/)
-  assert.equal(playlist.match(/^seg_\d+\.m4s$/gm)?.length, 10)
+  assert.equal(playlist.match(/^seg_\d+\.m4s$/gm)?.length, 15)
   assert.match(playlist, /#EXT-X-ENDLIST/)
   await assert.rejects(hls.playlist('nope'), HlsNotFoundError)
+})
+
+test('the playlist of a whole file names where the session started, inside the duration', async t => {
+  const { hls, start } = await setup(t)
+  const offset = async (options: Partial<StartOptions>) => {
+    const { s } = start(options)
+    hls.touch(s.id, 40) // later polls don't move it
+    const playlist = await hls.playlist(s.id)
+    hls.stop(s.id)
+    return /#EXT-X-START:TIME-OFFSET=([\d.]+),PRECISE=YES/.exec(playlist)?.[1]
+  }
+  assert.equal(await offset({ start: 21.5 }), '21.500000')
+  assert.equal(await offset({ start: 21.5, mode: 'transcode' }), '21.500000')
+  assert.equal(await offset({ start: 90 }), '59.000000')
+  assert.equal(await offset({ start: 0 }), undefined)
 })
 
 test('fragments are published as whole segments once ffmpeg has passed the next boundary', async t => {
@@ -107,88 +122,88 @@ test('fragments are published as whole segments once ffmpeg has passed the next 
   const { s, proc } = start()
   const init = hls.init(s.id)
   const first = hls.segment(s.id, 0)
-  proc.send(0, 2, 4)
+  proc.send(0, 2)
   await tick()
   assert.equal(hls.stats(s).ready.length, 0) // segment 0 could still grow
-  proc.send(6)
+  proc.send(4)
   await tick()
-  assert.equal(await read(await first), 3 * F)
+  assert.equal(await read(await first), 2 * F)
   assert.ok((await fs.stat(await init)).size > 0)
   hls.touch(s.id, 1)
-  assert.deepEqual(hls.stats(s).ready, [[0, 6]])
-  assert.equal(hls.stats(s).readyUntil, 6)
-  assert.equal(hls.stats(s).produced, 6)
+  assert.deepEqual(hls.stats(s).ready, [[0, 4]])
+  assert.equal(hls.stats(s).readyUntil, 4)
+  assert.equal(hls.stats(s).produced, 4)
 })
 
 test('a segment far ahead restarts ffmpeg one keyframe early and drops that warm-up; a near one waits', async t => {
   const { hls, start, procs, last } = await setup(t)
   const { s, proc } = start()
-  proc.send(0, 2, 4, 6)
+  proc.send(0, 2, 4)
   await tick()
-  // Segment 1 (6–12) is right behind the running ffmpeg: no restart
+  // Segment 1 (4–8) is right behind the running ffmpeg: no restart
   const near = hls.segment(s.id, 1)
   near.catch(() => {}) // hls.js aborts this request when it seeks; here it is left waiting until close
   assert.equal(procs.length, 1)
-  // Segment 7 starts at 42, well past it: restart, seeking to the keyframe at 40 (+ margin)
-  const far = hls.segment(s.id, 7)
+  // Segment 10 starts at 40, well past it: restart, seeking to the keyframe at 38 (+ margin)
+  const far = hls.segment(s.id, 10)
   assert.equal(procs.length, 2)
   assert.deepEqual(proc.signals, ['SIGKILL'])
-  assert.ok(Math.abs(last().seek - 40.15) < 1e-9, String(last().seek))
-  last().send(40, 42, 44, 46, 48)
+  assert.ok(Math.abs(last().seek - 38.15) < 1e-9, String(last().seek))
+  last().send(38, 40, 42, 44)
   await tick()
-  assert.equal(await read(await far), 3 * F) // 42, 44, 46; the warm-up fragment at 40 isn't part of any segment
-  assert.deepEqual(hls.stats(s).ready, [[0, 6], [42, 48]])
-  // The warm-up's own segment (36–42) wasn't covered from its start, so it isn't published
+  assert.equal(await read(await far), 2 * F) // 40, 42; the warm-up fragment at 38 isn't part of any segment
+  assert.deepEqual(hls.stats(s).ready, [[0, 4], [40, 44]])
+  // The warm-up's own segment (36–40) wasn't covered from its start, so it isn't published
   const files = await fs.readdir(path.join(s.dir, 'run1'))
-  assert.equal(files.filter(f => f.endsWith('.m4s')).length, 4) // 42, 44, 46 published and 48 still being written
+  assert.equal(files.filter(f => f.endsWith('.m4s')).length, 3) // 40, 42 published and 44 still being written
 })
 
 test('a segment already published is served without ffmpeg, and seeking back to it never restarts', async t => {
   const { hls, start, procs } = await setup(t)
   const { s, proc } = start()
-  proc.send(0, 2, 4, 6, 8, 10, 12)
+  proc.send(0, 2, 4, 6, 8)
   await tick()
-  assert.equal((await hls.segment(s.id, 0)).length, 3)
-  assert.equal((await hls.segment(s.id, 1)).length, 3)
+  assert.equal((await hls.segment(s.id, 0)).length, 2)
+  assert.equal((await hls.segment(s.id, 1)).length, 2)
   assert.equal(procs.length, 1)
-  await assert.rejects(hls.segment(s.id, 10), HlsNotFoundError)
+  await assert.rejects(hls.segment(s.id, 15), HlsNotFoundError)
 })
 
 test('a constant start-time skew from audio priming is learned from the first fragment and taken off every one', async t => {
   const { hls, start } = await setup(t)
   const { s, proc } = start()
   // 40 ms early: without the correction, each segment's opening keyframe would land in the segment before
-  proc.send(...[0, 2, 4, 6, 8, 10, 12].map(t => t - 0.04))
+  proc.send(...[0, 2, 4, 6, 8].map(t => t - 0.04))
   await tick()
-  assert.equal((await hls.segment(s.id, 0)).length, 3)
-  assert.equal((await hls.segment(s.id, 1)).length, 3)
-  assert.deepEqual(hls.stats(s).ready, [[0, 12]])
+  assert.equal((await hls.segment(s.id, 0)).length, 2)
+  assert.equal((await hls.segment(s.id, 1)).length, 2)
+  assert.deepEqual(hls.stats(s).ready, [[0, 8]])
 })
 
 test('a keyframe the index got wrong is covered by the fragment that spans it', async t => {
   const { hls, start } = await setup(t)
   const { s, proc } = start()
-  proc.send(0, 2, 4, 5, 13) // no fragment starts between 6 and 12: the one from 5 runs past 6
+  proc.send(0, 2, 3, 9) // no fragment starts between 4 and 8: the one from 3 runs past 4
   await tick()
   const zero = await hls.segment(s.id, 0)
-  assert.equal(zero.length, 4)
-  assert.deepEqual(await hls.segment(s.id, 1), [zero[3]])
+  assert.equal(zero.length, 3)
+  assert.deepEqual(await hls.segment(s.id, 1), [zero[2]])
 })
 
 test('a run that reaches the end of the file publishes the last segment, and later requests restart ffmpeg', async t => {
   const { hls, start, procs, last } = await setup(t)
   const { s } = start({ start: 50 })
   assert.equal(hls.stats(s).ready.length, 0)
-  assert.ok(Math.abs(last().seek - 46.15) < 1e-9) // segment 8 (48–54), keyframe before it at 46
+  assert.ok(Math.abs(last().seek - 46.15) < 1e-9) // segment 12 (48–52), keyframe before it at 46
   last().send(46, 48, 50, 52, 54, 56, 58)
   await last().finish()
   assert.deepEqual(hls.stats(s).ready, [[48, 60]])
   assert.equal(hls.stats(s).running, false)
   const earlier = hls.segment(s.id, 2)
   assert.equal(procs.length, 2)
-  last().send(10, 12, 14, 16, 18)
+  last().send(6, 8, 10, 12)
   await tick()
-  assert.equal((await earlier).length, 3)
+  assert.equal((await earlier).length, 2)
 })
 
 test('waiting requests fail when ffmpeg fails, and cancelling one stops only that wait', async t => {
@@ -230,7 +245,7 @@ test('ffmpeg pauses far ahead of the player and of the last segment asked for, a
   assert.equal(s.paused, false)
   hls.touch(s.id, 0)
   assert.equal(s.paused, true)
-  hls.segment(s.id, 50).catch(() => {}) // 300–306: hls.js is buffering there, so ffmpeg must keep going
+  hls.segment(s.id, 75).catch(() => {}) // 300–304: hls.js is buffering there, so ffmpeg must keep going
   assert.equal(s.paused, false)
   hls.stop(s.id)
   assert.deepEqual(proc.signals, ['SIGSTOP', 'SIGCONT', 'SIGSTOP', 'SIGCONT', 'SIGKILL'])
@@ -277,13 +292,13 @@ test('an unavailable configured encoder falls back to libx264 and warns once', a
 test('the disk budget evicts segments far from the player first, then stops the producer with a useful failure', async t => {
   const { hls, live, start } = await setup(t)
   const { s, proc } = start({ info: { ...info, duration: 600 }, keyframes: Array.from({ length: 300 }, (_, i) => i * 2) })
-  proc.send(...Array.from({ length: 70 }, (_, i) => i * 2)) // 0–138: segments 0–22 published
+  proc.send(...Array.from({ length: 70 }, (_, i) => i * 2)) // 0–138: segments 0–33 published
   await tick()
   hls.touch(s.id, 130)
   const total = hls.summary().bytes
-  live.hlsMaxBytes = total - 3 * 116 // one segment too many
+  live.hlsMaxBytes = total - 2 * 116 // one segment too many
   await hls.checkResources()
-  assert.deepEqual(hls.stats(s).ready, [[6, 138]]) // the segment furthest from 130 went
+  assert.deepEqual(hls.stats(s).ready, [[4, 136]]) // the segment furthest from 130 went
   assert.deepEqual(proc.signals, [])
   live.hlsMaxBytes = 100
   await hls.checkResources()
@@ -301,16 +316,17 @@ test('without a keyframe index the playlist grows from one run and ends with it'
   const { s, proc } = start({ keyframes: null, start: 30 })
   assert.equal(proc.seek, 0) // a growing playlist always starts at the beginning
   const playlist = hls.playlist(s.id)
-  proc.send(0, 2.5, 5, 7.5, 10, 12.5)
+  proc.send(0, 2.5, 5, 7.5)
   await tick()
   const first = await playlist
   assert.match(first, /#EXT-X-PLAYLIST-TYPE:EVENT/)
-  assert.match(first, /#EXTINF:7\.500000,\nseg_0\.m4s\n$/)
+  assert.match(first, /#EXTINF:5\.000000,\nseg_0\.m4s\n$/)
+  assert.doesNotMatch(first, /EXT-X-START/) // it can't start where the list doesn't reach yet
   assert.doesNotMatch(first, /ENDLIST/)
-  proc.send(15)
+  proc.send(10)
   await proc.finish()
   const done = await hls.playlist(s.id)
-  assert.match(done, /seg_0\.m4s\n#EXTINF:7\.500000,\nseg_1\.m4s\n#EXTINF:45\.000000,\nseg_2\.m4s\n#EXT-X-ENDLIST/)
+  assert.match(done, /seg_0\.m4s\n#EXTINF:5\.000000,\nseg_1\.m4s\n#EXTINF:50\.000000,\nseg_2\.m4s\n#EXT-X-ENDLIST/)
   assert.equal((await hls.segment(s.id, 2)).length, 1)
   assert.equal(procs.length, 1)
   assert.equal(hls.stats(s).growing, true)
@@ -320,7 +336,7 @@ test('subtitles from every run are merged on the file timeline', async t => {
   const { hls, start, last } = await setup(t)
   const { s, proc } = start()
   await fs.writeFile(path.join(s.dir, 'run0', 'sub_0.vtt'), 'WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n')
-  hls.segment(s.id, 8).catch(() => {})
+  hls.segment(s.id, 10).catch(() => {})
   assert.notEqual(last(), proc)
   await fs.writeFile(path.join(s.dir, 'run1', 'sub_0.vtt'), 'WEBVTT\n\n00:50.000 --> 00:52.000\nLast\n')
   assert.equal(hls.subtitles(s.id, 0), 'WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n\n\n00:50.000 --> 00:52.000\nLast\n')
@@ -397,7 +413,7 @@ test('readiness fires once when the starting segment is published, and replaceme
   let ready = 0
   const { start, last } = await setup(t, { logger: logging.logger, metrics: telemetry.metrics })
   t.after(() => { telemetry.close(); return Promise.resolve() })
-  const { s } = start({ start: 20, onReady: () => ready++ }) // segment 3, 18–24
+  const { s } = start({ start: 20, onReady: () => ready++ }) // segment 5, 20–24
   last().send(16, 18, 20, 22)
   await tick()
   assert.equal(ready, 0)

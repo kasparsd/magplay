@@ -12,6 +12,7 @@ import type {
 } from '@magplay/api-contract'
 import { sourceConfigs } from '../config.ts'
 import type { SettingsStore } from '../settings-store.ts'
+import type { Delivery } from '../services/delivery.ts'
 import type { Explore } from '../services/explore.ts'
 import type { History } from '../services/history.ts'
 import type { Play } from '../services/play.ts'
@@ -34,6 +35,7 @@ export interface RouteDeps {
   requestLogger?: (req: IncomingMessage) => Logger
   engine: TorrentEngine
   hls: HlsSessions
+  delivery: Delivery
   tabs: Tabs
   play: Play
   search: SearchService
@@ -71,7 +73,7 @@ const requestOrigin = (req: IncomingMessage): string =>
 const index = (value: string): number => Number(value)
 const CACHED_LISTED = 200
 
-export function apiRoutes ({ engine, hls, tabs, play, search, history, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
+export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
   /** The torrents the home page lists come from; older ones than these are left out. */
   const cached = (): Promise<CachedTorrent[]> => engine.recent(CACHED_LISTED)
 
@@ -149,7 +151,7 @@ export function apiRoutes ({ engine, hls, tabs, play, search, history, explore, 
       const out = engine.status(params.ih, { idx: query.has('idx') ? Number(query.get('idx')) : undefined, waitFor: tab ? [tab, PROBE_TAG] : undefined, need: Number(query.get('need')) || undefined })
       const id = query.get('session')
       const s = id ? hls.touch(id, Number(query.get('pos'))) : null
-      json<TorrentStatus>(res, 200, { ...out, preparation: query.has('idx') ? play.preparation(params.ih, Number(query.get('idx'))) : null, session: s ? hls.stats(s) : null })
+      json<TorrentStatus>(res, 200, { ...out, preparation: query.has('idx') ? play.preparation(params.ih, Number(query.get('idx'))) : null, session: s ? hls.stats(s) : null, delivery: s ? delivery.rate(id!) : null })
     }),
     route('GET', '/api/probe/:ih/:idx', async ({ req, res, params }) => {
       const info: ProbeResult = await play.probe(params.ih, index(params.idx), { logger: requestLogger(req) })
@@ -175,7 +177,7 @@ export function apiRoutes ({ engine, hls, tabs, play, search, history, explore, 
       res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"` })
       res.end(body)
     }),
-    route('GET', '/hls/:session/:file', ({ req, res, params }) => serveHls(req, res, hls, params.session, params.file)),
+    route('GET', '/hls/:session/:file', ({ req, res, params }) => serveHls(req, res, hls, delivery, params.session, params.file)),
     route('GET', '/subs/:ih/:idx/:track', async ({ req, res, params }) => {
       const text = await subtitles.vtt(params.ih, index(params.idx), params.track)
       sendCached(req, res, text, { 'Content-Type': 'text/vtt; charset=utf-8' })

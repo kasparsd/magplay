@@ -88,7 +88,7 @@ test('transcode seeks exactly and forces keyframes on segment boundaries; a run 
   const args = ffmpegArgs({ input: 'x', audio: 0, start: 1.4, mode: 'transcode', dir: '/tmp/hls', transcodeMaxHeight: 720, info: { startTime: 1.4, audio: [], subtitles: [] } })
   assert.ok(!args.includes('-ss'))
   assert.ok(!args.includes('-noaccurate_seek'))
-  assert.equal(args[args.indexOf('-force_key_frames') + 1], 'expr:gte(t,n_forced*6)')
+  assert.equal(args[args.indexOf('-force_key_frames') + 1], 'expr:gte(t,n_forced*4)')
   assert.equal(args[args.indexOf('-output_ts_offset') + 1], String(1.4 + TIMELINE_OFFSET))
 })
 
@@ -114,7 +114,7 @@ test('HLS runs keep track start offsets in fragment timestamps, never in edit li
   const vaapi = ffmpegArgs({ ...options, mode: 'transcode', start: 0, transcodeEncoder: 'h264_vaapi', vaapiDevice: '/dev/dri/renderD129' })
   assert.equal(value(vaapi, '-c:v'), 'h264_vaapi')
   assert.equal(value(vaapi, '-vaapi_device'), '/dev/dri/renderD129')
-  assert.equal(value(vaapi, '-force_key_frames'), 'expr:gte(t,n_forced*6)')
+  assert.equal(value(vaapi, '-force_key_frames'), 'expr:gte(t,n_forced*4)')
 })
 
 const encoderList = (...encoders: string[]): string => encoders.map(encoder => ` V..... ${encoder} test encoder`).join('\n')

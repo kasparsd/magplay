@@ -218,6 +218,8 @@ interface Session {
   audio: number
   /** Null for a growing playlist. */
   plan: SegmentPlan | null
+  /** Where playback was asked to start, which the playlist of a whole file names. */
+  start: number
   /** Segment starts: the plan's, or for a growing playlist, the ones closed so far plus the open one. */
   starts: number[]
   /** Growing playlist: conversion has reached the end of the file. */
@@ -785,6 +787,7 @@ export function createHlsSessions ({
         info,
         audio,
         plan,
+        start: at,
         growing: !plan,
         starts: plan ? plan.starts : [0],
         ended: false,
@@ -841,7 +844,8 @@ export function createHlsSessions ({
     },
     async playlist (id, signal) {
       const s = sessionOr404(id)
-      if (s.plan) return renderPlaylist({ starts: s.starts, end: s.plan.duration, vod: true, ended: true })
+      // A start at or past the end would leave nothing to play
+      if (s.plan) return renderPlaylist({ starts: s.starts, end: s.plan.duration, vod: true, ended: true, start: Math.min(s.start, s.plan.duration - 1) })
       while (!s.segments.has(0) && !s.ended) {
         if (s.failure) throw new HlsFailedError(s.failure)
         await wait(s, 0, signal)

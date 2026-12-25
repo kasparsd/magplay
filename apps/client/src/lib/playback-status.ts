@@ -77,6 +77,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   const ahead = session ? Math.max(0, session.readyUntil - position) : 0
   const download = torrent ? input.download ?? torrent.downloadSpeed : null
   const need = input.fileSize && duration ? input.fileSize / duration * rate : null
+  const delivery = session ? status?.delivery ?? null : null
   const slow = !!(session?.running && !session.paused && session.speed != null && session.speed < rate && slowSamples >= 3)
   /** The server has video the browser hasn't received, so neither downloading nor converting is the delay. */
   const undelivered = !!session && ahead - buffer > 1
@@ -126,6 +127,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
     ...(blocked ? [['Waiting for', `the next ${formatBytes(blocked.total)} of the file`] as [string, string]] : []),
     ...(session ? [['Prepared on the server', `${Math.floor(ahead)} s ahead of the playhead`] as [string, string]] : []),
     ...(decision ? [['Buffered in the browser', `${Math.max(0, Math.floor(buffer))} s`] as [string, string]] : []),
+    ...(delivery != null ? [['Sent to this device', formatSpeed(delivery)] as [string, string]] : []),
     ...(rate !== 1 ? [['Playback speed', `${rate}×`] as [string, string]] : []),
     // Said only when the numbers above can't be current
     ...(!fresh || !input.status ? [['Server status', fresh ? 'Waiting for the first one' : 'Unavailable or out of date'] as [string, string]] : []),
@@ -160,7 +162,13 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
     return result('file', 'Loading the file', 'Checking the data on the server', waitingOn('download', 'work', { value: 'checking' }))
   }
   if (undelivered) {
-    return result('browser', 'Loading into the browser', `${Math.floor(ahead)} s of video is ready on the server`, waitingOn('browser', 'work'))
+    const sent = delivery == null ? '' : `${formatSpeed(delivery)} to this device`
+    // A transcode's bitrate isn't the file's, so there is nothing to compare its delivery with
+    if (delivery != null && need && decision?.mode !== 'transcode' && delivery < need) {
+      return result('link-slow', 'Connection is too slow', `${sent} · needs ${formatSpeed(need)}`,
+        { ...waitingOn('browser', 'slow', { value: `${times(delivery / need)} real time` }), actions: ['release'] })
+    }
+    return result('browser', 'Loading into the browser', sent ? `${Math.floor(ahead)} s ready · ${sent}` : `${Math.floor(ahead)} s of video is ready on the server`, waitingOn('browser', 'work'))
   }
   if (blocked && torrent) {
     const peers = torrent.peers.length

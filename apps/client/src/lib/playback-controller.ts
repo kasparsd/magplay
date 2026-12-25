@@ -764,7 +764,8 @@ export class PlaybackController {
       if (!current()) return
       if (!HlsPlayer?.isSupported()) {
         video.src = decision.url
-        if (from) video.addEventListener('loadedmetadata', () => { if (current()) video.currentTime = from }, { once: true, signal })
+        // The playlist names the start (EXT-X-START); seek only if the browser didn't follow it
+        if (from) video.addEventListener('loadedmetadata', () => { if (current() && Math.abs(video.currentTime - from) > 1) video.currentTime = from }, { once: true, signal })
       } else {
         // hls.js only attaches a media source after it has parsed the manifest, so
         // calling play() synchronously here can be lost on slower or incomplete streams.
