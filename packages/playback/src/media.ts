@@ -4,6 +4,7 @@ import type { Logger, Metrics, OperationContext } from '@magplay/observability'
 // How this browser should play a file, and the ffmpeg work behind it when the server converts.
 // Inputs are URLs or paths; the app passes its /raw loopback URL. probe.ts reads what a file holds.
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import type { ExecFileOptions } from 'node:child_process'
 import type { AudioTrack, BrowserCapabilities, VideoCodecKey, VideoTrack } from '@magplay/api-contract'
 import { MediaToolError, NoSuchTrackError, PlaybackBusyError, UnplayableError } from './errors.ts'
@@ -154,6 +155,7 @@ export interface EncoderDetectionOptions {
   vaapiDevice?: string
   logger?: Logger
   run?: EncoderCommandRunner
+  exists?: (path: string) => boolean
 }
 
 const runEncoderCommand: EncoderCommandRunner = (command, args, options) => new Promise((resolve, reject) => {
@@ -298,6 +300,23 @@ export function httpRanges (input: string, signal?: AbortSignal): ReadRange {
   }
 }
 
+/**
+ * Ranges read until none has finished for `idleMs`, or `maxMs` in all: a slow swarm that is still delivering gets to
+ * finish the index, without which a far seek has to wait for conversion.
+ */
+export function patientRanges (read: (signal: AbortSignal) => ReadRange, idleMs = 120_000, maxMs = 600_000): ReadRange {
+  const stop = new AbortController()
+  const started = performance.now()
+  return async (start, end) => {
+    const timer = setTimeout(() => stop.abort(new MediaToolError('Reading the file timed out')), Math.max(0, Math.min(idleMs, maxMs - (performance.now() - started))))
+    try {
+      return await read(stop.signal)(start, end)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
 /** Probing and subtitle conversion with process limits; overload fails fast with PlaybackBusyError. */
 export function createMediaTools ({ live, probeCacheLimit = PROBE_CACHE_LIMIT, logger = noopLogger, metrics = noopMetrics, readRanges = httpRanges }: { live: () => MediaLive, probeCacheLimit?: number, logger?: Logger, metrics?: Metrics, readRanges?: (input: string, signal?: AbortSignal) => ReadRange }): MediaTools {
   const runProbe = createLimiter(() => live().maxProbes, () => { metrics.reject('probe', 'capacity'); logger.warn('resource.rejected', { resource: 'probe', reason: 'capacity' }); return new PlaybackBusyError('Media probing is busy. Try again shortly.') })
@@ -346,7 +365,8 @@ export function createMediaTools ({ live, probeCacheLimit = PROBE_CACHE_LIMIT, l
       if (p) indexes.delete(input) // move to the most recently used end
       else {
         const started = performance.now()
-        p = keyframeIndex(readRanges(input, AbortSignal.timeout(120_000)), size).then(times => {
+        const read = patientRanges(signal => readRanges(input, signal))
+        p = keyframeIndex(read, size).then(times => {
           context?.logger.info('keyframes.indexed', { keyframes: times?.length ?? 0, durationMs: performance.now() - started })
           return times
         }, (err: unknown) => {
@@ -364,17 +384,20 @@ export function createMediaTools ({ live, probeCacheLimit = PROBE_CACHE_LIMIT, l
 }
 
 /** Detects available transcode encoders and verifies each compiled hardware encoder with a real encode. Never throws. */
-export async function detectTranscodeEncoders (ffmpegPath = 'ffmpeg', { vaapiDevice = '/dev/dri/renderD128', logger = noopLogger, run = runEncoderCommand }: EncoderDetectionOptions = {}): Promise<string[]> {
+export async function detectTranscodeEncoders (ffmpegPath = 'ffmpeg', { vaapiDevice = '/dev/dri/renderD128', logger = noopLogger, run = runEncoderCommand, exists = existsSync }: EncoderDetectionOptions = {}): Promise<string[]> {
   try {
     const { stdout } = await run(ffmpegPath, ['-hide_banner', '-encoders'], { timeout: 10_000, maxBuffer: 4 * 1024 ** 2 })
     const compiled = parseEncoders(stdout)
     const hardware = HARDWARE_ENCODERS.filter(encoder => compiled.includes(encoder))
     const probes = await Promise.all(hardware.map(async encoder => {
+      // Most servers have no GPU: that is how they are, not a failure
+      if (encoder === 'h264_vaapi' && !exists(vaapiDevice)) return null
       try {
         await run(ffmpegPath, encoderProbeArgs(encoder, vaapiDevice), { timeout: 3_000, maxBuffer: 1024 * 1024 })
         return encoder
       } catch (err) {
-        logger.warn('ffmpeg.encoder.probe.failed', { encoder, err })
+        // ffmpeg lists encoders it was built with, so failing here is expected without the hardware
+        logger.info('ffmpeg.encoder.unavailable', { tool: encoder, reason: err instanceof Error ? err.message.trim().split('\n').at(-1) : undefined })
         return null
       }
     }))

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decide, detectTranscodeEncoders, ffmpegArgs, resolveTranscodeEncoder, TIMELINE_OFFSET } from './media.ts'
+import { decide, detectTranscodeEncoders, ffmpegArgs, patientRanges, resolveTranscodeEncoder, TIMELINE_OFFSET } from './media.ts'
 import type { DecideInput, EncoderCommandRunner } from './media.ts'
 import { NoSuchTrackError, UnplayableError } from './errors.ts'
 
@@ -128,7 +128,7 @@ test('hardware encoder detection requires a successful one-frame probe', async (
     if (args.includes('-encoders')) return Promise.resolve({ stdout: encoderList('h264_vaapi', 'libx264') })
     return Promise.reject(new Error('No VA display found'))
   }
-  const available = await detectTranscodeEncoders('fake-ffmpeg', { vaapiDevice: '/dev/dri/custom', logger: logging.logger, run })
+  const available = await detectTranscodeEncoders('fake-ffmpeg', { vaapiDevice: '/dev/dri/custom', logger: logging.logger, run, exists: () => true })
   assert.deepEqual(available, ['libx264'])
   assert.equal(resolveTranscodeEncoder('auto', available), 'libx264')
   assert.equal(resolveTranscodeEncoder('h264_vaapi', available), 'libx264')
@@ -138,7 +138,12 @@ test('hardware encoder detection requires a successful one-frame probe', async (
     '-vaapi_device', '/dev/dri/custom', '-vf', 'format=nv12,hwupload',
     '-c:v', 'h264_vaapi', '-f', 'null', '-',
   ])
-  assert.equal(logging.tail().filter(record => record.event === 'ffmpeg.encoder.probe.failed').length, 1)
+  const [unavailable] = logging.tail().filter(record => record.event === 'ffmpeg.encoder.unavailable')
+  assert.deepEqual([unavailable?.level, unavailable?.tool, unavailable?.reason], ['info', 'h264_vaapi', 'No VA display found'])
+
+  commands.length = 0
+  await detectTranscodeEncoders('fake-ffmpeg', { logger: logging.logger, run, exists: () => false })
+  assert.equal(commands.length, 1, 'without the device there is nothing to probe')
 })
 
 test('a compiled hardware encoder is available only after its probe succeeds', async () => {
@@ -212,4 +217,14 @@ test('keyframe indexes are cached per input; a failed read returns null and is r
   const before = reads
   assert.deepEqual(await tools.keyframes('a', file.length), [0, 2])
   assert.equal(reads, before)
+})
+
+test('index reads go on while ranges arrive, and stop when one stalls', async () => {
+  const delayed = (ms: number) => (signal: AbortSignal) => () => new Promise<Uint8Array>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(new Uint8Array(1)), ms)
+    signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason as Error) })
+  })
+  const steady = patientRanges(delayed(10), 500)
+  for (let i = 0; i < 4; i++) assert.equal((await steady(0, 1)).length, 1)
+  await assert.rejects(patientRanges(delayed(5000), 10)(0, 1), /timed out/)
 })

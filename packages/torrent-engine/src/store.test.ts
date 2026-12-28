@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import parseTorrent, { toTorrentFile } from 'parse-torrent'
-import { listCached } from './store.ts'
+import { dirBytes, evict, listCached } from './store.ts'
 
 /** A cache folder holding the metadata of a one-file torrent called `name`. */
 async function cache (name: string): Promise<string> {
@@ -31,4 +31,28 @@ test('a saved file list without video overrides the title estimate', async () =>
   assert.equal(item?.warning, 'Download only · no video files')
   assert.equal(item?.playbackEffort, null)
   await fs.rm(dir, { recursive: true })
+})
+
+test('a torrent larger than the cache limit is kept while it is the newest, without taking from the others', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-store-'))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  for (const [name, bytes, mtime] of [['older', 64, 1000], ['small', 64, 2000], ['large', 1024, 3000]] as const) {
+    const folder = path.join(dir, name)
+    await fs.mkdir(folder)
+    await fs.writeFile(path.join(folder, 'data'), Buffer.alloc(bytes * 1024, 1))
+    await fs.utimes(folder, new Date(mtime), new Date(mtime))
+  }
+  const reported: string[] = []
+  const policy = { inUse: () => false, keepOversizedFrom: 0, onOversized: (name: string) => reported.push(name) }
+
+  // Room for one of the small folders besides the large one
+  const small = await dirBytes(path.join(dir, 'small'))
+  await evict(dir, { maxBytes: small }, policy)
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['large', 'small'])
+  assert.deepEqual(reported, ['large'])
+
+  // Once something else is newer, the large one goes like any other
+  await fs.utimes(path.join(dir, 'small'), new Date(4000), new Date(4000))
+  await evict(dir, { maxBytes: small }, policy)
+  assert.deepEqual(await fs.readdir(dir), ['small'])
 })

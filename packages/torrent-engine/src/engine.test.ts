@@ -10,7 +10,8 @@ import parseTorrent, { toTorrentFile } from 'parse-torrent'
 import WebTorrent from 'webtorrent'
 import { createTorrentEngine, DEFAULT_LIVE } from './engine.ts'
 import type { LiveOptions, TorrentEngine, TorrentEngineOptions } from './engine.ts'
-import { InvalidTorrentError, NoSuchFileError } from './errors.ts'
+import type { Logger } from '@magplay/observability'
+import { InvalidTorrentError, NoSuchFileError, TorrentFailedError } from './errors.ts'
 import { dirBytes } from './store.ts'
 
 const PIECE = 16384
@@ -551,4 +552,17 @@ test('unchanged data is not hashed again, even with files of the torrent never d
 
   await fs.utimes(file, atime, new Date(mtime.getTime() + 1000))
   assert.ok(await progress() < 1)
+})
+
+test('a player read waiting for a missing piece is logged, and ends with an error when the torrent goes away', async t => {
+  const events: string[] = []
+  const logger: Logger = { child: () => logger, debug () {}, info: event => events.push(event), warn: event => events.push(event), error: event => events.push(event) }
+  const { dir, engine } = await setup(t, DEFAULT_LIVE, { logger, stallMs: 10 })
+  const { infoHash, length } = await load(engine, dir, 'stalled.bin', { partial: true })
+  const file = await engine.file(infoHash, 0)
+
+  const waiting = assert.rejects(collect(file.read(0, length - 1, AbortSignal.timeout(5000), 'tab')), TorrentFailedError)
+  while (!events.includes('torrent.read.stalled')) await tick()
+  await engine.close()
+  await waiting
 })
