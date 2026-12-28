@@ -44,6 +44,8 @@ Each package throws its own typed errors (busy, timeout, not found, cancelled, i
 
 Torrent detail requests use `torrent-engine.info()` to describe a ready torrent or read its saved `meta.torrent` directly. A cached file list does not activate WebTorrent, occupy an initialization slot, or wait for cached-piece verification; file indices and content warnings use the same description logic as active torrents. Missing or invalid saved metadata falls back to the normal discovery path. Playback and downloads still use `get()`/`file()` and wait for torrent readiness before reading bytes.
 
+Hashing cached data is slow on a large or busy disk, so the engine saves which pieces a torrent has, with each file's mtime, in the folder's `resume.json`: after a load, and when the torrent is unloaded or the server shuts down. A later load trusts the list only while every mtime still matches (WebTorrent then spot-checks a piece per file); otherwise, such as after a crash mid-download, it hashes everything. WebTorrent's own `fileModtimes` option is not used, because it marks every piece present.
+
 ### Apps
 
 - **`apps/server`**
