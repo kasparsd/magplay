@@ -41,6 +41,8 @@ async function respond (req: IncomingMessage, res: ServerResponse, sessions: Hls
     return
   }
   delivery.track(id, res)
-  for (const f of files) await pipeline(fs.createReadStream(f), res, { end: false, signal })
-  res.end()
+  // One pipeline for all of them: each pipeline into the same response would leave its listeners on it
+  await pipeline(async function * () {
+    for (const f of files) yield * fs.createReadStream(f)
+  }, res, { signal })
 }
