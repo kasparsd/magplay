@@ -63,7 +63,6 @@ declare module 'webtorrent' {
     pieceLength: number
     lastPieceLength: number
     bitfield: BitField
-    getFileModtimes: (cb: (err: Error | null, modtimes?: number[]) => void) => void
     wires: Wire[]
     length: number
     downloaded: number
@@ -81,7 +80,7 @@ declare module 'webtorrent' {
     destroyed: boolean
     /** Bytes/s for every torrent together; -1 turns the throttle off, 0 stops uploads. */
     throttleUpload: (rate: number) => void
-    add: (torrentId: ParsedTorrent | string | Uint8Array, opts?: { path?: string, deselect?: boolean, fileModtimes?: number[], storeCacheSlots?: number }) => Torrent
+    add: (torrentId: ParsedTorrent | string | Uint8Array, opts?: { path?: string, deselect?: boolean, bitfield?: Uint8Array, storeCacheSlots?: number }) => Torrent
     destroy: (cb?: (err?: Error | null) => void) => void
   }
 }

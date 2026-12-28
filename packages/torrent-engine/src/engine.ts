@@ -60,6 +60,8 @@ const STORE_CACHE_SLOTS = 2
 const MAX_SEEDED = 3
 /** Upload cap while anything is streaming, so playback wins but the swarm still gets some bytes. */
 const PLAYBACK_UPLOAD_BYTES_PER_SEC = 128 * 1024
+/** In a torrent's folder: the pieces it has, and its files' mtimes when that was true. */
+const RESUME_FILE = 'resume.json'
 /** A seeded torrent with no peers and no upload for this long is unloaded; its data stays. */
 const SEED_IDLE_MS = 24 * 60 * 60_000
 /**
@@ -287,8 +289,46 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
     if (!client.torrents.includes(t)) return
     seeded.delete(t.infoHash)
     logger.info('torrent.unloaded', { torrentId: t.infoHash, reason })
-    // Wait for its files to close before anything deletes them
+    // A torrent still being verified doesn't know yet what it has
+    const has = t.ready ? snapshot(t) : null
+    // Wait for its files to close before anything deletes them, or their mtimes are read
     await new Promise<void>(resolve => t.destroy(() => resolve()))
+    if (has) await saveResume(path.join(dir, t.infoHash), has)
+  }
+
+  /** Which pieces a loaded torrent has, taken before it can be destroyed. */
+  function snapshot (t: WtTorrent): { bitfield: string, files: { path: string }[] } {
+    return { bitfield: Buffer.from(t.bitfield.buffer!).toString('base64'), files: t.files.map(f => ({ path: f.path })) }
+  }
+
+  /** Records the pieces on disk with the files' mtimes, so a later load need not hash everything again. */
+  async function saveResume (folder: string, { bitfield, files }: ReturnType<typeof snapshot>): Promise<void> {
+    try {
+      const resume = { bitfield, modtimes: await modtimes(folder, files) }
+      await fs.writeFile(path.join(folder, RESUME_FILE), JSON.stringify(resume))
+    } catch (err) {
+      // A folder deleted meanwhile has nothing left to resume
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logger.error('torrent.resume.save.failed', { err })
+    }
+  }
+
+  /** The saved pieces, if no file has changed since. Anything else (a crash mid-download, say) means hashing it all. */
+  async function resumable (folder: string, files: { path: string }[]): Promise<Uint8Array | undefined> {
+    try {
+      const resume = JSON.parse(await fs.readFile(path.join(folder, RESUME_FILE), 'utf8')) as { bitfield: string, modtimes: unknown }
+      if (JSON.stringify(resume.modtimes) !== JSON.stringify(await modtimes(folder, files))) return undefined
+      return new Uint8Array(Buffer.from(resume.bitfield, 'base64'))
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Each file's mtime, or null for one not downloaded at all. */
+  function modtimes (folder: string, files: { path: string }[]): Promise<(number | null)[]> {
+    return Promise.all(files.map(f => fs.stat(path.join(folder, f.path)).then(s => s.mtime.getTime(), (err: unknown) => {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw err
+    })))
   }
 
   function handle (t: WtTorrent): Torrent {
@@ -345,18 +385,17 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
     // Metadata saved on an earlier visit: no need to wait for peers to send it again
     const folder = path.join(dir, ih)
     const metaFile = path.join(folder, 'meta.torrent')
-    const modtimesFile = path.join(folder, 'modtimes.json')
     const saved = await fs.readFile(metaFile).catch(() => null)
-    const savedModtimes = await fs.readFile(modtimesFile).then(b => JSON.parse(b.toString()) as number[]).catch(() => undefined)
     const savedUploaded = await fs.readFile(path.join(folder, 'seed.json'))
       .then(b => (JSON.parse(b.toString()) as { uploaded?: unknown }).uploaded).catch(() => 0)
     if (saved && !existing) parsed = await parseTorrent(saved)
+    const bitfield = saved && !existing ? await resumable(folder, parsed.files ?? []) : undefined
     const { extraTrackers, metadataTimeoutMs, checkingTimeoutMs } = live()
     const announce = announceList(parsed, extraTrackers)
     const extrasOnUnknown = !parsed.info && announce.length > (parsed.announce?.length ?? 0)
     parsed.announce = announce
     const addNew = (): WtTorrent => {
-      const added = client.add(parsed, { path: folder, deselect: true, storeCacheSlots: STORE_CACHE_SLOTS, ...(savedModtimes ? { fileModtimes: savedModtimes } : {}) })
+      const added = client.add(parsed, { path: folder, deselect: true, storeCacheSlots: STORE_CACHE_SLOTS, ...(bitfield ? { bitfield } : {}) })
       const before = typeof savedUploaded === 'number' && Number.isFinite(savedUploaded) && savedUploaded > 0 ? savedUploaded : 0
       uploadedBefore.set(ih, before)
       uploadedSaved.set(ih, before)
@@ -385,24 +424,17 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       if (checkingAt !== undefined) {
         const durationMs = performance.now() - checkingAt
         metrics.job('verification', result, durationMs / 1000)
-        log.debug('torrent.verification.completed', { durationMs, outcome: result })
+        log.info('torrent.verification.completed', { durationMs, outcome: result, resumed: bitfield !== undefined })
       }
     }
     log.info('torrent.ready', { cacheClass: saved ? 'warm' : 'cold' })
-    // Both finish before the load does: WebTorrent crashes if a torrent is destroyed while it reads the mtimes,
-    // and a torrent that can be deleted must already have the metadata that deleting keeps.
+    // Both finish before the load does: a torrent that can be deleted must already have the metadata that deleting keeps
     if (!saved) {
       await fs.mkdir(folder, { recursive: true })
         .then(() => fs.writeFile(metaFile, torrent.torrentFile))
         .catch((err: unknown) => logger.error('torrent.metadata.save.failed', { err }))
     }
-    // Remember the files' mtimes so a later load can trust the cached data without re-hashing
-    const modtimes = await new Promise<number[] | undefined>(resolve => torrent.getFileModtimes((err, found) => resolve(err ? undefined : found)))
-    if (modtimes) {
-      await fs.mkdir(folder, { recursive: true })
-        .then(() => fs.writeFile(modtimesFile, JSON.stringify(modtimes)))
-        .catch((err: unknown) => logger.error('torrent.modtimes.save.failed', { err }))
-    }
+    await saveResume(folder, snapshot(torrent))
     seed(torrent)
     return handle(torrent)
   }
@@ -578,7 +610,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       stopping = true
       clearInterval(timer)
       clearInterval(diskTimer)
-      closing ??= Promise.all(client.torrents.map(saveUploaded)).then(() => new Promise<void>(resolve => {
+      closing ??= Promise.all(client.torrents.map(t => unload(t, 'shutdown'))).then(() => new Promise<void>(resolve => {
         client.destroy(err => {
           if (err) logger.error('torrent.close.failed', { err })
           resolve()

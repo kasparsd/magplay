@@ -160,10 +160,10 @@ test('uncached file lists still load and remember content warnings', async t => 
   await assert.rejects(engine.info('../bad'), InvalidTorrentError)
   // Let WebTorrent's asynchronous file-stat callback finish before destroying it.
   for (let i = 0; i < 100; i++) {
-    if (await fs.stat(path.join(dir, infoHash, 'modtimes.json')).catch(() => null)) break
+    if (await fs.stat(path.join(dir, infoHash, 'resume.json')).catch(() => null)) break
     await new Promise(resolve => setTimeout(resolve, 10))
   }
-  assert.ok(await fs.stat(path.join(dir, infoHash, 'modtimes.json')))
+  assert.ok(await fs.stat(path.join(dir, infoHash, 'resume.json')))
 })
 
 test('invalid ids and unknown torrents fail clearly; status never loads a torrent', async t => {
@@ -187,7 +187,7 @@ async function load (engine: TorrentEngine, dir: string, name: string, { partial
   await fs.writeFile(path.join(folder, name), partial ? Buffer.concat([data.subarray(0, PIECE), Buffer.alloc(data.length - PIECE)]) : data)
   if (uploaded !== undefined) await fs.writeFile(path.join(folder, 'seed.json'), JSON.stringify({ uploaded }))
   await engine.add(bytes)
-  for (let i = 0; i < 100 && !(await exists(path.join(folder, 'modtimes.json')) && await exists(path.join(folder, 'meta.torrent'))); i++) await tick()
+  for (let i = 0; i < 100 && !(await exists(path.join(folder, 'resume.json')) && await exists(path.join(folder, 'meta.torrent'))); i++) await tick()
   return { infoHash, folder, length: data.length }
 }
 
@@ -234,11 +234,11 @@ test('reaching the ratio unloads the torrent, keeps its data and remembers the u
 
   // A higher ratio lets the next load seed it again
   live.seeding = { enabled: true, ratio: 2 }
-  const modtimes = path.join(folder, 'modtimes.json')
-  const written = (await fs.stat(modtimes, { bigint: true })).mtimeNs
+  const resume = path.join(folder, 'resume.json')
+  const written = (await fs.stat(resume, { bigint: true })).mtimeNs
   await engine.get(infoHash)
   assert.equal(engine.stats().seeded, 1)
-  for (let i = 0; i < 100 && (await fs.stat(modtimes, { bigint: true })).mtimeNs === written; i++) await tick()
+  for (let i = 0; i < 100 && (await fs.stat(resume, { bigint: true })).mtimeNs === written; i++) await tick()
 })
 
 test('a partially downloaded torrent is not seeded', async t => {
@@ -506,4 +506,49 @@ test('status reports what a tagged read waits for, and nothing for data on disk 
   controller.abort()
   await Promise.all([untagged, tagged])
   assert.equal(waiting().wait, null)
+})
+
+test('a partly downloaded torrent is still partial after being unloaded and loaded again', async t => {
+  const { dir, engine } = await setup(t)
+  const { infoHash } = await load(engine, dir, 'partial.bin', { partial: true })
+  await engine.close()
+
+  const next = createTorrentEngine({ dir, port: 0, dht: false, lsd: false })
+  t.after(() => next.close())
+  await next.get(infoHash)
+  const status = next.status(infoHash, { idx: 0 })
+  assert.ok(status.loaded && status.file && status.file.progress < 1)
+})
+
+test('unchanged data is not hashed again, even with files of the torrent never downloaded; changed data is', async t => {
+  const { dir, engine } = await setup(t)
+  const data = Buffer.alloc(3 * PIECE, 'a')
+  const hashes = []
+  for (let i = 0; i < 6; i++) hashes.push(createHash('sha1').update(data.subarray(0, PIECE)).digest())
+  const bytes = toTorrentFile({ info: { name: 'pack', files: [{ path: ['one'], length: data.length }, { path: ['two'], length: data.length }], 'piece length': PIECE, pieces: Buffer.concat(hashes) } })
+  const { infoHash } = await parseTorrent(bytes)
+  const file = path.join(dir, infoHash, 'pack', 'one')
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, data)
+  await engine.add(bytes)
+  await engine.close()
+
+  /** Loads afresh and reports how much of the first file the engine believes it has. */
+  const progress = async (): Promise<number> => {
+    const next = createTorrentEngine({ dir, port: 0, dht: false, lsd: false })
+    await next.get(infoHash)
+    const status = next.status(infoHash, { idx: 0 })
+    await next.close()
+    assert.ok(status.loaded && status.file)
+    return status.file.progress
+  }
+
+  // Damage the first piece: only hashing it all would notice
+  const { atime, mtime } = await fs.stat(file)
+  await fs.writeFile(file, Buffer.concat([Buffer.alloc(PIECE), data.subarray(PIECE)]))
+  await fs.utimes(file, atime, mtime)
+  assert.equal(await progress(), 1)
+
+  await fs.utimes(file, atime, new Date(mtime.getTime() + 1000))
+  assert.ok(await progress() < 1)
 })
