@@ -46,6 +46,8 @@ Torrent detail requests use `torrent-engine.info()` to describe a ready torrent 
 
 Hashing cached data is slow on a large or busy disk, so the engine saves which pieces a torrent has, with each file's mtime, in the folder's `resume.json`: after a load, and when the torrent is unloaded or the server shuts down. A later load trusts the list only while every mtime still matches (WebTorrent then spot-checks a piece per file); otherwise, such as after a crash mid-download, it hashes everything. WebTorrent's own `fileModtimes` option is not used, because it marks every piece present.
 
+For tagged reads (a player's, ffmpeg's and the probe's) the engine marks the next 8 MiB of pieces critical, so a slow peer can't hold them up alone, and reads the next piece from the store while the current one is sent. A torrent destroyed by an error ends its waiting reads with that error.
+
 ### Apps
 
 - **`apps/server`**

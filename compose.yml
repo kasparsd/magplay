@@ -17,9 +17,11 @@ services:
         max-buffer-size: "1m"
     ports:
       - "${MAGPLAY_PORT:-3382}:8080"
-      - "${TORRENT_PORT:-6881}:6881/tcp"
-      - "${TORRENT_PORT:-6881}:6881/udp"
+      # Peers are told the port magplay listens on, so both sides of the mapping and TORRENT_PORT must match
+      - "${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/tcp"
+      - "${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/udp"
     environment:
+      TORRENT_PORT: "${TORRENT_PORT:-6881}"
       TORZNAB_URL: "${BITMAGNET_URL:-http://bitmagnet:3333/torznab/api}"
       TORZNAB_NAME: "BitMagnet"
       JACKETT_URL: "http://jackett:9117"

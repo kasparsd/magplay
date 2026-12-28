@@ -11,7 +11,7 @@ import parseTorrent from 'parse-torrent'
 import type { ParsedTorrent } from 'parse-torrent'
 import { contentWarning, listFiles } from '@magplay/release-info'
 import type { ListedFile, TorrentLike } from '@magplay/release-info'
-import { EngineBusyError, InvalidTorrentError, NoSuchFileError } from './errors.ts'
+import { EngineBusyError, InvalidTorrentError, NoSuchFileError, TorrentFailedError } from './errors.ts'
 import { createLimiter } from './limits.ts'
 import { waitForTorrent } from './ready.ts'
 import { announceList } from './trackers.ts'
@@ -55,7 +55,12 @@ export const DEFAULT_LIVE: LiveOptions = {
  * Whole pieces each torrent keeps in memory after a read. WebTorrent's default is 20, up to 320 MiB for 16 MiB pieces;
  * the files on disk and the OS page cache already serve re-reads, so a few slots only spare repeated small reads.
  */
-const STORE_CACHE_SLOTS = 2
+const STORE_CACHE_SLOTS = 3
+/** How far ahead of a player's read pieces are marked critical, so a slow peer can't hold up the next ones. */
+const CRITICAL_AHEAD_BYTES = 8 * 1024 * 1024
+/** A player's read waiting this long for a piece is logged, at most once per torrent per STALL_LOG_EVERY_MS. */
+const STALL_MS = 10_000
+const STALL_LOG_EVERY_MS = 30_000
 /** Seeded torrents kept loaded at once; extras being watched may exceed it until they finish. */
 const MAX_SEEDED = 3
 /** Upload cap while anything is streaming, so playback wins but the swarm still gets some bytes. */
@@ -86,6 +91,8 @@ export interface TorrentEngineOptions {
   diskCheckMs?: number
   /** Torrents used this recently are never deleted. */
   recentUseMs?: number
+  /** How long a read waits for a piece before it counts as stalled. */
+  stallMs?: number
 }
 
 export interface TorrentFile {
@@ -175,8 +182,15 @@ function abortable<T> (work: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
+/** What a read does around each wait for data: see `playbackHooks`. */
+interface ReadHooks {
+  waiting: () => () => void
+  delivered: (next: number) => void
+}
+
 /** Bytes start..end (inclusive) of a torrent file. WebTorrent reads end=0 as "to the end", so cap the bytes ourselves. */
-async function * fileBytes (file: WtFile, start: number, end: number, signal: AbortSignal, reader: Reader | null): AsyncGenerator<Uint8Array> {
+async function * fileBytes (file: WtFile, start: number, end: number, signal: AbortSignal, reader: Reader | null, hooks: ReadHooks | null): AsyncGenerator<Uint8Array> {
+  let next = start
   let left = end - start + 1
   const iterator = file[Symbol.asyncIterator]({ start, end: Math.max(end, 1) })
   try {
@@ -184,12 +198,15 @@ async function * fileBytes (file: WtFile, start: number, end: number, signal: Ab
       // WebTorrent's stream wrapper can wait forever for a missing piece even
       // after destroy(). Stop waiting on abort and release its selection.
       if (reader) reader.pendingSince = Date.now()
-      const { value: chunk, done } = await abortable(iterator.next(), signal)
+      const arrived = hooks?.waiting()
+      const { value: chunk, done } = await abortable(iterator.next(), signal).finally(arrived)
       if (reader) reader.pendingSince = null
       if (done) return
       const piece = chunk.length > left ? chunk.subarray(0, left) : chunk
       left -= piece.length
       if (reader) reader.next += piece.length
+      next += piece.length
+      if (left > 0) hooks?.delivered(next)
       yield piece
     }
   } finally {
@@ -197,7 +214,7 @@ async function * fileBytes (file: WtFile, start: number, end: number, signal: Ab
   }
 }
 
-export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT_LIVE, housekeepingMs = 60_000, diskCheckMs = 5000, recentUseMs = RECENT_USE_MS, logger = noopLogger, metrics = noopMetrics }: TorrentEngineOptions): TorrentEngine {
+export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT_LIVE, housekeepingMs = 60_000, diskCheckMs = 5000, recentUseMs = RECENT_USE_MS, stallMs = STALL_MS, logger = noopLogger, metrics = noopMetrics }: TorrentEngineOptions): TorrentEngine {
   let stopping = false
   const runLoad = createLimiter(() => live().maxLoads, () => { metrics.reject('torrent', 'capacity'); logger.warn('resource.rejected', { resource: 'torrent', reason: 'capacity' }); return new EngineBusyError('Torrent initialization is busy. Try again shortly.') })
   const client = new WebTorrent({
@@ -223,15 +240,68 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   const handles = new WeakMap<WtTorrent, Torrent>()
   const readers = new WeakMap<WtFile, Set<Reader>>() // tagged reads in progress
 
-  async function * tracked (file: WtFile, start: number, end: number, signal: AbortSignal, tag?: string): AsyncGenerator<Uint8Array> {
-    if (!tag) {
-      yield * fileBytes(file, start, end, signal, null)
-      return
+  /** Why each torrent went away, for the reads still waiting on it. */
+  const gone = new WeakMap<WtTorrent, AbortSignal>()
+  const stallLogged = new Map<string, number>() // infoHash -> ms
+
+  const swarm = (t: WtTorrent): { downloadSpeed: number, peers: number, unchoked: number, incoming: number, progress: number } => ({
+    downloadSpeed: Math.round(t.downloadSpeed),
+    peers: t.wires.length,
+    unchoked: t.wires.filter(w => !w.peerChoking).length,
+    incoming: t.wires.filter(w => w.type?.endsWith('Incoming')).length,
+    progress: t.progress,
+  })
+
+  /** For a player's read: log long waits, hurry the pieces coming up and have the next one off the disk early. */
+  function playbackHooks (t: WtTorrent, file: WtFile, end: number): ReadHooks {
+    const last = Math.floor((file.offset + end) / t.pieceLength)
+    const ahead = Math.max(2, Math.ceil(CRITICAL_AHEAD_BYTES / t.pieceLength))
+    const fields = { torrentId: t.infoHash, fileIndex: t.files.indexOf(file) }
+    return {
+      waiting () {
+        const since = performance.now()
+        let logged = false
+        const timer = setTimeout(() => {
+          const now = Date.now()
+          if (now - (stallLogged.get(t.infoHash) ?? 0) < STALL_LOG_EVERY_MS) return
+          stallLogged.set(t.infoHash, now)
+          logged = true
+          logger.warn('torrent.read.stalled', { ...fields, durationMs: performance.now() - since, ...swarm(t) })
+        }, stallMs)
+        return () => {
+          clearTimeout(timer)
+          if (logged) logger.info('torrent.read.resumed', { ...fields, durationMs: performance.now() - since })
+        }
+      },
+      delivered (next) {
+        if (t.destroyed) return
+        const piece = Math.floor((file.offset + next) / t.pieceLength)
+        t.critical(piece, Math.min(last, piece + ahead))
+        // The store keeps what it reads, so this overlaps the disk's latency with sending the current piece
+        if (piece < last && t.bitfield.get(piece + 1)) t.store.get(piece + 1, () => {})
+      },
     }
-    const reader: Reader = { tag, next: start, pendingSince: null, anchor: null }
+  }
+
+  async function * tracked (t: WtTorrent, file: WtFile, start: number, end: number, signal: AbortSignal, tag?: string): AsyncGenerator<Uint8Array> {
+    // A torrent destroyed by an error never delivers the piece a read is waiting for
+    const stop = new AbortController()
+    const lost = gone.get(t)
+    const abort = (): void => stop.abort(signal.aborted ? signal.reason : lost?.reason)
+    for (const s of [signal, lost]) {
+      if (s?.aborted) abort()
+      else s?.addEventListener('abort', abort, { once: true })
+    }
+    const reader: Reader | null = tag ? { tag, next: start, pendingSince: null, anchor: null } : null
     const open = readers.get(file) ?? new Set<Reader>()
-    readers.set(file, open.add(reader))
-    try { yield * fileBytes(file, start, end, signal, reader) } finally { open.delete(reader) }
+    if (reader) readers.set(file, open.add(reader))
+    try {
+      yield * fileBytes(file, start, end, stop.signal, reader, reader ? playbackHooks(t, file, end) : null)
+    } finally {
+      if (reader) open.delete(reader)
+      signal.removeEventListener('abort', abort)
+      lost?.removeEventListener('abort', abort)
+    }
   }
 
   function touch (ih: string): void {
@@ -343,7 +413,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
           path: f.path,
           length: f.length,
           type: f.type,
-          read: (start, end, signal, tag) => tracked(f, start, end, signal, tag),
+          read: (start, end, signal, tag) => tracked(t, f, start, end, signal, tag),
         })),
       }
       handles.set(t, h)
@@ -352,6 +422,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
   }
 
   const deleting = new Map<string, Promise<void>>() // infoHash -> its data being deleted
+  const oversized = new Set<string>() // already reported as larger than the cache limit
   let evicting: Promise<unknown> = Promise.resolve()
 
   /** One eviction at a time, so two never work on the same folder. */
@@ -361,6 +432,11 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       unload: async name => {
         const t = find(name)
         if (t) await unload(t, limits.maxBytes < 0 ? 'cache-cleared' : 'evicted')
+      },
+      onOversized: (name, bytes) => {
+        if (oversized.has(name)) return
+        oversized.add(name)
+        logger.warn('cache.limit.exceeded', { torrentId: name, bytes, limit: limits.maxBytes })
       },
       deleting: (name, done) => {
         deleting.set(name, done.catch(() => {}).finally(() => deleting.delete(name)))
@@ -400,7 +476,16 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       uploadedBefore.set(ih, before)
       uploadedSaved.set(ih, before)
       added.on('done', () => seed(added))
+      const lost = new AbortController()
+      gone.set(added, lost.signal)
+      let failure: Error | undefined
+      added.on('error', (err: Error) => {
+        failure = err
+        logger.error('torrent.failed', { torrentId: ih, err })
+      })
       added.on('close', () => {
+        lost.abort(new TorrentFailedError(failure ? `The torrent failed: ${failure.message}` : 'The torrent was closed'))
+        stallLogged.delete(ih)
         seeded.delete(ih)
         uploadedBefore.delete(ih)
         uploadedSaved.delete(ih)
@@ -510,6 +595,9 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
       if (seeded.has(t.infoHash)) continue
       const idle = Date.now() - (lastUsed.get(t.infoHash) ?? 0) > idleMs
       if (idle && !busy(t.infoHash)) await unload(t, 'idle')
+    }
+    for (const t of client.torrents) {
+      if (t.ready && !t.done && inUse(t.infoHash)) logger.info('torrent.transfer', { torrentId: t.infoHash, ...swarm(t) })
     }
     await trim()
   }

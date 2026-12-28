@@ -72,6 +72,10 @@ declare module 'webtorrent' {
     uploadSpeed: number
     progress: number
     destroy: (cb?: (err?: Error | null) => void) => void
+    destroyed: boolean
+    /** Lets blocks of these pieces be requested from a faster peer when the first one is slow. */
+    critical: (start: number, end: number) => void
+    store: { get: (index: number, cb: (err: Error | null) => void) => void }
   }
 
   export default class WebTorrent extends EventEmitter {
