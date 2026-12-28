@@ -52,10 +52,11 @@ export const DEFAULT_LIVE: LiveOptions = {
 }
 
 /**
- * Whole pieces each torrent keeps in memory after a read. WebTorrent's default is 20, up to 320 MiB for 16 MiB pieces;
- * the files on disk and the OS page cache already serve re-reads, so a few slots only spare repeated small reads.
+ * No pieces are kept in memory: the OS page cache serves re-reads. WebTorrent's own cache reads a whole piece to answer a
+ * 16 KiB peer request, and with peers wanting different pieces the few that fit are gone before the next request, which
+ * read 16× what was uploaded (tools/scripts/measure-upload-reads.mjs).
  */
-const STORE_CACHE_SLOTS = 3
+const STORE_CACHE_SLOTS = 0
 /** How far ahead of a player's read pieces are marked critical, so a slow peer can't hold up the next ones. */
 const CRITICAL_AHEAD_BYTES = 8 * 1024 * 1024
 /** A player's read waiting this long for a piece is logged, at most once per torrent per STALL_LOG_EVERY_MS. */
@@ -277,7 +278,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
         if (t.destroyed) return
         const piece = Math.floor((file.offset + next) / t.pieceLength)
         t.critical(piece, Math.min(last, piece + ahead))
-        // The store keeps what it reads, so this overlaps the disk's latency with sending the current piece
+        // Puts it in the OS page cache, so the disk's latency overlaps with sending the current piece
         if (piece < last && t.bitfield.get(piece + 1)) t.store.get(piece + 1, () => {})
       },
     }
