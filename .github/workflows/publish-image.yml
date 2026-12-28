@@ -24,14 +24,97 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  # Each platform builds on its own runner, because emulating arm64 made compiling FFmpeg and installing native
+  # dependencies several times slower. The images are pushed untagged; `publish` joins them under the tags.
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          # No 32-bit ARM: node:24-alpine has no linux/arm/v7 manifest.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
 
-      # node-datachannel has native dependencies, so build both advertised platforms
-      # instead of publishing an image that only works on amd64.
-      - uses: docker/setup-qemu-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate core labels
+        id: meta-core
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-core
+
+      - name: Generate full labels
+        id: meta-full
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+
+      # Each image and platform has its own cache scope: an export replaces its scope's index, so builds sharing
+      # one scope drop each other's layers.
+      - name: Build and push magplay-core
+        id: core
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: core
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }}-core,push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta-core.outputs.labels }}
+          # Attestations are stored as extra untagged package versions, and MikroTik's RouterOS cannot pull an
+          # image whose index carries them (docs/mikrotik.md), so keep them off here and for magplay below.
+          provenance: false
+          cache-from: type=gha,scope=core-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=core-${{ matrix.arch }}
+
+      # The full stage builds on the core stage, so it also reads the cache the previous step just filled.
+      - name: Build and push magplay
+        id: full
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: full
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta-full.outputs.labels }}
+          provenance: false
+          cache-from: |
+            type=gha,scope=full-${{ matrix.arch }}
+            type=gha,scope=core-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=full-${{ matrix.arch }}
+
+      - name: Record image digests
+        env:
+          CORE: ${{ steps.core.outputs.digest }}
+          FULL: ${{ steps.full.outputs.digest }}
+        run: |
+          mkdir -p digests/core digests/full
+          touch "digests/core/${CORE#sha256:}" "digests/full/${FULL#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: digests
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
@@ -48,12 +131,12 @@ jobs:
       #     username: ${{ secrets.DOCKERHUB_USERNAME }}
       #     password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Generate core image tags
+      # To also publish to Docker Hub, re-enable its login above, add kasparsd/magplay-core and kasparsd/magplay to
+      # the images below, and copy the tags there.
+      - name: Generate core tags
         id: meta-core
         uses: docker/metadata-action@v6
         with:
-          # To also publish to Docker Hub, re-enable its login above and add
-          # kasparsd/magplay-core (and kasparsd/magplay below) to the images.
           images: ghcr.io/${{ github.repository }}-core
           flavor: latest=false
           # semver already skips {{major}}.{{minor}} and {{major}} for tags like v1.2.0-rc.1;
@@ -64,47 +147,34 @@ jobs:
             type=semver,pattern={{major}},enable=${{ !github.event.release.prerelease }}
             type=edge
 
-      # No 32-bit ARM: node:24-alpine has no linux/arm/v7 manifest.
-      - name: Build and push magplay-core
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: core
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-core.outputs.tags }}
-          labels: ${{ steps.meta-core.outputs.labels }}
-          # Attestations are stored as extra untagged package versions, and MikroTik's RouterOS cannot pull an
-          # image whose index carries them (docs/mikrotik.md), so keep them off here and for magplay below.
-          provenance: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Generate image tags
-        id: meta
+      - name: Generate full tags
+        id: meta-full
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
+          # semver already skips {{major}}.{{minor}} and {{major}} for tags like v1.2.0-rc.1;
+          # the enable check also covers releases marked as prerelease on GitHub.
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ !github.event.release.prerelease }}
             type=semver,pattern={{major}},enable=${{ !github.event.release.prerelease }}
             type=edge
 
-      # The full stage builds on the core stage, so its layers come from the cache the previous step just filled.
-      - name: Build and push magplay
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: full
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Tag the multi-platform images
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          CORE_META: ${{ steps.meta-core.outputs.json }}
+          FULL_META: ${{ steps.meta-full.outputs.json }}
+        run: |
+          publish() {
+            local image="$1" digests="$2" meta="$3" args=() tag file
+            while read -r tag; do args+=(-t "$tag"); done < <(jq -r '.tags[]' <<<"$meta")
+            for file in "$digests"/*; do args+=("$image@sha256:${file##*/}"); done
+            docker buildx imagetools create "${args[@]}"
+          }
+          publish "$IMAGE-core" digests/core "$CORE_META"
+          publish "$IMAGE" digests/full "$FULL_META"
 
       # Delete untagged versions, such as the edge builds `edge` has moved past,
       # while keeping the platform images that tagged multi-arch images point to.
