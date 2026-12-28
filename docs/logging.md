@@ -36,6 +36,7 @@ Use server-generated `requestId`, returned as `X-Request-Id`, for HTTP work; gen
 | Process/settings | Startup checks, listening, shutdown outcome/duration, configuration revision and changed key names, settings load/persistence failure. |
 | HTTP | One terminal summary with method, matched route pattern, status, outcome and duration. Finish/close/error races must not duplicate it. Unmatched/malformed paths get constant labels. |
 | Search/Explore | Aggregate outcome and per-source job outcome, result count and duration; degraded/recovered checks rather than every status poll. |
+| Torrent reads | A tagged read waiting 10 s for a piece (`torrent.read.stalled`, at most one per torrent per 30 s, with speed and peer counts) and its end; once a minute, `torrent.transfer` for each incomplete torrent in use. |
 | Torrent/probe/subtitles | Job start, cache hit/join, metadata/verification stages, completion/failure/timeout and duration; unload/eviction and reclaimed bytes. |
 | Playback/HLS | Preparation, mode/decision reason, server readiness, first published playable media, media process failure/exit, replacement and stop reason. Include a short sanitized stderr excerpt on failure, never full arguments/progress. |
 | Resources | Admission rejection and disk-limit stops, with resource, used/limit/free values. |

@@ -20,7 +20,7 @@ export interface Logging {
   flush: () => Promise<void>
 }
 export const noopLogger: Logger = { child: () => noopLogger, debug () {}, info () {}, warn () {}, error () {} }
-const ALLOWED = new Set('component requestId operationId jobId sessionId replacesSessionId torrentId fileIndex sourceId configurationRevision changed durationMs stage mode reason outcome startSeconds audioIndex count bytes used limit freeBytes signal code cacheClass stopReason speed fps outputSeconds port tool err stderr resource jobKind method route status aborted'.split(' '))
+const ALLOWED = new Set('component requestId operationId jobId sessionId replacesSessionId torrentId fileIndex sourceId configurationRevision changed durationMs stage mode reason outcome startSeconds audioIndex count bytes used limit freeBytes signal code cacheClass stopReason speed fps outputSeconds port tool err stderr resource jobKind method route status aborted resumed downloadSpeed peers unchoked incoming progress'.split(' '))
 const SECRET = /^(?:.*(?:api.?key|password|passkey|token|authorization|cookie|secret).*)$/i
 const cut = (s: string, length = 1024): string => [...s.slice(0, length * 2)].slice(0, length).join('')
 

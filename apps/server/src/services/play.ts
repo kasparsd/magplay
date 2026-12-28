@@ -31,6 +31,8 @@ export interface Play {
 
 /** Tags the reads that inspect a file before a playback mode is chosen; their results are shared between players. */
 export const PROBE_TAG = 'probe'
+/** With nobody sending the file's head, play it directly rather than hold the request. */
+const FASTSTART_TIMEOUT_MS = 30_000
 
 /** Whether an MP4 stores its `moov` (index) box before `mdat` (media data) — a "faststart"/web-optimized file.
  *  Files without it can't start playing until the trailing metadata arrives, which on a torrent may take
@@ -125,7 +127,7 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
         // torrent may mean waiting for the whole file. Remux instead so playback starts from the head.
         // (The browser's demuxer has the same need for the index, so without ffmpeg the file stays direct.)
         if (decision.mode === 'direct' && !info.isWebm && /mp4|mov/.test(info.container) && policy().serverConversion) {
-          const fast = await isFaststart(file, new AbortController().signal)
+          const fast = await isFaststart(file, AbortSignal.timeout(FASTSTART_TIMEOUT_MS))
           if (!fast) {
             decision = { mode: 'remux' as const, reason: 'MP4 index is at the end of the file; remuxing so playback can start before the file is fully downloaded' }
           }

@@ -135,6 +135,11 @@ export class HlsFailedError extends Error {
   override name = 'HlsFailedError'
 }
 
+/** The session was closed or replaced while a request waited on it: not a failure. */
+export class HlsClosedError extends Error {
+  override name = 'HlsClosedError'
+}
+
 export interface HlsSessions {
   /** Creates a session and starts ffmpeg or a Node remux, or throws PlaybackBusyError when the limit or disk budget doesn't allow another. */
   start: (options: StartOptions) => HlsSession
@@ -646,7 +651,7 @@ export function createHlsSessions ({
     s.stopped = true
     s.log.info('hls.stopped', { stopReason: reason, durationMs: performance.now() - s.started, bytes: bytesOf(s), segments: s.segments.size, runs: s.runs })
     if (s.run) endRun(s, s.run, reason)
-    failWaiters(s, new HlsFailedError('The playback session was closed'))
+    failWaiters(s, new HlsClosedError('The playback session was closed'))
     removeDir(s.dir)
     onStop(id)
   }

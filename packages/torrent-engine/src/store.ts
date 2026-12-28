@@ -87,6 +87,10 @@ export interface EvictPolicy {
   unload?: (name: string) => Promise<void>
   /** Told as a folder's data starts to go, so that nothing loads it before `done` settles. */
   deleting?: (name: string, done: Promise<void>) => void
+  /** The newest folder alone is larger than the limit, and is being kept. */
+  onOversized?: (name: string, bytes: number) => void
+  /** Limits below this mean "keep next to nothing", so nothing is too large to delete. 1 GiB by default. */
+  keepOversizedFrom?: number
 }
 
 export interface Evicted {
@@ -131,7 +135,7 @@ async function removeData (folder: string, hasMeta: boolean, mtime: number): Pro
  * free, skipping folders in use and taking seeded ones last. A `maxBytes` below 0 deletes the data of every folder not in
  * use. A folder that can't be deleted is logged and passed over.
  */
-export async function evict (dir: string, { maxBytes, minFreeBytes = 0 }: EvictLimits, { inUse, seeded = () => false, unload, deleting }: EvictPolicy, logger: Logger = noopLogger): Promise<Evicted> {
+export async function evict (dir: string, { maxBytes, minFreeBytes = 0 }: EvictLimits, { inUse, seeded = () => false, unload, deleting, onOversized, keepOversizedFrom = 1024 ** 3 }: EvictPolicy, logger: Logger = noopLogger): Promise<Evicted> {
   const names = await fs.readdir(dir).catch(() => [])
   const dirs = await Promise.all(names.map(async name => {
     const folder = path.join(dir, name)
@@ -139,12 +143,18 @@ export async function evict (dir: string, { maxBytes, minFreeBytes = 0 }: EvictL
     const [bytes, meta] = await Promise.all([dirBytes(folder), metaBytes(folder)])
     return { name, folder, mtime: stat?.mtimeMs ?? 0, bytes, data: Math.max(0, bytes - (meta ?? 0)), hasMeta: meta !== null, seeded: seeded(name) }
   }))
-  let total = dirs.reduce((sum, d) => sum + d.bytes, 0)
+  // A torrent too large for the limit would be deleted as soon as it was idle. While it is the newest it is kept and not
+  // counted, so the others still have the whole limit; free space is still enforced.
+  const newest = dirs.filter(d => d.data).sort((a, b) => b.mtime - a.mtime)[0]
+  const oversized = maxBytes >= keepOversizedFrom && newest && newest.data > maxBytes ? newest : undefined
+  if (oversized) onOversized?.(oversized.name, oversized.data)
+  let total = dirs.reduce((sum, d) => sum + d.bytes, 0) - (oversized?.bytes ?? 0)
   let short = await shortfall(dir, minFreeBytes)
   const out: Evicted = { removed: 0, bytes: 0, kept: 0, failed: 0 }
   for (const d of dirs.sort((a, b) => Number(a.seeded) - Number(b.seeded) || a.mtime - b.mtime)) {
     const overLimit = total > maxBytes
     if (!overLimit && short <= 0) break
+    if (d === oversized && short <= 0) continue
     // Nothing to free: only saved metadata, or an empty folder when it is space that is short
     if (!d.data && (d.hasMeta || !overLimit)) continue
     if (inUse(d.name)) { out.kept++; continue }
@@ -162,7 +172,7 @@ export async function evict (dir: string, { maxBytes, minFreeBytes = 0 }: EvictL
       continue
     }
     logger.info('cache.evicted', { torrentId, bytes: d.data, reason: maxBytes < 0 ? 'cleared' : overLimit ? 'limit' : 'free-space' })
-    total -= d.data
+    if (d !== oversized) total -= d.data
     short -= d.data
     out.removed++
     out.bytes += d.data
