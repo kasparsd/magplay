@@ -1,5 +1,13 @@
 # magplay
 
+## 0.9.2
+
+### Patch
+
+- Keep a video larger than the cache limit after watching, show an error instead of hanging when a torrent fails, try harder to fetch the pieces about to play, and log when playback waits for data
+- Read much less from disk while uploading to other peers
+- Update the media library and ffmpeg (now 9.1) for better audio sync, faster seeking and safer handling of broken files
+
 ## 0.9.1
 
 ### Patch
