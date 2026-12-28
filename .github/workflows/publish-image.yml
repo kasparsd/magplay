@@ -27,15 +27,15 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # node-datachannel has native dependencies, so build both advertised platforms
       # instead of publishing an image that only works on amd64.
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -43,14 +43,14 @@ jobs:
 
       # Docker Hub is disabled for now; GHCR is the only registry.
       # - name: Log in to Docker Hub
-      #   uses: docker/login-action@v3
+      #   uses: docker/login-action@v4
       #   with:
       #     username: ${{ secrets.DOCKERHUB_USERNAME }}
       #     password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Generate core image tags
         id: meta-core
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           # To also publish to Docker Hub, re-enable its login above and add
           # kasparsd/magplay-core (and kasparsd/magplay below) to the images.
@@ -66,7 +66,7 @@ jobs:
 
       # No 32-bit ARM: node:24-alpine has no linux/arm/v7 manifest.
       - name: Build and push magplay-core
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: core
@@ -82,7 +82,7 @@ jobs:
 
       - name: Generate image tags
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
@@ -94,7 +94,7 @@ jobs:
 
       # The full stage builds on the core stage, so its layers come from the cache the previous step just filled.
       - name: Build and push magplay
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: full
@@ -110,7 +110,7 @@ jobs:
       # while keeping the platform images that tagged multi-arch images point to.
       # older-than spares images that a concurrent publish is still pushing.
       - name: Delete untagged images
-        uses: dataaxiom/ghcr-cleanup-action@v1.2.2
+        uses: dataaxiom/ghcr-cleanup-action@v1.3.0
         with:
           packages: ${{ github.event.repository.name }},${{ github.event.repository.name }}-core
           delete-untagged: true
