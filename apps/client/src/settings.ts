@@ -1,6 +1,6 @@
 // The settings page, /settings#<section>: a loop over the settings schema, one control per entry.
 // Server settings collect in a save bar and are saved together; browser settings apply as they change.
-import { SECTIONS, SERVER_CONVERSION_KEY, SETTINGS, isMaskedSecret, isValueDef, redactDeep, validate } from '@magplay/api-contract'
+import { BUILT_IN_INDEX, SECTIONS, SERVER_CONVERSION_KEY, SETTINGS, isMaskedSecret, isValueDef, redactDeep, validate } from '@magplay/api-contract'
 import type { DebugInfo, ListItem, SectionId, SettingDef, SettingMeta, SettingsErrorResponse, SettingsResponse, StatusCheck, StatusLevel, StatusResponse, ValueDef } from '@magplay/api-contract'
 import { api, ApiError } from './lib/api.ts'
 import { fillReadout, optionalNote, renderControl } from './lib/controls.ts'
@@ -206,35 +206,75 @@ function envNote (def: SettingDef, meta: SettingMeta | undefined): Child {
   return el('p', { className: 'env-note' }, 'Set by ', el('code', { textContent: meta.env ?? def.env?.[0] ?? '' }), '. Change this environment variable to edit the setting.')
 }
 
-/** Source items get their live status and a Test button that checks the unsaved values. */
-function sourceExtras (item: ListItem): Child[] {
-  const check = tested.get(item.id) ?? status?.checks.find(c => c.id === `source:${item.id}`)
-  const indicator = el('span', { className: 'source-status' })
-  const show = (c: Pick<StatusCheck, 'level' | 'value' | 'message'> | undefined): void => {
-    indicator.title = c?.message ?? ''
-    if (!c) return fill(indicator)
-    const word = c.level === 'ok' ? 'Working' : c.level === 'unknown' ? 'Checking' : 'Failed'
-    fill(indicator, el('span', { className: `status-dot lvl-${c.level}` }), [word, c.level === 'ok' && c.value].filter(Boolean).join(' · '))
-  }
-  show(check)
+type Outcome = Pick<StatusCheck, 'level' | 'value' | 'message'>
+
+function showOutcome (indicator: HTMLElement, c: Outcome | undefined): void {
+  indicator.title = c?.message ?? ''
+  if (!c) return fill(indicator)
+  const word = c.level === 'ok' ? 'Working' : c.level === 'unknown' ? 'Checking' : 'Failed'
+  fill(indicator, el('span', { className: `status-dot lvl-${c.level}` }), [word, c.level === 'ok' && c.value].filter(Boolean).join(' · '))
+}
+
+/** A button that checks unsaved values, showing the outcome in `indicator` and under the setting. */
+function testControls (name: string, settingKey: string, indicator: HTMLElement, item: () => Record<string, unknown>, done: (result: StatusCheck) => void = () => {}): Child[] {
   const message = el('span', { className: 'sr-only', role: 'status' })
   const test = el('button', { type: 'button', className: 'button', textContent: 'Test' })
-  test.setAttribute('aria-label', `Test ${typeof item.url === 'string' && item.url ? item.url : 'source'}`)
+  test.setAttribute('aria-label', `Test ${name}`)
   test.addEventListener('click', () => {
-    const current = ((serverValue('sources') as ListItem[] | undefined) ?? []).find(i => i.id === item.id) ?? metaOf('sources')?.locked?.find(i => i.id === item.id) ?? item
     test.disabled = true
-    show({ level: 'unknown' })
-    api<StatusCheck>('/api/settings/test', { json: { key: 'sources', item: current } }).then(result => {
-      tested.set(item.id, { ...result, id: item.id, label: '', required: true })
-      show(result)
+    showOutcome(indicator, { level: 'unknown' })
+    api<StatusCheck>('/api/settings/test', { json: { key: settingKey, item: item() } }).then(result => {
+      done(result)
+      showOutcome(indicator, result)
       message.textContent = result.level === 'ok' ? 'Working' : result.message ?? 'Failed'
-      const slot = errorSlots.get('sources')
+      const slot = errorSlots.get(settingKey)
       if (slot) slot.textContent = result.level === 'ok' ? '' : result.message ?? ''
     }, (err: unknown) => {
-      show({ level: 'error', message: err instanceof Error ? err.message : String(err) })
+      showOutcome(indicator, { level: 'error', message: err instanceof Error ? err.message : String(err) })
     }).finally(() => { test.disabled = false })
   })
   return [indicator, test, message]
+}
+
+/** Source items get their live status and a Test button that checks the unsaved values. */
+function sourceExtras (item: ListItem): Child[] {
+  const indicator = el('span', { className: 'source-status' })
+  showOutcome(indicator, tested.get(item.id) ?? status?.checks.find(c => c.id === `source:${item.id}`))
+  const current = (): ListItem => ((serverValue('sources') as ListItem[] | undefined) ?? []).find(i => i.id === item.id) ?? metaOf('sources')?.locked?.find(i => i.id === item.id) ?? item
+  return testControls(typeof item.url === 'string' && item.url ? item.url : 'source', 'sources', indicator, current, result => {
+    tested.set(item.id, { ...result, id: item.id, label: '', required: true })
+  })
+}
+
+/** Where Explore's titles can come from, in the order they are tried. Unlike search, it uses only one. */
+const EXPLORE_SOURCES = [
+  { name: BUILT_IN_INDEX, keys: ['magdex.titles', 'magdex.titlesEveryDays'] },
+  { name: 'BitMagnet', keys: ['explore.bitmagnetUrl'] },
+]
+
+function exploreSources (): HTMLElement {
+  // As saved, because that is what the status is about
+  const builtIn = saved?.values[BUILT_IN.key] === true && saved.values['magdex.titles'] === true
+  const check = status?.checks.find(c => c.id === 'explore')
+  return el('div', { className: 'row wide', id: 'explore-sources' },
+    el('div', { className: 'row-text' },
+      el('span', { className: 'row-label', textContent: 'Explore sources' }),
+      el('p', { className: 'help', textContent: 'Explore uses the first of these that is on.' })),
+    el('div', { className: 'row-control list-items' }, ...EXPLORE_SOURCES.map(({ name, keys }, i) => {
+      const used = builtIn === (i === 0)
+      const indicator = el('span', { className: 'source-status' })
+      if (!used) fill(indicator, i === 0 ? 'Off' : 'Not used')
+      else if (check?.level === 'ok') fill(indicator, el('span', { className: 'status-dot lvl-ok' }), ['In use', check.value !== name && check.value].filter(Boolean).join(' · '))
+      else if (check) fill(indicator, el('span', { className: `status-dot lvl-${check.level}` }), check.value ?? 'Failed')
+      const extras = name === 'BitMagnet' ? testControls(name, 'explore.bitmagnetUrl', indicator, () => ({ url: serverValue('explore.bitmagnetUrl') })) : [indicator]
+      const rows = keys.map(key => row(SETTINGS.find(d => d.key === key)!))
+      const problem = used && check && check.level !== 'ok' && check.message
+      return el('fieldset', { className: 'list-item' },
+        el('legend', { className: 'sr-only', textContent: name }),
+        el('div', { className: 'list-head' }, el('strong', { className: 'list-title', textContent: name }), el('span', { className: 'list-extras' }, ...extras)),
+        problem && el('p', { className: 'help list-problem', textContent: problem }),
+        ...rows)
+    })))
 }
 
 /** The built-in index as the first of the search sources: always listed, with a switch instead of Test and Remove. */
@@ -339,6 +379,9 @@ function syncPresentation (): void {
 
 // ---- Sections ----
 
+/** Drawn in the lists of search and Explore sources. */
+const inLists = new Set([BUILT_IN.key, ...EXPLORE_SOURCES.flatMap(s => s.keys)])
+
 function cards (defs: SettingDef[]): HTMLElement[] {
   const groups = new Map<string, SettingDef[]>()
   for (const def of defs) {
@@ -347,7 +390,8 @@ function cards (defs: SettingDef[]): HTMLElement[] {
   }
   return [...groups].map(([name, list]) => el('div', { className: 'card' },
     name && el('div', { className: 'card-head' }, el('h3', { textContent: name })),
-    ...list.filter(def => def !== BUILT_IN).map(row))) // it is drawn in the list of sources
+    name === 'Explore' && exploreSources(),
+    ...list.filter(def => !inLists.has(def.key)).map(row)))
 }
 
 /**
@@ -523,6 +567,7 @@ onStatus(next => {
   if (section && !('sources' in draft) && !section.contains(document.activeElement)) {
     section.replaceWith(renderSection('sources'))
     renderSectionStatus()
+    syncPresentation()
   }
 })
 

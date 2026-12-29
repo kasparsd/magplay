@@ -206,7 +206,7 @@ export function createMagdexService ({
       // Why it isn't running is the index's own check to say
       const titles = running && (await running.status()).titles
       if (!titles) return { level: 'unknown', value: 'Waiting for the built-in index' }
-      if (titles.error) return { level: 'warn', message: `IMDb's list of films and series couldn't be fetched: ${titles.error}. It is tried again within the hour.` }
+      if (titles.error) return { level: 'warn', value: 'Download failed', message: `IMDb's list of films and series couldn't be fetched: ${titles.error}. It is tried again within the hour.` }
       if (!titles.known) return { level: 'ok', value: 'Fetching films and series' }
       if (titles.matched < 1) return { level: 'ok', value: `Looking for films and series: ${Math.floor(titles.matched * 100)}%` }
       return { level: 'ok', value: 'Built-in index' }

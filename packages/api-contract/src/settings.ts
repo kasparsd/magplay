@@ -200,7 +200,7 @@ export const SETTINGS: readonly SettingDef[] = [
     type: 'toggle',
     label: 'Films and series from IMDb',
     group: 'Explore',
-    help: 'Fills Explore from the built-in index. Downloads IMDb’s lists of films and series (about 800 MB), which are for personal, non-commercial use.',
+    help: 'Lists films and series that the built-in index has. Downloads IMDb’s lists of films and series (about 800 MB), which are for personal, non-commercial use.',
     env: ['MAGDEX_TITLES'],
     default: true,
     rules: [{ when: { key: 'magdex.enabled', equals: false }, disabled: true, help: 'Turn on the built-in index to fill Explore from it.' }],
@@ -225,7 +225,7 @@ export const SETTINGS: readonly SettingDef[] = [
     type: 'url',
     label: 'BitMagnet URL',
     group: 'Explore',
-    help: 'Used by Explore while the built-in index doesn’t fill it. Leave blank to look for BitMagnet among your Torznab sources.',
+    help: 'Leave blank to look for BitMagnet among your Torznab sources.',
     env: ['BITMAGNET_URL'],
     default: '',
     optional: true,
@@ -441,7 +441,7 @@ export interface SettingsErrorResponse {
   fields: Record<string, string>
 }
 
-/** POST /api/settings/test: one list item (a source) checked with unsaved values. */
+/** POST /api/settings/test: one search source, or `{ url }` for `explore.bitmagnetUrl`, checked with unsaved values. */
 export interface SettingsTestRequest {
   key: string
   item: Record<string, unknown>
