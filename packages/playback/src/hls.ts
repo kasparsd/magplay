@@ -364,7 +364,11 @@ export function createHlsSessions ({
       if (upTo !== Infinity && upTo < end - TIME_TOLERANCE) return
       const files = run.fragments.filter(f => f.start < end - TIME_TOLERANCE)
       run.fragments = run.fragments.slice(files.length)
-      const covered = run.firstStart !== null && (k === 0 ? run.target <= (s.plan?.origin ?? 0) + TIME_TOLERANCE : run.firstStart <= start + TIME_TOLERANCE)
+      // A transcode seeks to the exact time and begins with the first frame from there, up to a frame late: where it
+      // was sent says what it covers. A copy begins on whichever keyframe the seek landed on, so that decides.
+      const covered = run.firstStart !== null && (k === 0
+        ? run.target <= (s.plan?.origin ?? 0) + TIME_TOLERANCE
+        : (s.plan?.keyframes.length ? run.firstStart : run.target) <= start + TIME_TOLERANCE)
       const own = files.filter(f => f.start >= start - TIME_TOLERANCE)
       let parts = own
       if (covered && !own.length && run.previous) {
@@ -582,7 +586,16 @@ export function createHlsSessions ({
         else finishGrowing(s, run)
         // The finished run stays as the session's last one, so status keeps its speed and fps
         // A request may still wait for a segment this run didn't publish (it started past it)
-        for (const w of [...s.waiters]) if (typeof w.key === 'number' && !s.segments.has(w.key)) ensureProducing(s, w.key)
+        for (const w of [...s.waiters]) {
+          if (typeof w.key !== 'number' || s.segments.has(w.key)) continue
+          // Another run started for the same segment would end the same way, for ever
+          if (w.key === run.first) {
+            run.stderr.push(`no output for segment ${w.key}`)
+            run.log.error('hls.segment.missing', { segment: w.key, firstStart: run.firstStart })
+            return fail(s, run)
+          }
+          ensureProducing(s, w.key)
+        }
       } else {
         fail(s, run)
       }

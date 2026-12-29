@@ -500,6 +500,7 @@ npm run release -- status --since origin/main   # what CI checks on a pull reque
 npm test                    # Fast Node regression tests
 npx playwright install chromium
 npm run test:e2e             # Generated local media + real Chromium playback
+npm run test:webkit          # The same media in Safari's engine (macOS, after npx playwright install webkit)
 npm run test:peers           # Real loopback TCP transfer/failure cases
 npm run test:all             # Fast + peer + browser suites
 ```

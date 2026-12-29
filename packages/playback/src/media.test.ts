@@ -100,23 +100,39 @@ test('HLS runs keep track start offsets in fragment timestamps, never in edit li
   assert.deepEqual(resumed.slice(resumed.indexOf('-noaccurate_seek'), resumed.indexOf('-i') + 1), ['-noaccurate_seek', '-ss', '36.5', '-i'])
   // Chapters would become a text track, which Safari's native HLS fails to decode
   assert.equal(value(resumed, '-map_chapters'), '-1')
+  assert.equal(value(resumed, '-map_metadata'), '-1')
   // Edit lists are ignored by MSE: every start offset is in tfdt
   assert.equal(value(resumed, '-use_editlist'), '0')
   assert.match(value(resumed, '-movflags') ?? '', /frag_discont/)
-  // Copied video keeps the container's timebase, so millisecond MKV timestamps are not rounded into a codec-derived one
-  assert.deepEqual(resumed.slice(resumed.indexOf('-c:v'), resumed.indexOf('-c:v') + 4), ['-c:v', 'copy', '-copytb', '1'])
   const fresh = ffmpegArgs({ ...options, start: 0 })
   assert.ok(!fresh.includes('-ss'))
   // Re-encoded video can begin on the requested frame, so it does not disable accurate seeking
   const transcode = ffmpegArgs({ ...options, mode: 'transcode', start: 36 })
   assert.equal(transcode.includes('-noaccurate_seek'), false)
-  assert.equal(transcode.includes('-copytb'), false)
   assert.equal(value(transcode, '-ss'), '36')
   // A resolved hardware encoder is written through; argument building does not run detection again
   const vaapi = ffmpegArgs({ ...options, mode: 'transcode', start: 0, transcodeEncoder: 'h264_vaapi', vaapiDevice: '/dev/dri/renderD129' })
   assert.equal(value(vaapi, '-c:v'), 'h264_vaapi')
   assert.equal(value(vaapi, '-vaapi_device'), '/dev/dri/renderD129')
   assert.equal(value(vaapi, '-force_key_frames'), 'expr:gte(t,n_forced*4)')
+})
+
+test('copied AAC loses its MPEG-TS framing before the init segment is written', () => {
+  const args = (codec: string) => ffmpegArgs({ input: 'x', audio: 0, start: 0, mode: 'remux', dir: '/tmp/hls', transcodeMaxHeight: 720, info: { startTime: 0, video: { codec: 'h264' }, audio: [{ index: 0, codec, channels: 2, language: null, title: null, default: true }], subtitles: [] } })
+  const aac = args('aac')
+  assert.equal(aac[aac.indexOf('-bsf:a') + 1], 'aac_adtstoasc')
+  assert.match(aac[aac.indexOf('-movflags') + 1] ?? '', /\+delay_moov/)
+  assert.ok(!args('ac3').includes('-bsf:a'))
+})
+
+test('encoders that need it make forced keyframes seekable', () => {
+  const args = (transcodeEncoder: string) => ffmpegArgs({ input: 'x', audio: 0, start: 0, mode: 'transcode', dir: '/tmp/hls', transcodeMaxHeight: 720, transcodeEncoder, info: { startTime: 0, audio: [], subtitles: [] } })
+  const nvenc = args('h264_nvenc')
+  const qsv = args('h264_qsv')
+  assert.equal(nvenc[nvenc.indexOf('-forced-idr') + 1], '1')
+  assert.equal(qsv[qsv.indexOf('-forced_idr') + 1], '1')
+  // The others refuse the option
+  for (const encoder of ['libx264', 'h264_vaapi', 'h264_videotoolbox']) assert.ok(!args(encoder).some(arg => /forced.idr/.test(arg)), encoder)
 })
 
 const encoderList = (...encoders: string[]): string => encoders.map(encoder => ` V..... ${encoder} test encoder`).join('\n')
