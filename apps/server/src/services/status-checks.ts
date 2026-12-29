@@ -31,6 +31,17 @@ export async function checkSource (config: SourceConfig, signal: AbortSignal = A
   return { level: 'ok', value: `${Date.now() - started} ms` }
 }
 
+/** Whether BitMagnet answers at one of these, for the status check and the Test button. */
+export async function checkBitmagnet (urls: readonly string[], signal: AbortSignal = AbortSignal.timeout(10_000)): Promise<CheckResult> {
+  try {
+    if (await findBitmagnet(urls, url => createBitmagnetBrowser({ url }), signal)) return { level: 'ok', value: 'BitMagnet' }
+  } catch (err) {
+    const timedOut = signal.aborted || (err instanceof Error && err.name === 'TimeoutError')
+    return { level: 'error', value: timedOut ? 'No answer' : 'Failed', message: timedOut ? 'BitMagnet didn’t answer in time.' : err instanceof Error ? err.message : String(err), action: sourcesAction }
+  }
+  return { level: 'warn', value: 'Not found', message: 'Explore needs the built-in index with films and series from IMDb, or BitMagnet’s address.', action: sourcesAction }
+}
+
 export interface StatusChecksOptions {
   status: StatusRegistry
   config: () => Config
@@ -84,12 +95,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     label: 'Explore',
     ttl: 60_000,
     async run (signal) {
-      const builtIn = await magdex?.checkTitles()
-      if (builtIn) return builtIn
-      const { bitmagnetUrls } = config()
-      const found = await findBitmagnet(bitmagnetUrls, url => createBitmagnetBrowser({ url }), signal)
-      if (!found) return { level: 'warn', message: 'Explore needs the built-in index with films and series from IMDb, or BitMagnet’s address.', action: { label: 'Open Sources', href: '/settings#sources' } }
-      return { level: 'ok', value: 'BitMagnet GraphQL' }
+      return await magdex?.checkTitles() ?? await checkBitmagnet(config().bitmagnetUrls, signal)
     },
   })
 

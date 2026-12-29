@@ -53,3 +53,26 @@ test('Explore can go without IMDb\'s titles, and how often they are downloaded c
   await expect.poll(async () => (await (await page.request.get(`${app.origin}/api/settings`)).json()).values)
     .toMatchObject({ 'magdex.enabled': true, 'magdex.titles': true, 'magdex.titlesEveryDays': 7 })
 })
+
+test('Explore lists its sources in order and says which one it uses', async ({ page, app }) => {
+  const patch = data => page.request.patch(`${app.origin}/api/settings`, { data, headers: { 'Sec-Fetch-Site': 'same-origin' } })
+  const cards = page.locator('#explore-sources .list-item')
+  await patch({ 'magdex.enabled': true, 'magdex.titles': true })
+  await page.goto(`${app.origin}/settings#sources`)
+  await expect(cards.locator('.list-title')).toHaveText(['Built-in index', 'BitMagnet'])
+  await expect(cards.nth(1).locator('.source-status')).toHaveText('Not used')
+
+  await patch({ 'magdex.enabled': false })
+  await page.reload()
+  await expect(cards.nth(0).locator('.source-status')).toHaveText('Off')
+  await expect(cards.nth(1).locator('.source-status')).toHaveText('Not found')
+  // The status that just arrived drew the section again
+  await expect(page.locator('#setting-magdex-titles')).toBeDisabled()
+
+  // Test uses the address as typed, before it is saved
+  await page.locator('#setting-explore-bitmagnetUrl').fill('http://127.0.0.1:9')
+  await cards.nth(1).getByRole('button', { name: 'Test BitMagnet' }).click()
+  await expect(cards.nth(1).locator('.source-status')).toHaveText('Failed')
+  await expect(cards.nth(1).locator('.field-error')).toContainText(/can.t reach/i)
+  await expect(page.locator('#savebar')).toContainText('1 unsaved change')
+})

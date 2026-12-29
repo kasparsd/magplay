@@ -85,6 +85,7 @@ fieldset.list-item { margin: 0; padding: 0; border: 1px solid var(--line); borde
 .list-title { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
 .list-extras { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .list-item .row { border-top: 0; }
+.list-problem { margin: 0; padding: 10px 14px 0; }
 .button.add { margin-top: 2px; }
 .source-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.8125rem; }
 .source-status:empty { display: none; }

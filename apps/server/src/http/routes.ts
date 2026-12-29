@@ -10,7 +10,9 @@ import type {
   CachedTorrent, DebugInfo, ExploreFacets, ExploreResponse, LatestRelease, PlaybackDecision, ProbeResult, ProgressResponse, RecentResponse, SearchResponse, UndoResponse, SettingsErrorResponse,
   PlaybackSupport, RecentList, SettingsResponse, StatusCheck, StatusResponse, TitleResponse, TorrentInfo, TorrentStatus,
 } from '@magplay/api-contract'
-import { sourceConfigs } from '../config.ts'
+import { settingDef, validate } from '@magplay/api-contract'
+import type { ListItem, ValueDef } from '@magplay/api-contract'
+import { bitmagnetUrls, sourceConfigs } from '../config.ts'
 import type { SettingsStore } from '../settings-store.ts'
 import type { Delivery } from '../services/delivery.ts'
 import type { Explore } from '../services/explore.ts'
@@ -18,7 +20,7 @@ import type { History } from '../services/history.ts'
 import type { Play } from '../services/play.ts'
 import { playlist } from '../services/playlists.ts'
 import type { SearchService } from '../services/search.ts'
-import { checkSource } from '../services/status-checks.ts'
+import { checkBitmagnet, checkSource } from '../services/status-checks.ts'
 import type { StatusChecks } from '../services/status-checks.ts'
 import type { StatusRegistry } from '../services/status.ts'
 import { addTorrent } from '../services/torrents.ts'
@@ -89,7 +91,13 @@ export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history,
     }),
     route('POST', '/api/settings/test', async ({ req, res }) => {
       const { key, item } = await readJson(req)
-      if (key !== 'sources' || !item || typeof item !== 'object' || Array.isArray(item)) throw new HttpError(400, 'Only sources can be tested')
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new HttpError(400, 'Only sources can be tested')
+      if (key === 'explore.bitmagnetUrl') {
+        const url = validate(settingDef(key) as ValueDef, (item as Record<string, unknown>).url)
+        const result = url.ok ? await checkBitmagnet(bitmagnetUrls(url.value as string, sourceConfigs(settings.effective.sources as ListItem[]))) : { level: 'error' as const, value: 'Invalid', message: `The address ${url.error}` }
+        return json<Pick<StatusCheck, 'level' | 'value' | 'message'>>(res, 200, result)
+      }
+      if (key !== 'sources') throw new HttpError(400, 'Only sources can be tested')
       const checked = settings.unsavedItem(key, item as Record<string, unknown>)
       if (!checked.ok) return json<Pick<StatusCheck, 'level' | 'value' | 'message'>>(res, 200, { level: 'error', value: 'Invalid', message: checked.error })
       json<Pick<StatusCheck, 'level' | 'value' | 'message' | 'action'>>(res, 200, await checkSource(sourceConfigs([checked.item])[0]!))
