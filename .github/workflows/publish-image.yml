@@ -1,6 +1,7 @@
 name: Publish container image
 
-# Two images from one Dockerfile: magplay (with ffmpeg, the default) and magplay-core (without).
+# Two images from one Dockerfile: magplay (with ffmpeg, the default) and magplay-core (without), and magdex-server,
+# the standalone torrent index, from apps/magdex/Dockerfile. All three get the same tags.
 # Every push to main moves the `edge` tag; older edge builds are deleted.
 # Publishing a GitHub release tagged vX.Y.Z publishes `X.Y.Z`, `X.Y` and `X` (`X` is skipped for 0.x).
 # A prerelease (marked as such, or tagged like vX.Y.Z-rc.1) publishes only its exact version.
@@ -59,6 +60,15 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
 
+      - name: Generate magdex-server labels
+        id: meta-magdex
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/magdex-server
+          labels: |
+            org.opencontainers.image.title=magdex-server
+            org.opencontainers.image.description=A small DHT torrent index with a Torznab API
+
       # Each image and platform has its own cache scope: an export replaces its scope's index, so builds sharing
       # one scope drop each other's layers.
       - name: Build and push magplay-core
@@ -92,13 +102,27 @@ jobs:
             type=gha,scope=core-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=full-${{ matrix.arch }}
 
+      - name: Build and push magdex-server
+        id: magdex
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/magdex/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/magdex-server,push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta-magdex.outputs.labels }}
+          provenance: false
+          cache-from: type=gha,scope=magdex-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=magdex-${{ matrix.arch }}
+
       - name: Record image digests
         env:
           CORE: ${{ steps.core.outputs.digest }}
           FULL: ${{ steps.full.outputs.digest }}
+          MAGDEX: ${{ steps.magdex.outputs.digest }}
         run: |
-          mkdir -p digests/core digests/full
-          touch "digests/core/${CORE#sha256:}" "digests/full/${FULL#sha256:}"
+          mkdir -p digests/core digests/full digests/magdex
+          touch "digests/core/${CORE#sha256:}" "digests/full/${FULL#sha256:}" "digests/magdex/${MAGDEX#sha256:}"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -161,11 +185,25 @@ jobs:
             type=semver,pattern={{major}},enable=${{ !github.event.release.prerelease }}
             type=edge
 
+      - name: Generate magdex-server tags
+        id: meta-magdex
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/magdex-server
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !github.event.release.prerelease }}
+            type=semver,pattern={{major}},enable=${{ !github.event.release.prerelease }}
+            type=edge
+
       - name: Tag the multi-platform images
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           CORE_META: ${{ steps.meta-core.outputs.json }}
           FULL_META: ${{ steps.meta-full.outputs.json }}
+          MAGDEX_IMAGE: ghcr.io/${{ github.repository_owner }}/magdex-server
+          MAGDEX_META: ${{ steps.meta-magdex.outputs.json }}
         run: |
           publish() {
             local image="$1" digests="$2" meta="$3" args=() tag file
@@ -175,6 +213,7 @@ jobs:
           }
           publish "$IMAGE-core" digests/core "$CORE_META"
           publish "$IMAGE" digests/full "$FULL_META"
+          publish "$MAGDEX_IMAGE" digests/magdex "$MAGDEX_META"
 
       # Delete untagged versions, such as the edge builds `edge` has moved past,
       # while keeping the platform images that tagged multi-arch images point to.
@@ -182,6 +221,6 @@ jobs:
       - name: Delete untagged images
         uses: dataaxiom/ghcr-cleanup-action@v1.3.0
         with:
-          packages: ${{ github.event.repository.name }},${{ github.event.repository.name }}-core
+          packages: ${{ github.event.repository.name }},${{ github.event.repository.name }}-core,magdex-server
           delete-untagged: true
           older-than: 1 hour

@@ -51,7 +51,8 @@ The REST API is read-only and sends `Access-Control-Allow-Origin: *`, so a UI ca
 - [x] Torznab and REST
 - [x] Docker image, benchmark on a Mac, docs
 - [ ] Run next to BitMagnet on the NAS: search times with a cold cache, crawl rate over days
-- [ ] Publish the image, or move to its own repository
+- [x] CI publishes the image as `ghcr.io/kasparsd/magdex-server`
+- [ ] After the first publish: make the package public on GHCR
 
 ## Port to TypeScript
 

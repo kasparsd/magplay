@@ -8,14 +8,10 @@ It stores names, sizes and seeder counts, never file contents. There is no login
 
 ## Run
 
-```bash
-docker build -t magdex -f apps/magdex/Dockerfile .
-```
-
 ```yaml
 services:
   magdex:
-    image: magdex
+    image: ghcr.io/kasparsd/magdex-server:edge
     restart: unless-stopped
     ports: ["3333:3333"]
     volumes: [magdex_data:/data]
@@ -23,6 +19,8 @@ services:
 volumes:
   magdex_data:
 ```
+
+The image is built for `linux/arm64` and `linux/amd64`. `edge` follows `main`; releases carry magplay's version, such as `0.10.0`. From a checkout, build it at the repository root with `docker build -t magdex-server -f apps/magdex/Dockerfile .`.
 
 In magplay, set the Torznab URL to `http://<host>:3333/torznab/api`. Crawling needs outgoing UDP and TCP, and no open port.
 
@@ -48,7 +46,7 @@ Every word must be in the torrent's name. File names inside a torrent are not se
 Rows must be sorted by date, because "newest first" is the order of insertion. Stop magdex while importing.
 
 ```bash
-docker exec bitmagnet-postgres psql -q -U postgres -d bitmagnet -c "copy (select encode(t.info_hash,'hex'), t.size, coalesce(t.files_count,0), coalesce(c.content_type,''), coalesce(c.seeders,-1), coalesce(c.leechers,-1), extract(epoch from t.created_at)::bigint, t.name from torrents t join torrent_contents c using (info_hash) order by t.created_at) to stdout" | docker run --rm -i -v magdex_data:/data magdex import
+docker exec bitmagnet-postgres psql -q -U postgres -d bitmagnet -c "copy (select encode(t.info_hash,'hex'), t.size, coalesce(t.files_count,0), coalesce(c.content_type,''), coalesce(c.seeders,-1), coalesce(c.leechers,-1), extract(epoch from t.created_at)::bigint, t.name from torrents t join torrent_contents c using (info_hash) order by t.created_at) to stdout" | docker run --rm -i -v magdex_data:/data ghcr.io/kasparsd/magdex-server:edge import
 ```
 
 To fill the index inside magplay instead, stop magplay and run the same import against its data volume with `-e DATA_DIR=/data/magdex`.
