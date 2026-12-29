@@ -4,65 +4,92 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { CachedTorrent } from '@magplay/api-contract'
+import { openDatabase } from '../db.ts'
 import { createHistory } from './history.ts'
+import { createUsers } from './users.ts'
 
 const a = 'a'.repeat(40)
 const b = 'b'.repeat(40)
-const at = (position: number) => ({ position, duration: 90, completed: false })
+const at = (position: number, completed = false) => ({ position, duration: 90, completed })
+const film = (infoHash: string, torrentName = 'Big.Buck.Bunny.2008.1080p') => ({ infoHash, idx: 0, name: 'film.mp4', torrentName, season: null, episode: null })
+const work = 'name:big buck bunny:2008'
 
 function setup (t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magplay-history-'))
   t.after(() => { fs.rmSync(dir, { recursive: true, force: true }) })
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
-  const file = path.join(dir, 'state.json')
-  return { file, history: createHistory({ file }) }
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const db = openDatabase(dir)
+  const users = createUsers(db)
+  const one = users.list()[0]!.id
+  const two = users.create('Two').id
+  return { dir, db, users, one, two, history: createHistory({ db }) }
 }
 
-test('positions are written together a while later, or on close, and survive a restart', t => {
-  const { file, history } = setup(t)
-  history.save(a, 0, at(10))
-  history.save(a, 1, at(20))
-  assert.equal(fs.existsSync(file), false)
-  t.mock.timers.tick(10_000)
-  assert.equal(createHistory({ file }).progress(a)[1]?.position, 20)
-  history.save(a, 1, at(30))
-  history.close()
-  assert.deepEqual(createHistory({ file }).progress(a)[1], { ...at(30), at: 11_000 })
+test('each user has their own positions, and they survive a restart', t => {
+  const { dir, history, one, two } = setup(t)
+  history.save(one, a, 0, at(10))
+  history.save(two, a, 0, at(50))
+  const reopened = createHistory({ db: openDatabase(dir) })
+  assert.equal(reopened.progress(one, a)[0]?.position, 10)
+  assert.equal(reopened.progress(two, a)[0]?.position, 50)
 })
 
-test('forgetting writes at once, and is undone once', t => {
-  const { file, history } = setup(t)
-  for (const ih of [a, b]) history.save(ih, 0, at(10))
-  const id = history.forget(a)
-  assert.deepEqual(createHistory({ file }).progress(a), {})
-  assert.equal(createHistory({ file }).progress(b)[0]?.position, 10)
-  assert.equal(history.undo(id), true)
-  assert.equal(createHistory({ file }).progress(a)[0]?.position, 10)
-  assert.equal(history.undo(id), false)
+test('forgetting takes positions and plays, keeps favorites, and is undone once', t => {
+  const { db, history, one, two } = setup(t)
+  history.see(film(a))
+  history.mark(one, work, { favorite: true })
+  history.save(one, a, 0, at(90, true))
+  history.save(two, a, 0, at(10))
+  const id = history.forget(one, a)
+  assert.deepEqual(history.progress(one, a), {})
+  assert.deepEqual([history.state(one, work).watched, history.state(one, work).favorite], [false, true])
+  assert.equal(history.progress(two, a)[0]?.position, 10)
+  assert.equal(history.undo(two, id), false, 'only its owner')
+  assert.equal(history.undo(one, id), true)
+  assert.equal(history.state(one, work).playCount, 1)
+  assert.equal(history.undo(one, id), false)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM plays').get()!.n, 2)
 })
 
-test('only the last twenty changes can be undone', t => {
-  const { history } = setup(t)
-  const first = history.forget()
-  for (let i = 0; i < 20; i++) history.forget()
-  assert.equal(history.undo(first), false)
+test('a viewing is one play; coming back later or starting over is another', t => {
+  const { db, history, one } = setup(t)
+  const plays = () => db.prepare('SELECT COUNT(*) AS n FROM plays').get()!.n
+  history.save(one, a, 0, at(10))
+  t.mock.timers.tick(60_000)
+  history.save(one, a, 0, at(90, true))
+  assert.equal(plays(), 1)
+  history.save(one, a, 0, at(10))
+  assert.equal(plays(), 2)
+  t.mock.timers.tick(31 * 60_000)
+  history.save(one, a, 0, at(20))
+  assert.equal(plays(), 3)
 })
 
-test('an unreadable or odd file starts empty, and bad entries are dropped', t => {
-  const { file } = setup(t)
-  for (const text of ['{nope', '[]', '{"torrents":3}']) {
-    fs.writeFileSync(file, text)
-    assert.deepEqual(createHistory({ file }).progress(a), {}, text)
-  }
-  fs.writeFileSync(file, JSON.stringify({ torrents: { [a]: { files: { 0: { position: 'x' }, 1: { ...at(10), at: 5 } } }, [b]: null } }))
-  assert.deepEqual(Object.keys(createHistory({ file }).progress(a)), ['1'])
+test('releases of a film share watched and favorite; the later of a play and a mark wins', t => {
+  const { history, one } = setup(t)
+  history.see(film(a))
+  history.see(film(b, 'Big Buck Bunny (2008) 720p'))
+  history.save(one, a, 0, at(90, true))
+  assert.equal(history.state(one, work).watched, true)
+  assert.equal(history.state(one, work).position, 0)
+  t.mock.timers.tick(1000)
+  history.mark(one, work, { watched: false })
+  assert.equal(history.state(one, work).watched, false)
+  assert.equal(history.progress(one, b)[0]?.completed, false)
+  t.mock.timers.tick(1000)
+  history.save(one, b, 0, at(30))
+  assert.equal(history.progress(one, b)[0]?.position, 30)
+  assert.equal(history.state(one, work).position, 30)
+  assert.deepEqual(history.resume(one).map(w => [w.work, w.releases.length]), [[work, 2]])
 })
 
-test('a failed write is not thrown at playback', t => {
-  const { file } = setup(t)
-  fs.mkdirSync(file) // a folder where the file belongs
-  const history = createHistory({ file })
-  history.save(a, 0, at(10))
-  assert.doesNotThrow(() => { history.close() })
-  assert.equal(history.progress(a)[0]?.position, 10)
+test('removing from the home page lasts until the torrent is used again', t => {
+  const { history, one, two } = setup(t)
+  const cached = [{ infoHash: a, lastUsed: 500, videos: [{ idx: 0, name: 'film.mp4', season: null, episode: null }] }] as unknown as CachedTorrent[]
+  const listed = (user: string) => history.lists(user, cached).recent.length
+  const id = history.remove(one, cached, { infoHash: a })
+  assert.deepEqual([listed(one), listed(two)], [0, 1])
+  history.undo(one, id)
+  assert.equal(listed(one), 1)
 })

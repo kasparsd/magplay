@@ -104,10 +104,10 @@ Leave `MAGDEX_ENABLED` unset on the app: a value there overrides Settings and ma
 
 ### Cleanup deletes settings
 
-`/app/cleanup` is not a cache cleaner. MikroTik documents it as [removing the app's data, configuration files and image](https://manual.mikrotik.com/docs/cli-reference/app/cleanup/), leaving the app disabled. For magplay that is everything under `/data`: `settings.json` (search sources, BitMagnet's address, limits), the torrent cache and the built-in index. On an RB5009 (RouterOS 7.25.2) nothing of the app was left on disk afterwards.
+`/app/cleanup` is not a cache cleaner. MikroTik documents it as [removing the app's data, configuration files and image](https://manual.mikrotik.com/docs/cli-reference/app/cleanup/), leaving the app disabled. For magplay that is everything under `/data`: `magplay.db` (search sources, BitMagnet's address, limits, watch history), the torrent cache and the built-in index. On an RB5009 (RouterOS 7.25.2) nothing of the app was left on disk afterwards.
 
 - To free the space torrents take, use **Settings → Debug → Clear torrent cache** instead. It keeps settings. `CACHE_MAX_GB` and `MIN_FREE_GB` also delete old torrents on their own ([eviction](resources.md#torrent-cache-eviction)).
-- Before running cleanup for another reason, save a copy of `<app-disk>/apps/magplay/data/settings.json`, or note the settings to enter again. The file holds API keys in plain text. Copying it back has not been tried.
+- Before running cleanup for another reason, save a copy of `<app-disk>/apps/magplay/data/magplay.db`, or note the settings to enter again. The file holds API keys in plain text, and your watch history. Copying it back has not been tried.
 
 ### An indexer from the app catalog
 
@@ -194,7 +194,7 @@ The image runs as `node` (uid 1000) and `/data` in the image is owned by it. Rou
 
 - `disk1/magplay-data` did not exist, so RouterOS created it **and filled it from the image's `/data`**, which carried `node:node` ownership with it (MikroTik documents the fill: "if `src` does not exist it is populated with whatever the container has in `dst`"). Inside the container `/data` was `drwxr-xr-x node node`, and `PATCH /api/settings` wrote `settings.json` there, visible from RouterOS as `disk1/magplay-data/settings.json`. The HLS directory was created too. Torrent data goes in the same mount.
 - If the source directory **already exists** (made in Winbox or with `/file`), RouterOS does not fill it, and it is owned by root, so `node` could not write to it. Let RouterOS create the directory, or use a new name.
-- Without the `mountlists` line, `/data` lives in the container's `root-dir` and is also writable. It survives restarts and reboots but not removing the container, which is what an upgrade does; the torrent cache and `settings.json` would be lost, so keep the mount for anything you want to keep.
+- Without the `mountlists` line, `/data` lives in the container's `root-dir` and is also writable. It survives restarts and reboots but not removing the container, which is what an upgrade does; the torrent cache and `magplay.db` would be lost, so keep the mount for anything you want to keep.
 - Per MikroTik's forum, a mount whose directory has no `.type` file (the marker RouterOS writes when it creates the directory) is read-only inside the container and read-write from `/file`. Leave the marker alone.
 
 ## Verify
@@ -217,7 +217,7 @@ From a LAN host: `curl http://172.17.0.2:8080/health` returns `{"ok":true,...}`,
 | The container is added but never starts | Container mode not enabled (check `/system/device-mode/print`), or the extraction directory is out of space. |
 | Starts and serves, but search finds nothing and the log shows `ENOTFOUND` or `EAI_AGAIN` | DNS: see [DNS](#dns). |
 | Search shows `ECONNREFUSED` or a timeout for the indexer | The indexer address is not reachable from the container's subnet, or the masquerade rule is missing. |
-| Exits with a permission error on `/data` or `settings.json` | A mount whose source directory already existed. See [Data and permissions](#data-and-permissions). |
+| Exits with a permission error on `/data` or `magplay.db` | A mount whose source directory already existed. See [Data and permissions](#data-and-permissions). |
 | Killed after a while, `memory-max` reached | Raise it, or lower the load (fewer simultaneous streams, a smaller `CACHE_MAX_GB`); see [container memory](resources.md#container-memory). |
 
 ## Testing without a router

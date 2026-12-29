@@ -12,11 +12,11 @@ test('the search box offers keyword search only with a configured source', () =>
 })
 
 test('the built-in index is offered only while off and not set by the environment', () => {
-  const settings = (value: boolean, source: 'env' | 'file' | 'default') => ({ values: { 'magdex.enabled': value }, meta: { 'magdex.enabled': { source } } })
+  const settings = (value: boolean, source: 'env' | 'saved' | 'default') => ({ values: { 'magdex.enabled': value }, meta: { 'magdex.enabled': { source } } })
   assert.equal(offersBuiltIn(settings(false, 'default')), true)
-  assert.equal(offersBuiltIn(settings(false, 'file')), true)
+  assert.equal(offersBuiltIn(settings(false, 'saved')), true)
   assert.equal(offersBuiltIn(settings(false, 'env')), false)
-  assert.equal(offersBuiltIn(settings(true, 'file')), false)
+  assert.equal(offersBuiltIn(settings(true, 'saved')), false)
 })
 
 test('no matches in the built-in index alone reads as still filling', () => {

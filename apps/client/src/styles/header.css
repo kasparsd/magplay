@@ -16,3 +16,60 @@ body:has(> main.settings) .topbar > * { max-width: 760px; }
 .mainnav a[aria-current="page"] { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); }
 .topsearch { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
 .topsearch input { flex: 1; min-width: 0; }
+/* Who is watching: the current user's face, a menu beside Settings */
+.user-switch > summary { display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius); color: var(--muted); font-weight: 700; }
+.user-switch > summary:hover, .user-switch[open] > summary { background: var(--btn-hover); }
+.user-switch > summary .avatar { width: 32px; height: 32px; }
+.user-switch .menu-items > button.user-choice { display: flex; align-items: center; gap: var(--space-3); }
+.user-switch .menu-items > button[aria-checked="true"] { font-weight: 600; }
+.user-switch .menu-items > button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--accent); }
+.user-choice .avatar { width: 28px; height: 28px; }
+.user-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog.who { display: none; width: min(420px, calc(100vw - 32px)); padding: var(--space-5); border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); text-align: center; }
+dialog.who[open] { display: grid; gap: var(--space-4); justify-items: center; }
+dialog.who h2 { font-size: 1.25rem; margin: 0; }
+dialog.who::backdrop { background: rgb(0 0 0 / 0.6); }
+.profiles { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.profile { display: grid; justify-items: center; gap: var(--space-2); width: 104px; padding: var(--space-2); border: 2px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.profile:hover { background: var(--btn-hover); }
+.profile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile .avatar { width: 64px; height: 64px; }
+.faces { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; gap: var(--space-1); padding: var(--space-2); }
+.face { display: grid; place-items: center; flex: none; min-width: var(--target); min-height: var(--target); padding: 2px; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
+span.face { cursor: default; }
+button.face:hover { background: var(--btn-hover); }
+.face[aria-pressed="true"] { border-color: var(--accent); }
+.faces .avatar { width: 48px; height: 48px; }
+/* A drawn face (lib/avatar.ts). Flat colours that are the same in light and dark: the dark ink sits on the skin,
+   so it reads on either page. */
+.avatar { --ink: oklch(0.22 0.03 280); }
+.avatar .skin { fill: var(--skin); }
+.avatar .shade { fill: color-mix(in oklch, var(--skin) 70%, var(--ink)); }
+.avatar .ink { fill: var(--ink); }
+.avatar .white, .avatar .tooth { fill: white; }
+.avatar .tongue { fill: oklch(0.7 0.17 10); }
+.avatar .cream { fill: oklch(0.93 0.04 85); }
+.avatar .beak { fill: oklch(0.8 0.15 80); }
+.avatar .horn { fill: oklch(0.82 0.08 80); }
+.avatar .stalk { fill: none; stroke: var(--skin); stroke-width: 3; stroke-linecap: round; }
+.avatar .line { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.avatar.cat { --skin: oklch(0.76 0.14 65); }
+.avatar.dog { --skin: oklch(0.72 0.09 70); }
+.avatar.rabbit { --skin: oklch(0.86 0.03 300); }
+.avatar.frog { --skin: oklch(0.75 0.17 140); }
+.avatar.fox { --skin: oklch(0.68 0.18 45); }
+.avatar.panda { --skin: oklch(0.97 0.005 90); }
+.avatar.pig { --skin: oklch(0.8 0.1 10); }
+.avatar.owl { --skin: oklch(0.65 0.08 60); }
+.avatar.bear { --skin: oklch(0.6 0.09 55); }
+
+.a0 { --skin: oklch(0.72 0.13 240); }
+.a1 { --skin: oklch(0.75 0.16 60); }
+.a2 { --skin: oklch(0.74 0.14 355); }
+.a3 { --skin: oklch(0.78 0.12 190); }
+.a4 { --skin: oklch(0.72 0.13 280); }
+.a5 { --skin: oklch(0.7 0.17 25); }
+.a6 { --skin: oklch(0.76 0.17 135); }
+.a7 { --skin: oklch(0.73 0.17 320); }
+.a8 { --skin: oklch(0.84 0.16 95); }
+.a9 { --skin: oklch(0.8 0.11 215); }

@@ -1,7 +1,7 @@
 // The settings schema: one declarative entry per setting, shared by the server (resolution,
 // validation, persistence) and the client (the /settings page renders one control per entry).
 
-export type SectionId = 'sources' | 'playback' | 'storage' | 'debug'
+export type SectionId = 'users' | 'sources' | 'playback' | 'storage' | 'debug'
 /** Server settings apply to everyone and are saved on the server; browser settings live in one browser's localStorage. */
 export type SettingScope = 'server' | 'browser'
 
@@ -12,8 +12,9 @@ export interface SectionDef {
 }
 
 export const SECTIONS: readonly SectionDef[] = [
+  { id: 'users', label: 'Users', intro: 'There are no passwords, so anyone can pick any user.' },
   { id: 'sources', label: 'Sources', intro: 'Sources for search results and Explore.' },
-  { id: 'playback', label: 'Playback', intro: 'Convert videos this browser cannot play, and resume where you left off.' },
+  { id: 'playback', label: 'Playback', intro: 'Convert videos this browser cannot play.' },
   { id: 'storage', label: 'Storage', intro: 'Disk space for downloaded torrents and temporary video files.' },
   { id: 'debug', label: 'Debug', intro: 'Server status, logs and troubleshooting details.' },
 ]
@@ -36,7 +37,7 @@ const NO_FFMPEG: SettingRule = { when: { key: SERVER_CONVERSION_KEY, equals: fal
 const NO_FFMPEG_SHORT: SettingRule = { when: { key: SERVER_CONVERSION_KEY, equals: false }, disabled: true, help: 'Needs ffmpeg on the server.' }
 
 interface Common {
-  /** Dotted, stable id: 'cache.maxGb'. Also the key in settings.json and localStorage. */
+  /** Dotted, stable id: 'cache.maxGb'. Also the key in the database and localStorage. */
   key: string
   section: SectionId
   scope: SettingScope
@@ -282,21 +283,6 @@ export const SETTINGS: readonly SettingDef[] = [
     ],
   },
 
-  // Watch history: which one this browser uses (see client lib/history.ts)
-  { key: 'history.shared', section: 'playback', scope: 'browser', type: 'toggle', label: 'Share watch history', help: 'Use one list of playback positions and recently opened torrents with the other devices that share it. When off, this browser keeps its own. Applies to pages opened from now on.', group: 'Watch history', default: true },
-  {
-    key: 'history.clear',
-    section: 'playback',
-    scope: 'browser',
-    type: 'action',
-    label: 'Clear watch history',
-    help: 'Forget every saved playback position, on all devices that share the history.',
-    button: 'Clear watch history',
-    danger: true,
-    group: 'Watch history',
-    rules: [{ when: { key: 'history.shared', equals: false }, help: 'Forget every playback position saved in this browser.' }],
-  },
-
   // Playback, this browser: state the Player remembers (its own recall()/remember() keys), kept in the
   // schema so stored values are validated and diagnostics can include them. Neither is on the page.
   { key: 'player.volume', section: 'playback', scope: 'browser', type: 'number', label: 'Volume', default: 1, min: 0, max: 1, step: 0.05, hidden: true },
@@ -387,7 +373,7 @@ function validateScalar (def: Exclude<FieldDef, ListDef>, value: unknown): Valid
 /**
  * Checks and normalizes a value against its definition: trims text, parses numeric and boolean
  * strings (so env vars validate the same way), and fills list item ids. Used by the server for
- * env, settings.json and PATCH bodies, and by the client for localStorage and before saving.
+ * env, saved settings and PATCH bodies, and by the client for localStorage and before saving.
  */
 export function validate (def: ValueDef, value: unknown): ValidationResult {
   if (def.type !== 'list') return validateScalar(def, value)
@@ -422,7 +408,7 @@ export const isMaskedSecret = (value: unknown): value is MaskedSecret =>
 
 /** Where a server setting's value came from. */
 export interface SettingMeta {
-  source: 'env' | 'file' | 'default'
+  source: 'env' | 'saved' | 'default'
   /** The env var that set it. */
   env?: string
   /** List settings: items from env vars, shown read-only before the editable ones. */

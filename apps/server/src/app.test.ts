@@ -8,6 +8,7 @@ import { PassThrough } from 'node:stream'
 import { TIMELINE_OFFSET } from '@magplay/playback'
 import type { FfmpegProcess } from '@magplay/playback'
 import { createApp } from './app.ts'
+import { openDatabase } from './db.ts'
 import type { App, AppOptions } from './app.ts'
 import { loadConfig } from './config.ts'
 
@@ -59,7 +60,6 @@ test('playback positions are saved, read, cleared at each level and kept through
 
   assert.equal((await remove('/api/recent')).status, 400)
   for (const url of [`/api/recent/${ih}`, '/api/recent?list=recent', '/api/recent?list=continue']) assert.equal((await remove(url)).status, 200, url)
-  assert.deepEqual(await (await fetch(`${origin}/api/cached`)).json(), [])
   await put(`/api/progress/${ih}/4`, entry)
   const { undo } = (await (await remove(`/api/progress/${ih}`)).json()) as { undo: string }
   assert.equal((await fetch(`${origin}/api/undo/${undo}`, { method: 'POST' })).status, 200)
@@ -70,8 +70,8 @@ test('playback positions are saved, read, cleared at each level and kept through
 
   await put(`/api/progress/${ih}/3`, entry)
   await app.close() // writes what was still waiting
-  const saved = JSON.parse(await fs.readFile(path.join(dir, 'state.json'), 'utf8')) as { torrents: Record<string, { files: object }> }
-  assert.deepEqual(Object.keys(saved.torrents[ih]!.files), ['3'])
+  const rows = openDatabase(dir).prepare('SELECT file_index AS idx FROM user_files WHERE info_hash = ?').all(ih) as Array<{ idx: number }>
+  assert.deepEqual(rows.map(r => r.idx), [3])
 })
 
 test('HTTP server serves pages and modules, rejects bad routes and remains healthy', { timeout: 20_000 }, async t => {

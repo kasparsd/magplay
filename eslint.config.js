@@ -24,7 +24,7 @@ export default defineConfig(
   globalIgnores(resolveIgnoresFromGitignore()),
   neostandard({ ts: true }),
   // Client pages, and e2e callbacks that run inside page.evaluate()
-  { files: ['apps/client/**', 'tests/e2e/**'], languageOptions: { globals: globals.browser } },
+  { files: ['apps/client/**', 'apps/mocks/src/**', 'tests/e2e/**'], languageOptions: { globals: globals.browser } },
   { rules: restrictImports(deepImports) },
   // Tests run under node:test, so they may import Node built-ins
   { files: ['packages/api-contract/**', 'packages/release-info/**'], ignores: ['**/*.test.*'], rules: restrictImports(deepImports, nodeBuiltins, serverOnly) },

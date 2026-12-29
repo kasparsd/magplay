@@ -8,6 +8,7 @@ export * from './redact.ts'
 export type * from './search.ts'
 export type * from './explore.ts'
 export * from './progress.ts'
+export * from './users.ts'
 
 /** Codecs the browser reports support for and the server's playback decision reads, in one list for both sides. */
 export const VIDEO_CODEC_KEYS = ['h264', 'hevc', 'vp9', 'av1'] as const

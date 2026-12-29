@@ -49,7 +49,7 @@ test('Explore can go without IMDb\'s titles, and how often they are downloaded c
   await expect(often).toBeDisabled()
   await expect(often).toHaveValue('7')
   await titles.check()
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.locator('#savebar-save').click()
   await expect.poll(async () => (await (await page.request.get(`${app.origin}/api/settings`)).json()).values)
     .toMatchObject({ 'magdex.enabled': true, 'magdex.titles': true, 'magdex.titlesEveryDays': 7 })
 })

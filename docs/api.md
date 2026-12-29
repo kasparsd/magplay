@@ -12,14 +12,18 @@ Any HTTP client can use the API. A request other than GET or HEAD that a browser
 | `GET /api/explore/facets?type=&genre=&year=&res=` | Genre, year and resolution counts under those filters: `{genres:[{value, label, count, estimate?}], years, resolutions}`. The built-in index counts titles, in under 0.1 s; BitMagnet counts releases and is slow on a big index (tens of seconds for TV). Cached 15 min, and BitMagnet's are warmed for both types at startup. `estimate: true` marks a count BitMagnet only estimated from Postgres statistics (genre estimates can be 100× too low); Explore shows those without a number. |
 | `GET /api/explore/latest?type=` | The newest releases, matched or not |
 | `GET /api/title/:type/:source/:id?title=&year=` | A title's metadata and its releases: the 500 most seeded in the built-in index, or in BitMagnet those among the 100 most-seeded search hits for its name. `truncated: true` when there were more |
-| `GET /api/cached` | Torrents with saved metadata in the cache, most recently used first, at most 200: `[{infoHash, name, length, onDisk, lastUsed, badges, likelyDirect, playbackEffort, format, warning, videos:[{idx, name, season, episode}]}]`. `badges`, `likelyDirect`, `playbackEffort` and `warning` are as on a search result. Listing doesn't count as use. |
-| `GET /api/recent` | The home page lists from the shared [watch history](progress.md): `{continueWatching, recent}`, the same torrents without `videos`, 20 each. A `continueWatching` row has `next: {idx, name, season, episode, position, duration, after, at}`; a `recent` row has `played` (the video played last, with its entry) or null. A torrent is in one list at most. |
+| `GET /api/recent` | The home page lists from the user's [watch history](progress.md): `{continueWatching, recent}`, the same torrents without `videos`, 20 each. A `continueWatching` row has `next: {idx, name, season, episode, position, duration, after, at}`; a `recent` row has `played` (the video played last, with its entry) or null. A torrent is in one list at most. |
 | `DELETE /api/recent/:ih`, `DELETE /api/recent?list=continue\|recent` | Removes one torrent, or one whole list, from the home page until used again, keeping positions. Returns `{undo}`. |
 | `GET /api/progress/:ih` | `{files: {[idx]: {position, duration, completed, at}}}`. Never loads the torrent. |
 | `PUT /api/progress/:ih/:idx` `{position, duration, completed}` | Saves a video's position; the server sets `at` |
 | `DELETE /api/progress/:ih/:idx`, `/api/progress/:ih`, `/api/progress` | Forgets one video's position, a torrent's, or every position. Returns `{undo}`. |
 | `POST /api/undo/:id` | Reverses one of those deletions, keeping anything saved since; 410 once used, or after 20 newer ones or a restart |
 | `GET /api/search?q=&cat=` | Searches all sources; a magnet link or bare v1 info hash in `q` instead returns that one torrent without contacting them. Returns `{results: [{title, infoHash, magnet, linkId, size, seeders\|null, sources, badges, likelyDirect, playbackEffort}], sources: [{name, ok, count, error, ms}]}`, where `playbackEffort` is `direct`, `remux`, `transcode` or `null`, with results sorted by seeders, then size. 502 only if every source fails. |
+| `GET /api/users` | `{users:[{id, name, face}], current}`; `current` is null until a browser picks one of several. History, meta and list routes act for that [user](users.md), and answer 401 without one |
+| `POST /api/users` `{name}`, `PATCH /api/users/:id` `{name?, face?}`, `DELETE /api/users/:id` | Adds, changes or deletes a user; `face` is 0–8. The last user can't be deleted |
+| `POST /api/session` `{userId}` | Makes this browser that user, in an `HttpOnly` cookie |
+| `GET /api/meta?subject=`, `PUT /api/meta/:key?subject=` `{value}`, `DELETE /api/meta/:key?subject=` | The user's key/value pairs; keys are namespaced (`plugin.name`), values JSON of 64 KiB at most |
+| `GET /api/lists`, `POST /api/lists` `{kind, name, public}`, `DELETE /api/lists/:id`, `PUT\|DELETE /api/lists/:id/items/:work` | The user's watchlist and playlists, and everyone's public ones |
 | `POST /api/torrents` `{infoHash \| magnet \| linkId}` | Adds or reuses the torrent, waits for metadata (504 after `METADATA_TIMEOUT_S`) and returns `{infoHash, name, files:[{idx, name, size, isVideo, isSub, season, episode}]}`. Nothing is downloaded until a file is streamed. `linkId` refers to a download link from a recent search (410 if it has expired). |
 | `GET /api/torrents/:ih` | The same as `POST /api/torrents` with an infohash: loads the torrent if needed and returns its file list |
 | `GET /api/torrents/:ih/status[?idx=&session=&pos=&tab=&need=]` | Live view of a loaded torrent (never loads one): `{loaded, activeStreams, downloadSpeed, uploadSpeed, downloaded, length, progress, files:[{idx, progress}], peers:[{address, client, type, downloadSpeed, uploadSpeed, downloaded, uploaded, share, choking}]}`. The player adds `idx` for `file: {progress, ranges}` (which also keeps the torrent loaded) and `session`/`pos` (its position in the file) for its HLS session's `{encoder, speed, fps, cpu, produced, readyUntil, ready, growing, paused, running, failed, error}` (which keeps the session alive); `speed` covers the last few seconds and is null while paused; a finished run that never paused keeps its average. `tab` (the player's id, with `idx`) adds `wait: {offset, forMs, received, total, nearEnd}` or null: what that player's reads of the file, or the probe's, are blocked on, measured over `need` bytes (at least one piece, at most 64 MiB). `ready` lists the converted time ranges on the file's timeline. |
@@ -44,4 +48,16 @@ Any HTTP client can use the API. A request other than GET or HEAD that a browser
 
 See also the README's [Configuration](../README.md#configuration) and the
 [HTTP caching](http-caching.md) reference.
-/Users/kaspars/Projects/madplay/docs/http-caching.md
+## Jellyfin apps (experimental)
+
+On unless `JELLYFIN_ENABLED=false`, magplay also answers a small part of Jellyfin's API on the same port, so Jellyfin apps can sign in as a [user](users.md) (any password), search, pick a version, play the file directly, resume, and mark favorites and watched. There is no conversion and there are no pictures. Paths and query names are read in any case, and requests from other sites' pages are refused as on the rest of the API. A request with no matching endpoint is logged as `jellyfin.unhandled`. The routes are in `apps/server/src/http/jellyfin.ts`.
+
+### Server discovery (not implemented)
+
+Jellyfin apps find servers by broadcasting `who is JellyfinServer?` to UDP port 7359; each server replies to the sender with its address, id and name. Jellyfin uses no mDNS for this. magplay doesn't answer, so type the server's address into the app.
+
+Notes for implementing it, taken from documentation and forum posts and not tested:
+
+- The reply needs an address the TV can reach, so behind a reverse proxy or Docker NAT it needs a public URL setting.
+- Docker: host networking (Linux) or macvlan should work. A published `7359/udp` on a bridge network is unreliable for broadcasts, and Docker Desktop shouldn't be counted on. For bridge setups, an optional Compose service on host networking could answer discovery alone with the public URL.
+- MikroTik: an app on the internal network doesn't receive the broadcast. [`network=lan`](https://manual.mikrotik.com/docs/containers/apps/) gives it its own LAN address, which replaces the router's port redirects. RouterOS's mDNS repeater doesn't apply.

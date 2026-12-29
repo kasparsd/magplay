@@ -1,0 +1,19 @@
+/* One 1920×1080 canvas, scaled to the window by App.svelte. Dark only. */
+:root {
+  --bg: #161412; --fg: #e7e5e4; --muted: #a8a29e; --line: #2c2825; --accent: #60a5fa; --btn: #292522; --good: #4ade80; --warn: #fbbf24;
+  --safe-x: 96px; --safe-y: 54px; /* overscan: 5% */
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; background: #000; color: var(--fg); font: 28px/1.4 system-ui, sans-serif; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 64px; line-height: 1.1; }
+h2 { font-size: 32px; }
+.muted { color: var(--muted); }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.button { padding: 16px 36px; border-radius: 12px; background: var(--btn); }
+[data-focus]:focus { outline: 5px solid var(--fg); outline-offset: 4px; }
+.button:focus { background: var(--fg); color: var(--bg); }
+.screen { height: 100%; overflow: hidden; padding: var(--safe-y) var(--safe-x); }
+.row { display: flex; gap: 32px; align-items: center; }
+.column { display: flex; flex-direction: column; gap: 24px; }
