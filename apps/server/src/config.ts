@@ -1,4 +1,4 @@
-// Runtime configuration. Settings the page edits resolve from env vars, then data/settings.json, then defaults,
+// Runtime configuration. Settings the page edits resolve from env vars, then what is saved in magplay.db, then defaults,
 // and apply as soon as they're saved. Knobs the page doesn't show (ports, limits, timeouts, trackers, programs)
 // come from env vars only, validated the same way. All env parsing lives here, including indexer source configs,
 // so no package reads process.env.
@@ -8,6 +8,8 @@ import { noopLogger } from '@magplay/observability'
 import { SOURCE_TYPES } from '@magplay/indexers'
 import type { SourceConfig, SourceType } from '@magplay/indexers'
 import type { ListItem, NumberDef, TextDef, ToggleDef, ValueDef } from '@magplay/api-contract'
+import { openDatabase } from './db.ts'
+import type { Database } from './db.ts'
 import { createSettingsStore, resolve } from './settings-store.ts'
 import type { Env, EnvReaders, SettingsStore } from './settings-store.ts'
 
@@ -37,6 +39,7 @@ export interface Config {
   torrentPort: number
   dhtEnabled: boolean
   lsdEnabled: boolean
+  jellyfinEnabled: boolean
   extraTrackers: string[]
   metadataTimeoutMs: number
   checkingTimeoutMs: number
@@ -145,6 +148,7 @@ const ENV_ONLY: EnvOnlyDef[] = [
   { key: 'vaapiDevice', env: ['VAAPI_DEVICE'], type: 'text', default: '/dev/dri/renderD128' },
   { key: 'dhtEnabled', env: ['DHT_ENABLED'], type: 'toggle', default: true },
   { key: 'lsdEnabled', env: ['LSD_ENABLED'], type: 'toggle', default: true },
+  { key: 'jellyfinEnabled', env: ['JELLYFIN_ENABLED'], type: 'toggle', default: true },
   count('maxHlsSessions', 'MAX_HLS_SESSIONS', 2, 16),
   count('maxTorrentLoads', 'MAX_TORRENT_LOADS', 4, 64),
   count('maxProbes', 'MAX_PROBES', 2, 16),
@@ -154,7 +158,7 @@ const ENV_ONLY: EnvOnlyDef[] = [
   { key: 'idleTorrentMin', env: ['IDLE_TORRENT_MIN'], type: 'number', default: 30, min: 1, max: 10_080 },
 ]
 
-type EnvOnlyConfig = Pick<Config, 'logLevel' | 'metricsEnabled' | 'metricsHost' | 'metricsPort' | 'port' | 'torrentPort' | 'cacheDir' | 'ffmpegPath' | 'vaapiDevice' | 'dhtEnabled' | 'lsdEnabled' |
+type EnvOnlyConfig = Pick<Config, 'logLevel' | 'metricsEnabled' | 'metricsHost' | 'metricsPort' | 'port' | 'torrentPort' | 'cacheDir' | 'ffmpegPath' | 'vaapiDevice' | 'dhtEnabled' | 'lsdEnabled' | 'jellyfinEnabled' |
   'maxHlsSessions' | 'maxTorrentLoads' | 'maxProbes' | 'maxSubtitleJobs' | 'extraTrackers' | 'metadataTimeoutMs' | 'checkingTimeoutMs' | 'idleTorrentMs'>
 
 type Values = Readonly<Record<string, unknown>>
@@ -187,6 +191,7 @@ export function envOnlyConfig (env: Env): EnvOnlyConfig {
     vaapiDevice: str(v, 'vaapiDevice'),
     dhtEnabled: bool(v, 'dhtEnabled'),
     lsdEnabled: bool(v, 'lsdEnabled'),
+    jellyfinEnabled: bool(v, 'jellyfinEnabled'),
     maxHlsSessions: num(v, 'maxHlsSessions'),
     maxTorrentLoads: num(v, 'maxTorrentLoads'),
     maxProbes: num(v, 'maxProbes'),
@@ -221,19 +226,19 @@ export function deriveSettings (v: Values): Omit<Config, keyof EnvOnlyConfig> {
 
 export interface AppConfig {
   settings: SettingsStore
-  /** Where saved settings live: the CACHE_DIR folder (./data by default). */
-  settingsFile: string
+  /** magplay.db in the CACHE_DIR folder (./data by default); whoever shuts the server down closes it. */
+  db: Database
   /** The configuration in use now. */
   current: () => Config
   /** Runs after a save changed settings, with the new configuration and the changed keys; returns an unsubscribe. */
   onChange: (listener: (config: Config, changed: string[]) => void) => () => void
 }
 
-/** Reads env and the settings file once; an invalid env value throws, naming the variable. */
+/** Reads env and the saved settings once; an invalid env value throws, naming the variable. */
 export function loadConfig (env: Env, logger: Logger = noopLogger): AppConfig {
   const fixed = envOnlyConfig(env)
-  const settingsFile = path.join(fixed.cacheDir, 'settings.json')
-  const settings = createSettingsStore({ file: settingsFile, env, readers, logger })
+  const db = openDatabase(fixed.cacheDir)
+  const settings = createSettingsStore({ db, env, readers, logger })
   let config: Config = { ...fixed, ...deriveSettings(settings.effective) }
   const listeners = new Set<(config: Config, changed: string[]) => void>()
   settings.on('changed', changed => {
@@ -242,7 +247,7 @@ export function loadConfig (env: Env, logger: Logger = noopLogger): AppConfig {
   })
   return {
     settings,
-    settingsFile,
+    db,
     current: () => config,
     onChange (listener) {
       listeners.add(listener)

@@ -299,7 +299,7 @@ export class PlaybackController {
       loadHls: async () => (await import('hls.js')).default,
       startBrowserRemux: async (...args) => (await import('./browser-remux.ts')).startBrowserRemux(...args),
       ...deps,
-      history: deps.history ?? watchHistory(),
+      history: deps.history ?? watchHistory,
       caps: deps.caps ?? measureCaps(video, window),
       browserRemux: deps.browserRemux ?? (browserCanRemux(window) && getPreference(PREFERENCE.browserConvert)),
       mediaSession: deps.mediaSession !== undefined ? deps.mediaSession : 'mediaSession' in navigator ? navigator.mediaSession : null,

@@ -17,6 +17,7 @@ import type { SettingsStore } from '../settings-store.ts'
 import type { Delivery } from '../services/delivery.ts'
 import type { Explore } from '../services/explore.ts'
 import type { History } from '../services/history.ts'
+import type { Users } from '../services/users.ts'
 import type { Play } from '../services/play.ts'
 import { playlist } from '../services/playlists.ts'
 import type { SearchService } from '../services/search.ts'
@@ -29,6 +30,7 @@ import { HttpError } from './errors.ts'
 import { serveHls } from './hls.ts'
 import { serveRaw, serveTar } from './media.ts'
 import { PROBE_TAG } from '../services/play.ts'
+import { requireUser, userRoutes } from './users.ts'
 import { json, parseAddRequest, parseFileIndex, parseInfoHash, parsePlayRequest, parseProgress, readJson } from './request.ts'
 import { serveSpeedtest } from './speedtest.ts'
 
@@ -42,6 +44,7 @@ export interface RouteDeps {
   play: Play
   search: SearchService
   history: History
+  users: Users
   explore: Explore
   subtitles: { vtt: (ih: string, idx: number, track: string) => Promise<string> }
   settings: SettingsStore
@@ -56,7 +59,7 @@ export interface RouteDeps {
  * is navigating to the URL (a link or a typed address), because several reads have effects: a torrent's info, probe, raw
  * or subtitle URL joins that torrent, so an image or fetch from another site could add it without a POST.
  */
-function sameOriginOnly ({ methods, pattern, handler }: Route): Route {
+export function sameOriginOnly ({ methods, pattern, handler }: Route): Route {
   const read = methods.split('|').every(method => method === 'GET' || method === 'HEAD')
   return {
     methods,
@@ -75,11 +78,12 @@ const requestOrigin = (req: IncomingMessage): string =>
 const index = (value: string): number => Number(value)
 const CACHED_LISTED = 200
 
-export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
+export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history, users, explore, subtitles, settings, status, checks, playbackSupport, logger = noopLogger, requestLogger = () => logger }: RouteDeps): Route[] {
   /** The torrents the home page lists come from; older ones than these are left out. */
   const cached = (): Promise<CachedTorrent[]> => engine.recent(CACHED_LISTED)
 
   return [
+    ...userRoutes(users),
 
     // Settings, status and debugging
     route('GET', '/api/status', async ({ res }) => json<StatusResponse>(res, 200, { ...await status.snapshot(), playback: playbackSupport() })),
@@ -124,27 +128,39 @@ export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history,
     route('GET', '/api/title/:type/:source/:id', async ({ res, params, query }) =>
       json<TitleResponse>(res, 200, await explore.title(params.type, params.source, params.id, query))),
 
-    // Cached torrents and the shared watch history. Whatever clears something answers with the id that undoes it.
-    route('GET', '/api/cached', async ({ res }) => json<CachedTorrent[]>(res, 200, await cached())),
-    route('GET', '/api/recent', async ({ res }) => json<RecentResponse>(res, 200, history.lists(await cached()))),
-    route('DELETE', '/api/recent/:ih?', async ({ res, params, query }) => {
-      const list = query.get('list')
-      if (params.ih === undefined && list !== 'continue' && list !== 'recent') throw new HttpError(400, 'Name the list to clear: continue or recent')
-      const which = params.ih === undefined ? { list: list as RecentList } : { infoHash: parseInfoHash(params.ih) }
-      json<UndoResponse>(res, 200, { undo: history.remove(await cached(), which) })
+    // Cached torrents and the user's watch history. Whatever clears something answers with the id that undoes it.
+    route('GET', '/api/recent', async ctx => {
+      const user = requireUser(users, ctx)
+      json<RecentResponse>(ctx.res, 200, history.lists(user.id, await cached()))
     }),
-    route('GET', '/api/progress/:ih', ({ res, params }) => json<ProgressResponse>(res, 200, { files: history.progress(parseInfoHash(params.ih)) })),
-    route('PUT', '/api/progress/:ih/:idx', async ({ req, res, params }) => {
-      history.save(parseInfoHash(params.ih), parseFileIndex(params.idx), parseProgress(await readJson(req)))
-      json(res, 200, { ok: true })
+    route('DELETE', '/api/recent/:ih?', async ctx => {
+      const user = requireUser(users, ctx)
+      const list = ctx.query.get('list')
+      if (ctx.params.ih === undefined && list !== 'continue' && list !== 'recent') throw new HttpError(400, 'Name the list to clear: continue or recent')
+      const which = ctx.params.ih === undefined ? { list: list as RecentList } : { infoHash: parseInfoHash(ctx.params.ih) }
+      json<UndoResponse>(ctx.res, 200, { undo: history.remove(user.id, await cached(), which) })
     }),
-    route('DELETE', '/api/progress/:ih?/:idx?', ({ res, params }) => {
-      const undo = history.forget(params.ih === undefined ? undefined : parseInfoHash(params.ih), params.idx === undefined ? undefined : parseFileIndex(params.idx))
-      json<UndoResponse>(res, 200, { undo })
+    route('GET', '/api/progress/:ih', ctx => json<ProgressResponse>(ctx.res, 200, { files: history.progress(requireUser(users, ctx).id, parseInfoHash(ctx.params.ih)) })),
+    route('PUT', '/api/progress/:ih/:idx', async ctx => {
+      const user = requireUser(users, ctx)
+      const ih = parseInfoHash(ctx.params.ih)
+      const idx = parseFileIndex(ctx.params.idx)
+      history.save(user.id, ih, idx, parseProgress(await readJson(ctx.req)))
+      if (!history.knows(ih, idx)) {
+        const torrent = (await cached()).find(t => t.infoHash === ih)
+        const file = torrent?.videos.find(v => v.idx === idx)
+        if (file) history.see({ infoHash: ih, idx, name: file.name, torrentName: torrent!.name ?? file.name, season: file.season, episode: file.episode })
+      }
+      json(ctx.res, 200, { ok: true })
     }),
-    route('POST', '/api/undo/:id', ({ res, params }) => {
-      if (!history.undo(params.id)) throw new HttpError(410, 'This can no longer be undone')
-      json(res, 200, { ok: true })
+    route('DELETE', '/api/progress/:ih?/:idx?', ctx => {
+      const { ih, idx } = ctx.params
+      const undo = history.forget(requireUser(users, ctx).id, ih === undefined ? undefined : parseInfoHash(ih), idx === undefined ? undefined : parseFileIndex(idx))
+      json<UndoResponse>(ctx.res, 200, { undo })
+    }),
+    route('POST', '/api/undo/:id', ctx => {
+      if (!history.undo(requireUser(users, ctx).id, ctx.params.id)) throw new HttpError(410, 'This can no longer be undone')
+      json(ctx.res, 200, { ok: true })
     }),
 
     // Torrents and playback

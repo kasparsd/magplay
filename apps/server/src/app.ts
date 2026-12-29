@@ -15,11 +15,13 @@ import { createTorrentEngine } from '@magplay/torrent-engine'
 import type { AppConfig, Config } from './config.ts'
 import { HttpError, toHttpError } from './http/errors.ts'
 import { json } from './http/request.ts'
-import { apiRoutes } from './http/routes.ts'
+import { isJellyfinPath, jellyfinRoutes } from './http/jellyfin.ts'
+import { apiRoutes, sameOriginOnly } from './http/routes.ts'
 import { SECURITY_HEADERS, staticRoutes } from './http/static.ts'
 import { createDelivery } from './services/delivery.ts'
 import { createExplore } from './services/explore.ts'
 import { createHistory } from './services/history.ts'
+import { createUsers } from './services/users.ts'
 import { createMagdexService } from './services/magdex.ts'
 import type { LoadMagdex } from './services/magdex.ts'
 import { createPlay } from './services/play.ts'
@@ -118,7 +120,8 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   /** The probe and ffmpeg read torrent files through /raw on the loopback address. */
   const input = (ih: string, idx: number, tag?: string): string => `http://127.0.0.1:${port}/raw/${ih}/${idx}${tag ? `?r=${tag}` : ''}`
   const play = createPlay({ engine, media, tabs, input, logger: log.child({ component: 'playback' }), metrics, policy: () => ({ serverConversion: media.serverConversion(), allowTranscode: current().allowTranscode, transcodeMaxHeight: current().transcodeMaxHeight }) })
-  const history = createHistory({ file: path.join(boot.cacheDir, 'state.json'), logger: log.child({ component: 'history' }) })
+  const history = createHistory({ db: config.db })
+  const users = createUsers(config.db)
   const subtitles = createSubtitles({ engine, media, input })
   const status = createStatus({ logger: log.child({ component: 'status' }) })
   // Its folder is beside torrents/ and hls/, which are all that eviction and the clear buttons delete
@@ -162,7 +165,8 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       json(res, closing ? 503 : 200, { ok: !closing, uptimeS: Math.round((Date.now() - startedAt) / 1000) })
     }),
     ...staticRoutes({ pagesDir, distDir }),
-    ...apiRoutes({ engine, hls, delivery, tabs, play, search, history, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
+    ...apiRoutes({ engine, hls, delivery, tabs, play, search, history, users, explore, subtitles, settings: config.settings, status, checks, playbackSupport: () => ({ serverConversion: media.serverConversion(), transcoding: media.serverConversion() && current().allowTranscode }), logger: log, requestLogger: req => requestLogs.get(req) ?? log }),
+    ...(boot.jellyfinEnabled ? jellyfinRoutes({ engine, search, play, users, history, logger: log.child({ component: 'jellyfin' }) }).map(sameOriginOnly) : []),
   ])
 
   async function handle (req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -189,10 +193,16 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
     let url: URL | undefined
     try {
       try { url = new URL(req.url ?? '', 'http://localhost') } catch { pattern = 'malformed'; throw new HttpError(400, 'Malformed URL') }
-      const found = match(req.method ?? 'GET', url.pathname) ?? (req.method === 'HEAD' ? match('GET', url.pathname) : null)
+      // Jellyfin apps write paths and query names in any case
+      const jellyfin = boot.jellyfinEnabled && isJellyfinPath(url.pathname)
+      const pathname = jellyfin ? url.pathname.toLowerCase() : url.pathname
+      const query = jellyfin ? new URLSearchParams([...url.searchParams].map(([name, value]): [string, string] => [name.toLowerCase(), value])) : url.searchParams
+      const found = match(req.method ?? 'GET', pathname) ?? (req.method === 'HEAD' ? match('GET', pathname) : null)
+      // Says what an app asked for that isn't here yet
+      if (!found && jellyfin) requestLog.info('jellyfin.unhandled', { method: req.method, route: pathname })
       if (!found) throw new HttpError(404, 'Not found')
       pattern = found.pattern
-      await found.handler({ requestId, req, res, params: found.params, query: url.searchParams })
+      await found.handler({ requestId, req, res, params: found.params, query })
     } catch (err) {
       const failure = toHttpError(err)
       if (failure.unexpected) requestLog.error('http.failed', { err, route: pattern })
@@ -296,7 +306,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
         // Media streams and status polls would hold close() open; nothing is mid-write that matters
         server.closeAllConnections()
         await Promise.all([stopped, stoppedMetrics, hls.close(), engine.close(), checks.close(), magdex.close()])
-        history.close() // after the server stopped, so a last position isn't missed
+        config.db.close()
         telemetry.close()
         await logging.flush()
       })()

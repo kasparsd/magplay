@@ -79,7 +79,7 @@ test('a live setting applies without a restart, and env-set values are read-only
   await save(page)
   const settings = await (await page.request.get(`${app.origin}/api/settings`)).json()
   expect(settings.values['search.timeoutS']).toBe(45)
-  expect(settings.meta['search.timeoutS']).toEqual({ source: 'file' })
+  expect(settings.meta['search.timeoutS']).toEqual({ source: 'saved' })
   // Search was rebuilt with the new timeout and still works
   expect((await page.request.get(`${app.origin}/api/search?q=Playback`)).ok()).toBeTruthy()
 
@@ -94,7 +94,7 @@ test('a live setting applies without a restart, and env-set values are read-only
 
   await page.goto(`${app.origin}/settings#playback`)
   await expect(page.locator('#setting-transcode-allow')).toBeDisabled()
-  await expect(page.locator('#row-setting-transcode-allow')).toContainText('Set by ALLOW_VIDEO_TRANSCODE. Change this environment variable to edit the setting.')
+  await expect(page.locator('#row-setting-transcode-allow')).toContainText(/Turned (on|off) by the ALLOW_VIDEO_TRANSCODE environment variable\./)
   // Values not set by env carry no env note
   await expect(page.locator('#row-setting-transcode-maxHeight .env-note')).toHaveCount(0)
   const locked = await page.request.patch(`${app.origin}/api/settings`, { headers: { Origin: app.origin }, data: { 'transcode.allow': true } })
@@ -140,9 +140,9 @@ test('Settings is one page with every section stacked in order, and #section lin
   await page.goto(`${app.origin}/settings#debug`)
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toHaveCount(0)
   const sections = page.locator('main.settings > #settings-body > section.settings-section')
-  await expect(sections).toHaveCount(4)
-  expect(await sections.evaluateAll(list => list.map(s => s.id))).toEqual(['sources', 'playback', 'storage', 'debug'])
-  for (const id of ['sources', 'playback', 'storage', 'debug']) await expect(page.locator(`#${id}`)).toBeVisible()
+  await expect(sections).toHaveCount(5)
+  expect(await sections.evaluateAll(list => list.map(s => s.id))).toEqual(['users', 'sources', 'playback', 'storage', 'debug'])
+  for (const id of ['users', 'sources', 'playback', 'storage', 'debug']) await expect(page.locator(`#${id}`)).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: 'Debug' })).toBeInViewport()
   await expect(page.getByRole('heading', { level: 2, name: 'Sources' })).not.toBeInViewport()
   // A fix link from the status panel, on the same page, scrolls without leaving it

@@ -351,34 +351,6 @@ test('HLS resume starts shortly before the saved position in the file', async ({
   expect(await page.locator('#video').evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(25)
 })
 
-test('with sharing off, a browser keeps its own watch history', async ({ page, app, browser }) => {
-  await page.goto(`${app.origin}/settings#playback`)
-  const share = page.getByRole('switch', { name: 'Share watch history' })
-  await expect(share).toBeChecked()
-  await share.click()
-  await expect(page.locator('#playback')).toContainText('Forget every playback position saved in this browser.')
-
-  await openPlayer(page, app, direct)
-  await page.locator('#video').evaluate(v => { v.currentTime = 30; v.pause() })
-  const local = () => page.evaluate(({ ih, idx }) => JSON.parse(localStorage.getItem('magplay:history'))?.torrents[ih]?.files[idx]?.position ?? 0, { ih: app.ih, idx: app.files[direct] })
-  await expect.poll(local).toBeGreaterThanOrEqual(30)
-  expect(await savedPosition(page, app, direct)).toBe(0)
-
-  await page.goto(app.origin)
-  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible()
-  const other = await browser.newPage()
-  await other.goto(app.origin)
-  await expect(other.getByRole('heading', { name: 'Recently opened' })).toBeVisible()
-  await expect(other.getByRole('heading', { name: 'Continue watching' })).toHaveCount(0)
-  await other.close()
-
-  await page.goto(`${app.origin}/settings#playback`)
-  await page.getByRole('button', { name: 'Clear watch history' }).click()
-  await expect.poll(local).toBe(0)
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(local).toBeGreaterThanOrEqual(30)
-})
-
 test('completed media restarts instead of offering to resume at the credits', async ({ page, app }) => {
   await openPlayer(page, app, direct)
   await page.locator('#video').evaluate(v => { v.currentTime = v.duration - 0.2 })

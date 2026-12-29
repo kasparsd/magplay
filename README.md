@@ -217,7 +217,7 @@ function for its responses, adding its config to the `SourceConfig` union in
 ### Settings page
 
 Open **Settings** from the gear at the right of the header (`/settings`). It
-edits sources, playback and storage limits, saved to `settings.json` in the data
+edits sources, playback and storage limits, saved to `magplay.db` in the data
 folder (`CACHE_DIR`, `./data` by default), and they apply without a restart. The
 rest of the variables (ports, cache folder, job limits, timeouts, trackers,
 ffmpeg paths, DHT and LSD) are set only in the environment. The status button
@@ -243,6 +243,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `MAGDEX_ENABLED` | `false` | Built-in DHT index as one more search source, kept in `<CACHE_DIR>/magdex`. The repository's `compose.yml` turns it on. |
 | `MAGDEX_TITLES` | `true` | Fill Explore from the built-in index: download IMDb's lists of films and series (about 800 MB, for personal, non-commercial use) and match torrents to them. |
 | `MAGDEX_TITLES_EVERY_DAYS` | `30` | How often to download those lists again: `7`, `30` or `90`. |
+| `JELLYFIN_ENABLED` | `true` | Experimental: lets Jellyfin apps search and play directly, with any user name and password. |
 | `BITMAGNET_URL` | from `TORZNAB_URL` | BitMagnet's address, for Explore while the built-in index doesn't fill it (its GraphQL API). Found automatically among the Torznab sources at `/torznab/api` by asking each one, so magdex isn't mistaken for it; without BitMagnet, Explore says so. |
 | `LOG_LEVEL` | `info` | Structured stdout/Debug capture level: `debug`, `info`, `warn`, `error`, `silent`; restart required |
 | `METRICS_ENABLED` | `false` | Enable the separate private Prometheus listener |
@@ -263,7 +264,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `FFMPEG_PATH` | `ffmpeg` | Path to the binary when it isn't on `PATH`. When ffmpeg doesn't run, the server starts anyway as the core image does (the ffmpeg status check reads “Not installed” and stays green), without remux, transcode or embedded subtitles. |
 
 Local safeguards reject excess jobs with a retryable 503 rather than an unbounded
-queue. See [resource limits](docs/resources.md), [player lifetime handling](docs/lifecycle.md), and [watch history and resume](docs/progress.md). HLS disk limits are soft; use a filesystem/container quota for a hard bound.
+queue. See [resource limits](docs/resources.md), [player lifetime handling](docs/lifecycle.md), and [watch history and resume](docs/progress.md), [users](docs/users.md). HLS disk limits are soft; use a filesystem/container quota for a hard bound.
 
 `TORRENT_CHECK_TIMEOUT_S` (default `7200`) separately bounds cached-piece
 verification after metadata arrives. `DHT_ENABLED=false` and `LSD_ENABLED=false`

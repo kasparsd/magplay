@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { openDatabase } from './db.ts'
 import { bitmagnetUrls, loadConfig, sourceConfigs, sourcesFromEnv, trackersFromEnv } from './config.ts'
 
 const tempDir = (t: { after: (fn: () => void) => void }): string => {
@@ -32,7 +33,8 @@ test('EXTRA_TRACKERS: unset or empty means none, and each entry must be a tracke
 test('saved settings feed config, and env vars win over them', t => {
   const dir = tempDir(t)
   // limits.probes isn't a page setting, so a saved value is ignored and the env var (or default) sets it
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ 'cache.maxGb': 80, 'cache.hlsMaxGb': 4, 'limits.probes': 3 }))
+  const insert = openDatabase(dir).prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
+  for (const [key, value] of Object.entries({ 'cache.maxGb': 80, 'cache.hlsMaxGb': 4, 'limits.probes': 3 })) insert.run(key, JSON.stringify(value))
   const { current } = loadConfig({ CACHE_DIR: dir, MAX_PROBES: '5', HLS_MAX_GB: '6' })
   assert.deepEqual([current().cacheMaxBytes, current().hlsMaxBytes, current().maxProbes], [80 * 1024 ** 3, 6 * 1024 ** 3, 5])
   assert.equal(loadConfig({ CACHE_DIR: dir }).current().maxProbes, 2)

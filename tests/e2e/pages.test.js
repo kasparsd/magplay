@@ -147,3 +147,14 @@ test('without a search source, the search box asks for a magnet link', async ({ 
   await expect(page.locator('#recent').getByRole('link', { name: 'add a source' })).toHaveAttribute('href', '/settings#sources')
   await expect(page.locator('#recent')).not.toContainText('Search every configured source')
 })
+
+test('a long home list shows ten rows, and the rest on request', async ({ page, app }) => {
+  const recent = Array.from({ length: 13 }, (_, i) => ({ infoHash: String(i).padStart(40, '0'), name: `Film ${i + 1}`, length: 1000, onDisk: 0, lastUsed: Date.now(), badges: [], likelyDirect: false, playbackEffort: 'unknown', format: null, warning: null, played: null }))
+  await page.route('**/api/recent', route => route.fulfill({ json: { continueWatching: [], recent } }))
+  await page.goto(app.origin)
+  const rows = page.locator('#recent li')
+  await expect(rows).toHaveCount(10)
+  await page.getByRole('button', { name: 'Show more: Recently opened' }).click()
+  await expect(rows).toHaveCount(13)
+  await expect(page.getByRole('link', { name: 'Film 11' })).toBeFocused()
+})

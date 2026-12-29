@@ -1,12 +1,12 @@
-// Server settings: env vars win, then data/settings.json, then the schema default.
-// The file is written atomically and only ever holds what was saved in the browser; .env is never written.
-import fs from 'node:fs'
+// Server settings: env vars win, then the saved value, then the schema default.
+// The database only ever holds what was saved in the browser; .env is never written.
 import { noopLogger } from '@magplay/observability'
 import type { Logger } from '@magplay/observability'
 import { EventEmitter } from 'node:events'
 import { SETTINGS, isMaskedSecret, isValueDef, validate } from '@magplay/api-contract'
 import type { ListDef, ListItem, SettingMeta, SettingsResponse, ValueDef } from '@magplay/api-contract'
-import { writeJsonFile } from './json-file.ts'
+import { transaction } from './db.ts'
+import type { Database } from './db.ts'
 
 export type Env = Record<string, string | undefined>
 /** Reads a setting from env vars when the plain "first non-empty variable" rule doesn't fit; null when unset. */
@@ -42,9 +42,9 @@ function fromEnv (def: ValueDef, env: Env, readers: EnvReaders): { value: unknow
 
 /**
  * Resolves every server setting. An invalid env value throws (startup fails loudly, naming the
- * variable); an invalid value in the file is ignored with a warning, so a hand edit can't brick the server.
+ * variable); an invalid saved value is ignored with a warning, so a hand edit can't brick the server.
  */
-export function resolve (env: Env, file: Record<string, unknown>, readers: EnvReaders = {}, defs: readonly ValueDef[] = serverDefs, logger: Logger = noopLogger): Resolved {
+export function resolve (env: Env, saved: Record<string, unknown>, readers: EnvReaders = {}, defs: readonly ValueDef[] = serverDefs, logger: Logger = noopLogger): Resolved {
   const out: Resolved = { values: {}, meta: {}, effective: {} }
   for (const def of defs) {
     const envHit = fromEnv(def, env, readers)
@@ -54,13 +54,13 @@ export function resolve (env: Env, file: Record<string, unknown>, readers: EnvRe
       if (!result.ok) throw new Error(`${envHit.name} ${result.error}`)
       envValue = result.value
     }
-    let fileValue: unknown
-    let fromFile = false
-    if (has(file, def.key)) {
-      const result = validate(def, file[def.key])
+    let savedValue: unknown
+    let isSaved = false
+    if (has(saved, def.key)) {
+      const result = validate(def, saved[def.key])
       if (result.ok) {
-        fileValue = result.value
-        fromFile = true
+        savedValue = result.value
+        isSaved = true
       } else {
         logger.warn('settings.saved.invalid', { changed: [def.key] })
       }
@@ -68,16 +68,16 @@ export function resolve (env: Env, file: Record<string, unknown>, readers: EnvRe
     if (def.type === 'list') {
       // Env items are locked and listed first; items added in the browser follow them
       const locked = envHit ? envValue as ListItem[] : []
-      const own = fromFile ? fileValue as ListItem[] : envHit ? [] : structuredClone(def.default) as ListItem[]
+      const own = isSaved ? savedValue as ListItem[] : envHit ? [] : structuredClone(def.default) as ListItem[]
       out.values[def.key] = own
       out.effective[def.key] = [...locked, ...own]
-      out.meta[def.key] = { source: fromFile ? 'file' : envHit ? 'env' : 'default', ...(envHit && { env: envHit.name, locked }) }
+      out.meta[def.key] = { source: isSaved ? 'saved' : envHit ? 'env' : 'default', ...(envHit && { env: envHit.name, locked }) }
     } else if (envHit) {
       out.values[def.key] = out.effective[def.key] = envValue
       out.meta[def.key] = { source: 'env', env: envHit.name }
     } else {
-      out.values[def.key] = out.effective[def.key] = fromFile ? fileValue : def.default
-      out.meta[def.key] = { source: fromFile ? 'file' : 'default' }
+      out.values[def.key] = out.effective[def.key] = isSaved ? savedValue : def.default
+      out.meta[def.key] = { source: isSaved ? 'saved' : 'default' }
     }
   }
   return out
@@ -104,20 +104,16 @@ export function mask (resolved: Pick<Resolved, 'values' | 'meta'>): SettingsResp
   return { values, meta }
 }
 
-export function readSettingsFile (file: string, logger: Logger = noopLogger): Record<string, unknown> {
-  let text: string
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}
-    throw err
+export function readSettings (db: Database, logger: Logger = noopLogger): Record<string, unknown> {
+  const saved: Record<string, unknown> = {}
+  for (const row of db.prepare('SELECT key, value FROM settings').all() as Array<{ key: string, value: string }>) {
+    try {
+      saved[row.key] = JSON.parse(row.value)
+    } catch {
+      logger.warn('settings.saved.invalid', { changed: [row.key] })
+    }
   }
-  try {
-    const data: unknown = JSON.parse(text)
-    if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>
-  } catch {}
-  logger.warn('settings.file.invalid', {}, 'Saved settings are not a JSON object; using defaults')
-  return {}
+  return saved
 }
 
 export type UpdateResult = { ok: true, changed: string[] } | { ok: false, fields: Record<string, string> }
@@ -134,8 +130,9 @@ export interface SettingsStore {
   on: (event: 'changed', listener: (changed: string[]) => void) => void
 }
 
-export function createSettingsStore ({ file, env, readers = {}, logger = noopLogger }: { file: string, env: Env, readers?: EnvReaders, logger?: Logger }): SettingsStore {
-  let saved = readSettingsFile(file, logger)
+export function createSettingsStore ({ db, env, readers = {}, logger = noopLogger }: { db: Database, env: Env, readers?: EnvReaders, logger?: Logger }): SettingsStore {
+  let saved = readSettings(db, logger)
+  const upsert = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
   let resolved = resolve(env, saved, readers, serverDefs, logger)
   const emitter = new EventEmitter()
 
@@ -179,7 +176,9 @@ export function createSettingsStore ({ file, env, readers = {}, logger = noopLog
       if (Object.keys(fields).length) return { ok: false, fields }
       const data = { ...saved, ...next }
       const after = resolve(env, data, readers, serverDefs, logger)
-      try { writeJsonFile(file, data) } catch (err) {
+      try {
+        transaction(db, () => { for (const [key, value] of Object.entries(next)) upsert.run(key, JSON.stringify(value)) })
+      } catch (err) {
         logger.error('settings.save.failed', { err })
         throw err
       }

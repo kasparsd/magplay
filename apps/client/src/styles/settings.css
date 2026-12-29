@@ -32,12 +32,12 @@ main.settings > h1 { font-size: 1.625rem; margin: 0 0 8px; }
 .row.wide { grid-template-columns: minmax(0, 1fr); }
 .row-label { font-weight: 600; }
 .row-label .optional { margin-left: 6px; font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
-.row-text .help, .env-note { margin: 2px 0 0; font-size: 0.8125rem; color: var(--muted); }
+.row-text .help { margin: 2px 0 0; font-size: 0.8125rem; color: var(--muted); }
 .env-note code { font-size: 0.75rem; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; }
 .row-control { min-width: 0; justify-self: end; }
 .row.wide .row-control { justify-self: stretch; }
 .row-control input[type="text"], .row-control input[type="url"], .row-control input[type="password"], .row-control select { width: min(300px, 50vw); }
-.row-control input:disabled, .row-control select:disabled { color: var(--muted); background: var(--hover); }
+.row-control input:disabled, .row-control select:disabled { color: var(--muted); background-color: var(--hover); }
 .field-error { grid-column: 1 / -1; margin: 0; color: var(--bad); font-size: 0.8125rem; }
 .field-error:empty { display: none; }
 .number { display: inline-flex; align-items: center; gap: 6px; }
@@ -130,4 +130,24 @@ body:has(.savebar:not([hidden])) .snacks { bottom: 96px; }
   .row-control { justify-self: start; }
   .row-control input[type="text"], .row-control input[type="url"], .row-control input[type="password"], .row-control select { width: 100%; }
   .row-control:has(> input, > select, > .secret) { justify-self: stretch; }
+}
+/* A switch, number or button is narrow enough to stay beside its label well below that */
+@media (min-width: 521px) and (max-width: 720px) {
+  .row:has(> .row-control > :is(.number, button.button)) { grid-template-columns: minmax(0, 1fr) auto; }
+  .row:has(> .row-control > :is(.number, button.button)) > .row-control { justify-self: end; }
+}
+/* Users */
+.user-name { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.user-name .avatar { width: 32px; height: 32px; }
+.user-name input { width: 100%; min-width: 0; }
+/* One line at every width: the name, then its button */
+.row.user-row { grid-template-columns: minmax(0, 1fr) auto; }
+.row.user-row > .row-control { justify-self: end; }
+.name-form { display: flex; align-items: center; gap: var(--space-2); }
+.name-form .user-name { flex: 1; }
+.face.current-face { anchor-name: --current-face; border: 1px solid var(--btn-line); }
+/* Beside the face that opened it; centred where anchors aren't supported */
+.face-picker { padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
+@supports (position-area: bottom) {
+  .face-picker { position-anchor: --current-face; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline; margin: 4px 0; inset: auto; }
 }

@@ -2,7 +2,7 @@
 // Genre, year and quality take comma-separated lists: any of them matches.
 import './lib/topbar.ts'
 import type { ExploreFacets, ExploreResponse, ExploreTitle, FacetCount, LatestRelease } from '@magplay/api-contract'
-import { api } from './lib/api.ts'
+import { api, ApiError } from './lib/api.ts'
 import { filterMenu } from './lib/filter-menu.ts'
 import type { FilterOption } from './lib/filter-menu.ts'
 import { takeLatest } from './lib/resource.ts'
@@ -127,14 +127,17 @@ async function load ({ append = false } = {}): Promise<void> {
       page = requestedPage - 1
       $('#more').hidden = false
     }
+    // Nothing to browse until a source of titles is set up: trying again only helps after that
+    const unconfigured = err instanceof ApiError && err.status === 404
     setError(status, {
-      title: "Explore couldn't load",
+      title: unconfigured ? "Explore isn't set up yet" : "Explore couldn't load",
       message: err instanceof Error ? err.message : String(err),
       retry: () => {
         if (append) page++
         load({ append }).catch(console.error)
       },
     })
+    if (unconfigured) status.querySelector('.retry')?.before(el('a', { className: 'button primary', href: '/settings#sources', textContent: 'Configure' }))
   }
 }
 

@@ -177,7 +177,7 @@ onStatus(status => {
   offerWhenStuck()
 })
 
-const history = watchHistory()
+const history = watchHistory
 
 type Watching = RecentResponse['continueWatching'][number]
 type Opened = RecentResponse['recent'][number]
@@ -232,6 +232,11 @@ function openedRow (t: Opened): HTMLLIElement {
   return row
 }
 
+/** Rows of a home list shown before Show more. */
+const HOME_ROWS = 10
+/** Lists shown in full, so removing a row doesn't fold them again. */
+const unfolded = new Set<RecentList>()
+
 /** A titled list with Clear all. */
 function homeList (title: string, list: RecentList, rows: HTMLLIElement[]): Node[] {
   if (!rows.length) return []
@@ -240,7 +245,18 @@ function homeList (title: string, list: RecentList, rows: HTMLLIElement[]): Node
     button.disabled = true
     clearWithUndo(`Cleared ${title}`, () => history.remove({ list }), showRecent).finally(() => { button.disabled = false }).catch(console.error)
   })
-  return [el('div', { className: 'list-head' }, el('h2', { textContent: title }), button), el('ul', {}, ...rows)]
+  const head = el('div', { className: 'list-head' }, el('h2', { textContent: title }), button)
+  if (unfolded.has(list) || rows.length <= HOME_ROWS) return [head, el('ul', {}, ...rows)]
+  const shown = el('ul', {}, ...rows.slice(0, HOME_ROWS))
+  const more = el('button', { type: 'button', className: 'button', textContent: 'Show more', ariaLabel: `Show more: ${title}` })
+  const actions = el('p', { className: 'actions' }, more)
+  more.addEventListener('click', () => {
+    unfolded.add(list)
+    shown.append(...rows.slice(HOME_ROWS))
+    actions.remove()
+    rows[HOME_ROWS]!.querySelector('a')?.focus() // the button that had focus is gone
+  })
+  return [head, shown, actions]
 }
 
 /** The home page: what to carry on with, then other torrents in the cache. */

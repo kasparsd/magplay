@@ -6,8 +6,7 @@ import { api, ApiError } from './lib/api.ts'
 import { fillReadout, optionalNote, renderControl } from './lib/controls.ts'
 import type { ControlContext, ReadoutValue } from './lib/controls.ts'
 import { createCache, poll, sessionStore, takeLatest } from './lib/resource.ts'
-import { watchHistory } from './lib/history.ts'
-import { clearWithUndo } from './lib/undo.ts'
+import { userSettings } from './lib/users.ts'
 import { presentSetting } from './lib/setting-rules.ts'
 import { snack } from './lib/snack.ts'
 import { readPreferences, setPreference } from './lib/preferences.ts'
@@ -149,11 +148,6 @@ const ACTIONS: Record<string, () => Promise<string | undefined>> = {
     if (failed) throw new Error(`${done.join('. ')}. Couldn’t delete ${torrents(failed)}; see the log.`)
     return done.join('. ')
   },
-  'history.clear': async () => {
-    const history = watchHistory() // whichever the switch above picks now
-    await clearWithUndo('Watch history cleared', () => history.forget())
-    return undefined
-  },
   'debug.clearHls': async () => {
     const { stopped } = await api<{ stopped: number }>('/api/debug/clear-hls', { method: 'POST' })
     await loadDebug()
@@ -201,9 +195,10 @@ const metaOf = (key: string): SettingMeta | undefined => saved?.meta[key]
 const serverValue = (key: string): unknown => key in draft ? draft[key] : saved?.values[key]
 
 /** Only when an env var actually sets the value: then the field is read-only and names the variable. */
-function envNote (def: SettingDef, meta: SettingMeta | undefined): Child {
+function envNote (def: SettingDef, meta: SettingMeta | undefined): HTMLElement | null {
   if (def.scope !== 'server' || def.type === 'list' || meta?.source !== 'env') return null // locked list items say so themselves
-  return el('p', { className: 'env-note' }, 'Set by ', el('code', { textContent: meta.env ?? def.env?.[0] ?? '' }), '. Change this environment variable to edit the setting.')
+  const verb = def.type === 'toggle' ? (saved?.values[def.key] ? 'Turned on' : 'Turned off') : 'Set'
+  return el('span', { className: 'env-note' }, `${verb} by the `, el('code', { textContent: meta.env ?? def.env?.[0] ?? '' }), ' environment variable.')
 }
 
 type Outcome = Pick<StatusCheck, 'level' | 'value' | 'message'>
@@ -327,19 +322,17 @@ function row (def: SettingDef): HTMLElement {
   if (def.type === 'readout') readouts.set(def.key, control)
 
   const wide = def.type === 'list' || (def.type === 'readout' && (def.key.startsWith('debug.') || def.key === 'connection.result'))
+  const note = envNote(def, meta)
   const head = el('div', { className: 'row-text' },
     // Buttons and lists keep their own names, so only single value controls get a <label for>
     !(wide && def.type === 'readout') && (isValueDef(def) && def.type !== 'list'
       ? el('label', { className: 'row-label', htmlFor: id }, def.label, optionalNote(def))
       : el('span', { className: 'row-label' }, def.label, optionalNote(def))),
-    def.help && el('p', { className: 'help', id: `${id}-help`, textContent: def.help }),
-    envNote(def, meta))
+    (def.help || note) && el('p', { className: 'help', id: `${id}-help` }, def.help && el('span', { textContent: def.help }), def.help && note ? ' ' : null, note))
   // Screen readers hear what the control changes, or why it can't be changed, along with its name
-  const described = head.querySelectorAll('.help, .env-note')
-  if (described.length && isValueDef(def) && def.type !== 'list') {
-    described.forEach((note, i) => { note.id ||= `${id}-note-${i}` })
+  if (head.querySelector('.help') && isValueDef(def) && def.type !== 'list') {
     const target = control.id === id ? control : control.querySelector(`#${id}`)
-    target?.setAttribute('aria-describedby', [...described].map(note => note.id).join(' '))
+    target?.setAttribute('aria-describedby', `${id}-help`)
   }
   return el('div', { className: `row${wide ? ' wide' : ''}`, id: `row-${id}` },
     head.childElementCount ? head : null,
@@ -372,7 +365,7 @@ function syncPresentation (): void {
     row.classList.toggle('inactive', !!presented.disabled)
     const disabled = !!presented.disabled || metaOf(def.key)?.source === 'env'
     for (const input of row.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')) input.disabled = disabled
-    const help = row.querySelector('.help')
+    const help = row.querySelector('.help > span:not(.env-note)')
     if (help) help.textContent = presented.help ?? ''
   }
 }
@@ -412,6 +405,7 @@ function renderSection (id: SectionId): HTMLElement {
     parts.push(el('p', { className: 'muted', textContent: 'These settings are controlled by environment variables.' }))
   }
   parts.push(...cards(defs))
+  if (id === 'users') parts.push(...userSettings())
   const box = el('section', { id, className: 'settings-section' }, ...parts)
   box.setAttribute('aria-labelledby', `${id}-title`)
   return box

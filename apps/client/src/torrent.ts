@@ -65,7 +65,7 @@ async function load (): Promise<void> {
 
 /** The torrent on show, with the parts that outlive a redraw. */
 let shown: { t: TorrentInfo, activity: HTMLDivElement, bars: FileBars } | null = null
-const watched = watchHistory()
+const watched = watchHistory
 /** Saved positions by file index. */
 type Progress = ProgressResponse['files']
 

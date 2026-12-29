@@ -3,21 +3,22 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createSettingsStore, mask, resolve } from './settings-store.ts'
+import { openDatabase } from './db.ts'
+import { createSettingsStore, mask, readSettings, resolve } from './settings-store.ts'
 import type { ListItem } from '@magplay/api-contract'
 
-const tempFile = (t: { after: (fn: () => void) => void }): string => {
+const tempDir = (t: { after: (fn: () => void) => void }): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magplay-settings-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  return path.join(dir, 'settings.json')
+  return dir
 }
 
-test('env wins over the file, the file over the default, and each value says where it came from', () => {
+test('env wins over a saved value, that over the default, and each value says where it came from', () => {
   const r = resolve({ CACHE_MAX_GB: '20' }, { 'cache.maxGb': 80, 'search.timeoutS': 45 })
   assert.equal(r.values['cache.maxGb'], 20)
   assert.deepEqual(r.meta['cache.maxGb'], { source: 'env', env: 'CACHE_MAX_GB' })
   assert.equal(r.values['search.timeoutS'], 45)
-  assert.deepEqual(r.meta['search.timeoutS'], { source: 'file' })
+  assert.deepEqual(r.meta['search.timeoutS'], { source: 'saved' })
   assert.equal(r.values['cache.hlsMaxGb'], 8)
   assert.deepEqual(r.meta['cache.hlsMaxGb'], { source: 'default' })
 })
@@ -52,9 +53,10 @@ test('secrets never leave masked: { set } only', () => {
   assert.ok(!JSON.stringify(masked).includes('hunter2'))
 })
 
-test('updates validate the whole patch, save atomically, keep unchanged secrets and report changes', (t) => {
-  const file = tempFile(t)
-  const store = createSettingsStore({ file, env: { SEARCH_TIMEOUT_S: '20' } })
+test('updates validate the whole patch, save together, keep unchanged secrets and report changes', (t) => {
+  const dir = tempDir(t)
+  const db = openDatabase(dir)
+  const store = createSettingsStore({ db, env: { SEARCH_TIMEOUT_S: '20' } })
   const changes: string[][] = []
   store.on('changed', keys => changes.push(keys))
 
@@ -62,13 +64,11 @@ test('updates validate the whole patch, save atomically, keep unchanged secrets 
   const bad = store.update({ 'cache.maxGb': 90, 'cache.hlsMaxGb': 0, 'search.timeoutS': 40 })
   assert.equal(bad.ok, false)
   assert.deepEqual(Object.keys(bad.ok ? {} : bad.fields).sort(), ['cache.hlsMaxGb', 'search.timeoutS'])
-  assert.equal(fs.existsSync(file), false)
+  assert.deepEqual(readSettings(db), {})
 
   assert.deepEqual(store.update({ 'cache.maxGb': 90, sources: [{ type: 'prowlarr', url: 'http://prowlarr:9696', apiKey: 'secret' }] }), { ok: true, changed: ['sources', 'cache.maxGb'] })
   assert.deepEqual(changes, [['sources', 'cache.maxGb']])
-  const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
-  assert.equal(saved['cache.maxGb'], 90)
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['settings.json'])
+  assert.equal(readSettings(db)['cache.maxGb'], 90)
 
   // The browser sends back { set: true } for a key it didn't replace
   const [item] = store.response().values.sources as ListItem[]
@@ -78,8 +78,8 @@ test('updates validate the whole patch, save atomically, keep unchanged secrets 
   const tested = store.unsavedItem('sources', { ...item, url: 'http://other:9696' })
   assert.ok(tested.ok && tested.item.apiKey === 'secret' && tested.item.url === 'http://other:9696')
 
-  // A reload reads the file back
-  assert.equal(createSettingsStore({ file, env: {} }).effective['cache.maxGb'], 90)
+  // A restart reads it back
+  assert.equal(createSettingsStore({ db: openDatabase(dir), env: {} }).effective['cache.maxGb'], 90)
 })
 
 test('env-only knobs resolve with the same validation, outside the page’s schema', () => {

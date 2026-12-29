@@ -1,5 +1,5 @@
-// Playback positions and the home page lists. The Player writes entries, the server keeps them, and both read them with
-// the same resume rules.
+// Playback positions and the home page lists. The Player writes entries, the server keeps them for each user, and both
+// read them with the same resume rules.
 import type { RecentTorrent } from './search.ts'
 
 export interface ProgressEntry {
@@ -19,12 +19,12 @@ export interface TorrentHistory {
   files: Record<string, ProgressEntry>
 }
 
-/** A whole watch history: the shared one the server keeps, or one browser's own. */
+/** A user's watch history, as the list rules read it. */
 export interface HistoryData {
   torrents: Record<string, TorrentHistory>
 }
 
-/** A cached torrent and its videos in season and episode order. GET /api/cached: most recently used first. */
+/** A cached torrent and its videos in season and episode order. */
 export type CachedTorrent = RecentTorrent & { videos: FileRef[] }
 
 /** PUT /api/progress/:ih/:idx */
@@ -137,92 +137,10 @@ export function continueWith<F extends { idx: number, episode: number | null }> 
   return previous && previous.episode !== null && progress[previous.idx]?.completed ? { file, position: 0, duration: entry.duration, after: previous, at } : null
 }
 
-// Watch history. These work on plain data, so the server's file and a browser's storage follow the same rules.
+// The home page's lists, from one user's history.
 
-const MAX_TORRENTS = 2000
-const MAX_FILES = 1000
 /** Rows in each home page list. */
 const LISTED = 20
-
-/** Puts back what a change took away, keeping anything saved since. */
-export type Restore = (data: HistoryData) => void
-
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
-const isEntry = (v: unknown): v is ProgressEntry =>
-  isObject(v) && isTime(v.position) && (v.duration === null || isTime(v.duration)) && typeof v.completed === 'boolean' && isTime(v.at)
-
-/** Stored history, with anything of an unexpected shape dropped; null when the whole is. */
-export function parseHistory (value: unknown): HistoryData | null {
-  if (!isObject(value) || !isObject(value.torrents)) return null
-  const torrents: HistoryData['torrents'] = {}
-  for (const [ih, t] of Object.entries(value.torrents)) {
-    if (!isObject(t) || !isObject(t.files)) continue
-    const files = Object.fromEntries(Object.entries(t.files).filter((e): e is [string, ProgressEntry] => isEntry(e[1])))
-    torrents[ih] = { files, ...(isTime(t.removed) && { removed: t.removed }) }
-  }
-  return { torrents }
-}
-
-const latest = (t: TorrentHistory): number => Math.max(t.removed ?? 0, ...Object.values(t.files).map(e => e.at))
-
-/** The record for a torrent, making room by dropping the one changed longest ago. */
-function torrentIn (data: HistoryData, ih: string): TorrentHistory {
-  const found = data.torrents[ih]
-  if (found) return found
-  const all = Object.entries(data.torrents)
-  if (all.length >= MAX_TORRENTS) delete data.torrents[all.reduce((a, b) => latest(a[1]) <= latest(b[1]) ? a : b)[0]]
-  return (data.torrents[ih] = { files: {} })
-}
-
-/** Drops a record that no longer says anything. */
-function prune (data: HistoryData, ih: string): void {
-  const t = data.torrents[ih]
-  if (t && t.removed === undefined && !Object.keys(t.files).length) delete data.torrents[ih]
-}
-
-export function saveProgress (data: HistoryData, ih: string, idx: number, { position, duration, completed }: ProgressUpdate, now: number): void {
-  const { files } = torrentIn(data, ih)
-  const all = Object.entries(files)
-  if (!files[idx] && all.length >= MAX_FILES) delete files[all.reduce((a, b) => a[1].at <= b[1].at ? a : b)[0]]
-  files[idx] = { position, duration, completed, at: now }
-}
-
-/** Forgets one file's position, one torrent's, or (with neither) every position. */
-export function forgetPositions (data: HistoryData, ih?: string, idx?: number): Restore {
-  const forgotten: Array<[string, string, ProgressEntry]> = []
-  for (const key of ih === undefined ? Object.keys(data.torrents) : [ih]) {
-    const files = data.torrents[key]?.files ?? {}
-    for (const [i, entry] of Object.entries(files)) {
-      if (idx !== undefined && i !== String(idx)) continue
-      forgotten.push([key, i, entry])
-      delete files[i]
-    }
-    prune(data, key)
-  }
-  return restored => {
-    for (const [key, i, entry] of forgotten) torrentIn(restored, key).files[i] ??= entry
-  }
-}
-
-/** Removes torrents from the home page until they are used again. */
-export function removeTorrents (data: HistoryData, torrents: ReadonlyArray<Pick<RecentTorrent, 'infoHash' | 'lastUsed'>>): Restore {
-  const before = torrents.map(({ infoHash, lastUsed }) => {
-    const t = torrentIn(data, infoHash)
-    const previous = t.removed
-    t.removed = lastUsed
-    return { infoHash, lastUsed, previous }
-  })
-  return restored => {
-    for (const { infoHash, lastUsed, previous } of before) {
-      const t = restored.torrents[infoHash]
-      if (t?.removed !== lastUsed) continue
-      if (previous === undefined) delete t.removed
-      else t.removed = previous
-      prune(restored, infoHash)
-    }
-  }
-}
 
 const ref = ({ idx, name, season, episode }: FileRef): FileRef => ({ idx, name, season, episode })
 
