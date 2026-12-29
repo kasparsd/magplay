@@ -466,6 +466,51 @@ test('a direct file whose connection broke silently starts again once the server
   assert.equal(((await server.next('/api/play')).body as { start: number }).start, 20)
 })
 
+/** Plays with a mocked clock; `second()` lets one pass, with the playhead at `at`. */
+async function playSeconds (t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const all = setup()
+  t.after(() => { all.player.dispose() })
+  await play(all.server, all.player)
+  const second = async (at: number, event = 'timeupdate') => {
+    if (at !== all.video.currentTime) {
+      all.video.currentTime = at
+      all.video.dispatchEvent(new Event(event))
+    }
+    t.mock.timers.tick(1000)
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return { ...all, second }
+}
+
+test('a picture that stands still without a word from the browser is a wait, until it moves again', async t => {
+  const { server, video, player, second } = await playSeconds(t)
+  for (const at of [10, 11, 12]) await second(at)
+  assert.equal(player.getSnapshot().phase, 'playing')
+  // As WebKit does when it runs out of video
+  video.dispatchEvent(new Event('waiting'))
+  video.dispatchEvent(new Event('playing'))
+  ;(await server.next(`/api/torrents/${ih}/status`)).reject(new TypeError('Failed to fetch'))
+  for (let i = 0; i < 3; i++) await second(12)
+  const { phase, waitingAt, offline } = player.getSnapshot()
+  assert.deepEqual({ phase, offline }, { phase: 'buffering', offline: true })
+  assert.ok(Date.now() - waitingAt >= 2000) // counted from when it stopped
+  await second(12.5)
+  assert.equal(player.getSnapshot().phase, 'playing')
+})
+
+test('a paused or ended video that stands still is not a wait', async t => {
+  const { video, player, second } = await playSeconds(t)
+  await second(10)
+  player.pause()
+  for (let i = 0; i < 3; i++) await second(10)
+  assert.equal(player.getSnapshot().phase, 'paused')
+  player.togglePlay()
+  video.ended = true
+  for (let i = 0; i < 3; i++) await second(10)
+  assert.equal(player.getSnapshot().phase, 'playing')
+})
+
 test('a stream lost during a pause stays paused, and Play starts it again', async t => {
   const { server, player, poll, fail } = await playNative(t)
   player.pause()
@@ -487,6 +532,23 @@ test('a session the server no longer has is replaced once, not over and over', a
   ;(await poll()).resolve({ loaded: false, session: null })
   await until(player, s => s.status !== null)
   assert.ok(!server.pending.some(r => r.url === '/api/play'))
+})
+
+test('a session lost in a restart is replaced only once the browser has nearly played what it buffered', async t => {
+  const { server, video, player, poll } = await playNative(t)
+  video.buffered = { length: 1, start: () => 0, end: () => 80 }
+  // However long the server has been back: 42 to 76 s is all buffered
+  for (const at of [42, 60, 76]) {
+    video.currentTime = at
+    ;(await poll()).resolve({ loaded: false, session: null })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(!server.pending.some(r => r.url === '/api/play'), `replaced at ${at}`)
+    assert.equal(player.getSnapshot().phase, 'playing')
+    t.mock.timers.tick(2000)
+  }
+  video.currentTime = 78
+  ;(await poll()).resolve({ loaded: false, session: null })
+  assert.equal(((await server.next('/api/play')).body as { start: number }).start, 78)
 })
 
 test('a stream the browser refuses from a server that is there is an error, without another try', async t => {

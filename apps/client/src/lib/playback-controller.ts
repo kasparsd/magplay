@@ -167,6 +167,8 @@ const STATUS_TIMEOUT_MS = 10_000
 const RECONNECT_BUFFER_S = 3
 /** A wait that began while the server was away gets this long to end by itself once it is back. */
 const STUCK_MS = 3000
+/** A picture that hasn't moved for this long while it should play is waiting for data. */
+const STANDSTILL_MS = 1000
 /** A stream lost again this soon after it was replaced isn't replaced again, unless the server was away in between. */
 const RECONNECT_AGAIN_MS = 30_000
 
@@ -257,6 +259,10 @@ export class PlaybackController {
   private history: readonly PerfSample[] = []
   private stalled = false // waiting for data right now
   private stallSeen = false // waited at some point since the last sample
+  /** Where the playhead was last seen to move, and when. */
+  private moved = { to: -1, at: 0 }
+  /** The wait was noticed by the playhead, not reported by the browser, which then may not report its end either. */
+  private standstill = false
   private phase: PlaybackPhase = 'loading'
   private problem: PlaybackProblem | null = null
   private waitingAt = Date.now()
@@ -437,6 +443,10 @@ export class PlaybackController {
       // Kept for a player that loses its stream, and with it the element's own position
       if (this.decision && this.video.readyState > 0 && !this.deferredSeek) this.pendingPosition = this.video.currentTime
       this.persistProgress()
+      if (this.standstill && this.phase === 'buffering' && !this.video.paused && !this.video.seeking && this.video.readyState >= 3 && this.video.currentTime !== this.moved.to) {
+        this.stalled = this.standstill = false
+        this.setPhase('playing')
+      }
       this.changed()
     })
     on('progress', update)
@@ -466,7 +476,8 @@ export class PlaybackController {
       // A late event from before a pause must not call off the pause's countdown
       if (this.activation.signal.aborted || this.phase === 'error' || this.video.paused) return
       this.starting = ''
-      this.stalled = false
+      this.stalled = this.standstill = false
+      this.moved = { to: this.video.currentTime, at: Date.now() }
       this.played = true
       this.persistProgress(true)
       this.problem = null
@@ -500,9 +511,24 @@ export class PlaybackController {
   private async tick (): Promise<void> {
     const signal = this.activation.signal
     while (!signal.aborted) {
+      this.noticeStandstill()
       this.changed()
       try { await sleep(1000, signal) } catch { return }
     }
+  }
+
+  /** WebKit can run out of video without a `waiting` event, or with a `playing` one right after it, and then stand still. */
+  private noticeStandstill (): void {
+    const { currentTime, paused, ended, seeking } = this.video
+    const now = Date.now()
+    if (this.phase !== 'playing' || paused || ended || seeking || currentTime !== this.moved.to) {
+      if (!this.standstill) this.moved = { to: currentTime, at: now }
+      return
+    }
+    if (now - this.moved.at < STANDSTILL_MS) return
+    this.stalled = this.stallSeen = this.standstill = true
+    this.setPhase('buffering')
+    this.waitingAt = this.moved.at
   }
 
   // State helpers ---------------------------------------------------------------
@@ -810,6 +836,7 @@ export class PlaybackController {
     this.lost = null
     this.wasOffline = false
     if (!waiting) this.waitingAt = Date.now()
+    this.standstill = false
     this.overlay = null
     this.setPhase('starting')
     const { ih, idx, audio } = this
@@ -1047,7 +1074,7 @@ export class PlaybackController {
     if (!this.active || this.stopped) return
     if (!this.played || !['playing', 'buffering', 'paused'].includes(this.phase)) return this.stop()
     this.persistProgress(true)
-    this.stalled = false
+    this.stalled = this.standstill = false
     this.setPhase('paused')
     this.startGrace()
     this.video.pause()
@@ -1076,7 +1103,7 @@ export class PlaybackController {
     this.starting = ''
     this.deferredSeek = 0
     this.slowSamples = 0
-    this.stalled = this.stallSeen = false
+    this.stalled = this.stallSeen = this.standstill = false
     this.setPhase('paused')
   }
 

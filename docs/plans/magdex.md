@@ -50,7 +50,7 @@ Nothing is backed up before an upgrade. A failed step rolls back; going back to 
 
 ## Not included
 
-TMDB (posters, descriptions), GraphQL, tags, a web UI, a queue. Films and series for Explore come from IMDb's files instead: see [the plan](magdex-explore.md).
+TMDB (posters, descriptions), GraphQL, tags, a web UI, a queue. Films and series for Explore come from IMDb's files instead: see [the decisions](../architecture.md#films-and-series-for-explore).
 
 ## API
 
@@ -68,7 +68,8 @@ The REST API is read-only and sends `Access-Control-Allow-Origin: *`, so a UI ca
 - [x] Crawler
 - [x] Torznab and REST
 - [x] Docker image, benchmark on a Mac, docs
-- [ ] Run next to BitMagnet on the NAS: search times with a cold cache, crawl rate over days
+- [x] Run next to BitMagnet on the NAS; BitMagnet was deleted on 2026-12-29
+- [ ] Crawl rate on the NAS over days
 - [x] CI publishes the image as `ghcr.io/kasparsd/magdex-server`
 - [ ] After the first publish: make the package public on GHCR
 
@@ -85,7 +86,8 @@ The REST API is read-only and sends `Access-Control-Allow-Origin: *`, so a UI ca
 - [x] Import of BitMagnet's file names
 - [x] Numbered migrations for later schema changes
 - [x] Measured on 6.37M torrents on a Mac
-- [ ] On the NAS: a new index (the old schema can't be upgraded), both imports, then search times with cold disks
+- [x] On the NAS: a new index, both imports, search times ([results](../checkpoints/2026-12-29-explore-from-magdex.md#on-the-nas))
+- [ ] Search times there with cold disks
 
 ## Inside magplay
 
@@ -104,5 +106,5 @@ Decided 2026-12-29: magplay can run magdex in its own process as one more search
 
 ## Open
 
-- When to delete BitMagnet from the NAS (the owner confirms).
-- Searches sometimes pause for a second or more on the NAS, rarely for ten. Writes and searches share one thread; unproven, but the likely cause.
+- Storing IMDb's titles is slow on a NAS with busy disks and slows searches down while it runs ([measured](../checkpoints/2026-12-29-explore-from-magdex.md#on-the-nas)). Measure the next monthly download there; if it is as slow without BitMagnet, store only the titles that changed.
+- Searches sometimes pause for a second or more on the NAS, rarely for ten. Writes and searches share one thread, and small writes swamp its disks; searches were fast once BitMagnet and the title work had stopped.

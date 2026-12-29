@@ -13,4 +13,4 @@ const id = matchTitle('The.Matrix.1999.1080p.BluRay.x264', sizeInBytes, key => f
 - `readImdb(files, year)` reads IMDb's `title.basics`, `title.ratings` and `title.akas` side by side while they download, holding one title at a time. It keeps the 424,000 films and series with enough votes. The [files](https://developer.imdb.com/non-commercial-datasets/) are for personal, non-commercial use and may not be passed on, so everyone fetches their own.
 - `statedId` finds an IMDb id in a name.
 
-`src/tools/train.ts` trains the network and reports how well it does; [the plan](../../docs/plans/magdex-explore.md) has the results.
+`src/tools/train.ts` trains the network and reports how well it does; [the checkpoint](../../docs/checkpoints/2026-12-29-explore-from-magdex.md) has the results.
