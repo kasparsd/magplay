@@ -11,7 +11,7 @@ const FACETS_TIMEOUT_MS = 120_000
 const CACHE_LIMIT = 200
 
 export interface ExploreOptions {
-  /** The built-in index, which is used whenever it is on; null while off. */
+  /** The built-in index, which is used whenever it is on and has IMDb's titles; null otherwise. */
   builtIn?: () => TitleBrowser | null
   logger?: Logger
   metrics?: Metrics
@@ -52,7 +52,7 @@ function list<T extends string | number> (value: string | null, parse: (value: s
   return (parsed as T[]).sort()
 }
 
-const unavailable = (): HttpError => new HttpError(404, 'Explore needs the built-in index. Turn it on in Settings → Sources, or enter BitMagnet\'s address there.')
+const unavailable = (): HttpError => new HttpError(404, 'Explore needs the built-in index with films and series from IMDb. Turn both on in Settings → Sources, or enter BitMagnet\'s address there.')
 
 /** The first address that answers as BitMagnet, or null when none is. Throws when one that may be couldn't be reached. */
 export async function findBitmagnet<T extends Pick<TitleBrowser, 'check'>> (urls: readonly string[], createBrowser: (url: string) => T, signal: AbortSignal): Promise<T | null> {

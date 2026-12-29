@@ -134,7 +134,7 @@ export const BUILT_IN_INDEX = 'Built-in index'
 
 export const SETTINGS: readonly SettingDef[] = [
   // Sources
-  { key: 'magdex.enabled', section: 'sources', scope: 'server', type: 'toggle', label: BUILT_IN_INDEX, group: 'Search', help: 'Finds torrents by itself on the BitTorrent DHT. It starts empty, takes days to fill, and uses the network and disk all the time. For Explore it downloads IMDb’s lists of films and series (about 800 MB) every month; those are for personal, non-commercial use.', env: ['MAGDEX_ENABLED'], default: false },
+  { key: 'magdex.enabled', section: 'sources', scope: 'server', type: 'toggle', label: BUILT_IN_INDEX, group: 'Search', help: 'Finds torrents by itself on the BitTorrent DHT. It starts empty, takes days to fill, and uses the network and disk all the time.', env: ['MAGDEX_ENABLED'], default: false },
   {
     key: 'sources',
     section: 'sources',
@@ -194,13 +194,38 @@ export const SETTINGS: readonly SettingDef[] = [
     ],
   },
   {
+    key: 'magdex.titles',
+    section: 'sources',
+    scope: 'server',
+    type: 'toggle',
+    label: 'Films and series from IMDb',
+    group: 'Explore',
+    help: 'Fills Explore from the built-in index. Downloads IMDb’s lists of films and series (about 800 MB), which are for personal, non-commercial use.',
+    env: ['MAGDEX_TITLES'],
+    default: true,
+    rules: [{ when: { key: 'magdex.enabled', equals: false }, disabled: true, help: 'Turn on the built-in index to fill Explore from it.' }],
+  },
+  {
+    key: 'magdex.titlesEveryDays',
+    section: 'sources',
+    scope: 'server',
+    type: 'select',
+    label: 'Download the lists again',
+    group: 'Explore',
+    help: 'New films and series appear in Explore after the next download.',
+    env: ['MAGDEX_TITLES_EVERY_DAYS'],
+    default: 30,
+    options: [{ value: 7, label: 'Every week' }, { value: 30, label: 'Every month' }, { value: 90, label: 'Every 3 months' }],
+    rules: [{ when: { key: 'magdex.titles', equals: false }, disabled: true }, { when: { key: 'magdex.enabled', equals: false }, disabled: true }],
+  },
+  {
     key: 'explore.bitmagnetUrl',
     section: 'sources',
     scope: 'server',
     type: 'url',
     label: 'BitMagnet URL',
     group: 'Explore',
-    help: 'Used by Explore while the built-in index is off. Leave blank to look for BitMagnet among your Torznab sources.',
+    help: 'Used by Explore while the built-in index doesn’t fill it. Leave blank to look for BitMagnet among your Torznab sources.',
     env: ['BITMAGNET_URL'],
     default: '',
     optional: true,

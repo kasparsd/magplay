@@ -123,6 +123,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   const status = createStatus({ logger: log.child({ component: 'status' }) })
   // Its folder is beside torrents/ and hls/, which are all that eviction and the clear buttons delete
   const magdex = createMagdexService({ dataDir: path.join(boot.cacheDir, 'magdex'), minFreeBytes: () => current().minFreeBytes, logger: log.child({ component: 'magdex' }), onChange: () => { status.invalidate('magdex'); status.invalidate('explore') }, ...(loadMagdex && { load: loadMagdex }) })
+  magdex.setTitles(boot.magdexTitlesEveryDays)
   magdex.setEnabled(boot.magdexEnabled)
   const search = createSearchService({ builtIn: magdex.source, sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })
   const explore = createExplore({ builtIn: magdex.browser, urls: () => current().bitmagnetUrls, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
@@ -145,9 +146,10 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
     configurationRevision++
     log.info('settings.changed', { changed, configurationRevision })
     if (changed.includes('ffmpegPath') || changed.includes('transcode.encoder')) checkFfmpeg().catch(() => {})
+    if (changed.includes('magdex.titles') || changed.includes('magdex.titlesEveryDays')) magdex.setTitles(next.magdexTitlesEveryDays)
     if (changed.includes('magdex.enabled')) magdex.setEnabled(next.magdexEnabled)
     if (changed.includes('sources') || changed.includes('search.timeoutS') || changed.includes('magdex.enabled')) search.rebuild()
-    if (changed.includes('sources') || changed.includes('explore.bitmagnetUrl') || changed.includes('magdex.enabled')) explore.rebuild()
+    if (changed.includes('sources') || changed.includes('explore.bitmagnetUrl') || changed.includes('magdex.enabled') || changed.includes('magdex.titles')) explore.rebuild()
     checks.settingsChanged(changed)
   })
 

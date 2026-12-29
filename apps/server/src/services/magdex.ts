@@ -25,13 +25,15 @@ const STALE_S = 24 * 60 * 60
 export interface MagdexService {
   /** Starts or stops the index in the background; turning it off keeps its files. */
   setEnabled: (enabled: boolean) => void
+  /** Days between downloads of IMDb's lists for Explore; 0 for none, which leaves Explore to others. */
+  setTitles: (everyDays: number) => void
   /** The search source, or null while off. */
   source: () => Source | null
-  /** Its films and series for Explore, or null while off. */
+  /** Its films and series for Explore, or null while either is off. */
   browser: () => TitleBrowser | null
   /** The status check; null while off. */
   check: () => Promise<CheckResult | null>
-  /** Explore's status check; null while off. */
+  /** Explore's status check; null while it isn't filled from here. */
   checkTitles: () => Promise<CheckResult | null>
   resources: () => Promise<DebugResource[]>
   /** Stops the index for good, giving up after `closeTimeoutMs` so shutdown is never held up. */
@@ -82,6 +84,7 @@ export function createMagdexService ({
   closeTimeoutMs = 5000,
 }: MagdexOptions): MagdexService {
   let wanted = false
+  let titlesEveryDays = 0
   let closed = false
   let running: Magdex | null = null
   let failure: string | null = null
@@ -135,7 +138,8 @@ export function createMagdexService ({
     try {
       const { openMagdex } = await load()
       if (!wanted) return
-      const index = await openMagdex({ dataDir, titles: true })
+      const index = await openMagdex({ dataDir })
+      index.setTitles(titlesEveryDays)
       running = index
       index.failed.catch((err: unknown) => { queue = queue.then(async () => { if (running === index) await failed(err) }) })
       logger.info('magdex.started')
@@ -190,10 +194,15 @@ export function createMagdexService ({
       })
       onChange()
     },
+    setTitles (everyDays) {
+      titlesEveryDays = everyDays
+      running?.setTitles(everyDays)
+      onChange()
+    },
     source: () => wanted ? source : null,
-    browser: () => wanted ? browser : null,
+    browser: () => wanted && titlesEveryDays ? browser : null,
     async checkTitles () {
-      if (!wanted) return null
+      if (!wanted || !titlesEveryDays) return null
       // Why it isn't running is the index's own check to say
       const titles = running && (await running.status()).titles
       if (!titles) return { level: 'unknown', value: 'Waiting for the built-in index' }

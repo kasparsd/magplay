@@ -21,7 +21,7 @@ import type { LoadMagdex } from './magdex.ts'
 const hash = '0123456789abcdef0123456789abcdef01234567'
 const offline: LoadMagdex = async () => {
   const { openMagdex } = await import('magdex')
-  return { openMagdex: options => openMagdex({ ...options, crawl: false, titles: false }) }
+  return { openMagdex: async options => ({ ...await openMagdex({ ...options, crawl: false }), setTitles () {} }) }
 }
 
 test('turned on in Settings, the index is searched with no other source, and keeps its files when off', { timeout: 20_000 }, async t => {
@@ -110,6 +110,17 @@ test('Explore shows the films and series of the index', { timeout: 20_000 }, asy
   assert.deepEqual((await get<LatestRelease[]>('/api/explore/latest?type=movie')).map(r => r.title?.title), ['Big Buck Bunny', 'Big Buck Bunny'])
   assert.deepEqual((await get<LatestRelease[]>('/api/explore/latest?type=music')).map(r => [r.name, r.title]), [['Some album FLAC', null]])
   assert.equal((await fetch(`${origin}/api/title/movie/imdb/tt9999999`)).status, 404)
+
+  const save = async (values: Record<string, unknown>): Promise<void> => {
+    const res = await fetch(`${origin}/api/settings`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(values) })
+    assert.equal(res.status, 200)
+  }
+  await save({ 'magdex.titles': false })
+  const off = await fetch(`${origin}/api/explore`)
+  assert.equal(off.status, 404)
+  assert.match(await off.text(), /films and series from IMDb/)
+  await save({ 'magdex.titles': true, 'magdex.titlesEveryDays': 7 })
+  assert.equal((await get<ExploreResponse>('/api/explore')).titles.length, 1)
 })
 
 test('the server does not load the package while the index is off', async () => {

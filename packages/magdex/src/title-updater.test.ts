@@ -53,7 +53,7 @@ test('fetches titles once and matches what is there', async t => {
   const dataDir = folder(t)
   const { url, requests } = await serve(t, FILES)
   for (const run of [1, 2]) {
-    const magdex = await openMagdex({ dataDir, crawl: false, titles: true, titlesUrl: url })
+    const magdex = await openMagdex({ dataDir, crawl: false, titlesEveryDays: 30, titlesUrl: url })
     await until(magdex, titles => titles.matched === 1)
     assert.deepEqual((await magdex.status()).titles, { known: 1, matched: 1, error: null })
     assert.equal((await magdex.title('tt0133093', 5))?.releases.length, 1, `run ${run}`)
@@ -64,12 +64,45 @@ test('fetches titles once and matches what is there', async t => {
 
 test('an unreachable file is reported, and closing meanwhile is clean', async t => {
   const { url } = await serve(t, { ...FILES, '/title.akas.tsv.gz': undefined! })
-  const magdex = await openMagdex({ dataDir: folder(t), crawl: false, titles: true, titlesUrl: url })
+  const magdex = await openMagdex({ dataDir: folder(t), crawl: false, titlesEveryDays: 30, titlesUrl: url })
   await until(magdex, titles => titles.error !== null)
   assert.match((await magdex.status()).titles!.error!, /title\.akas\.tsv\.gz answered 503/)
   assert.equal(await magdex.hasTitles(), false)
   await magdex.close()
 
-  const closing = await openMagdex({ dataDir: folder(t), crawl: false, titles: true, titlesUrl: url })
+  const closing = await openMagdex({ dataDir: folder(t), crawl: false, titlesEveryDays: 30, titlesUrl: url })
   await closing.close()
+})
+
+test('titles can be turned on, off and on again while it runs, and are not fetched again before their time', async t => {
+  const { url, requests } = await serve(t, FILES)
+  const magdex = await openMagdex({ dataDir: folder(t), crawl: false, titlesUrl: url })
+  assert.equal((await magdex.status()).titles, null)
+  magdex.setTitles(30)
+  magdex.setTitles(0)
+  magdex.setTitles(7)
+  await until(magdex, titles => titles.matched === 1)
+  assert.equal(await magdex.hasTitles(), true)
+  const before = requests.length
+  magdex.setTitles(0)
+  assert.equal((await magdex.status()).titles, null)
+  assert.equal(await magdex.hasTitles(), true, 'the titles stay')
+  magdex.setTitles(30)
+  await until(magdex, titles => titles.matched === 1)
+  assert.equal(requests.length, before)
+  await magdex.close()
+})
+
+test('a shorter time between fetches counts from the last one', async t => {
+  const dataDir = folder(t)
+  const store = new Store(path.join(dataDir, 'index.db'), 16)
+  store.titlesFetched(Math.floor(Date.now() / 1000) - 10 * 24 * 60 * 60)
+  store.close()
+  const { url, requests } = await serve(t, FILES)
+  for (const [days, fetched] of [[30, 0], [7, 3]] as const) {
+    const magdex = await openMagdex({ dataDir, crawl: false, titlesEveryDays: days, titlesUrl: url })
+    await until(magdex, titles => titles.matched === 1)
+    await magdex.close()
+    assert.equal(requests.length, fetched, `every ${days} days`)
+  }
 })

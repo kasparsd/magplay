@@ -18,6 +18,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
   const log: string[] = []
   const queries: Query[] = []
   const refreshed: string[][] = []
+  const titleDays: number[] = []
   const releases: Array<() => void> = []
   let loads = 0
   let open = 0
@@ -42,6 +43,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
           titleCounts: () => Promise.resolve({ genres: [], years: [], resolutions: [] }),
           title: () => Promise.resolve(null),
           latest: () => Promise.resolve([]),
+          setTitles: days => { titleDays.push(days) },
           refresh: hashes => { refreshed.push(hashes) },
           failed: new Promise<never>((_resolve, reject) => { fail = reject }),
           async close () {
@@ -58,6 +60,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
     log,
     queries,
     refreshed,
+    titleDays,
     get loads () { return loads },
     get open () { return open },
     get most () { return most },
@@ -101,6 +104,24 @@ test('results become releases; old seeder counts are refreshed; cat becomes cate
   assert.deepEqual((await magdex.resources()).map(r => [r.id, r.used]), [['magdexSize', 0], ['magdexTorrents', 1234]])
   await magdex.close()
   assert.equal(fake.open, 0)
+})
+
+test('Explore is filled from here only while IMDb\'s titles are wanted, and changing that restarts nothing', async () => {
+  const fake = fakeMagdex()
+  const magdex = service(fake.load)
+  magdex.setTitles(30)
+  assert.equal(magdex.browser(), null, 'the index is off')
+  magdex.setEnabled(true)
+  await settle()
+  assert.ok(magdex.browser())
+  magdex.setTitles(7)
+  magdex.setTitles(0)
+  assert.equal(magdex.browser(), null)
+  assert.equal(await magdex.checkTitles(), null)
+  assert.ok(magdex.source(), 'search goes on')
+  assert.deepEqual(fake.titleDays, [30, 7, 0])
+  assert.deepEqual(fake.log, ['opening', 'opened'])
+  await magdex.close()
 })
 
 test('a search gives up with its signal', async () => {

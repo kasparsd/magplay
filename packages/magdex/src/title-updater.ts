@@ -1,4 +1,4 @@
-// Keeps the index's films and series up to date: fetches IMDb's files every month, then finds the title of every torrent
+// Keeps the index's films and series up to date: fetches IMDb's files every so often, then finds the title of every torrent
 // that has none. Both go on in the background, in short steps, so searches are answered in between.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Worker } from 'node:worker_threads'
@@ -6,7 +6,7 @@ import type { ImdbTitle } from 'title-matcher'
 import type { IndexClient } from './index-client.ts'
 import { now } from './types.ts'
 
-const REFRESH_S = 30 * 24 * 60 * 60
+const DAY_S = 24 * 60 * 60
 const RETRY_MS = 60 * 60 * 1000
 /** Matching works this long at a time and then rests as long, so a search never waits much. */
 const LINK_MS = 50
@@ -28,8 +28,8 @@ export interface TitleUpdater {
 
 type Index = Pick<IndexClient, 'titleState' | 'addTitles' | 'titlesFetched' | 'linkTitles' | 'count'>
 
-/** `url` is the folder IMDb's files are in. */
-export function startTitleUpdater (index: Index, url: string): TitleUpdater {
+/** `url` is the folder IMDb's files are in. `everyDays` is asked every hour, so a new answer needs no restart. */
+export function startTitleUpdater (index: Index, url: string, everyDays: () => number): TitleUpdater {
   const stopping = new AbortController()
   const { signal } = stopping
   const status: TitleStatus = { known: 0, matched: 0, error: null }
@@ -75,7 +75,7 @@ export function startTitleUpdater (index: Index, url: string): TitleUpdater {
     for (;;) {
       try {
         const state = await index.titleState()
-        if (!state || now() - state.fetched > REFRESH_S) await load()
+        if (!state || now() - state.fetched > everyDays() * DAY_S) await load()
         status.error = null
       } catch (error) {
         if (signal.aborted) return

@@ -11,7 +11,7 @@ import { Store } from './store.ts'
 import { now } from './types.ts'
 import { contentsOf, searchable } from './text.ts'
 import { startTitleUpdater } from './title-updater.ts'
-import type { TitleStatus } from './title-updater.ts'
+import type { TitleStatus, TitleUpdater } from './title-updater.ts'
 import type { BrowseQuery, Found, Hash, NewTorrent, SearchPage, SearchQuery, Title, TitleCounts, TitleFilter, TitlePage, Torrent } from './types.ts'
 import { createWriter } from './writer.ts'
 
@@ -26,8 +26,9 @@ export interface MagdexOptions {
   /** False only answers searches. */
   crawl?: boolean
   packetsPerSecond?: number
-  /** Fetches the films and series of IMDb's files every month, for `browse` and the others. They are for personal, non-commercial use. */
-  titles?: boolean
+  /** Fetches the films and series of IMDb's files again after this many days, for `browse` and the others; 0, the default,
+   * never does. They are for personal, non-commercial use. */
+  titlesEveryDays?: number
   /** The folder they are in, when it isn't IMDb's. */
   titlesUrl?: string
 }
@@ -36,7 +37,7 @@ export interface MagdexStatus {
   torrents: number
   /** Null when not crawling. `blocked`: torrents refused by the safety filter. */
   crawler: (CrawlerStats & { blocked: number }) | null
-  /** Null without the `titles` option. */
+  /** Null while titles aren't fetched. */
   titles: TitleStatus | null
 }
 
@@ -54,6 +55,8 @@ export interface Magdex {
   title: (imdb: string, limit: number) => Promise<{ title: Title, releases: Torrent[] } | null>
   /** The newest torrents of a Newznab category, each with its title when known. */
   latest: (category: number, limit: number) => Promise<Array<{ torrent: Torrent, title: Title | null }>>
+  /** Changes `titlesEveryDays`. 0 stops fetching and matching, and keeps the titles there are. */
+  setTitles: (everyDays: number) => void
   /** Counts the seeders of these again, in the background. */
   refresh: (hashes: Hash[]) => void
   /** Rejects when the index or the crawler stops working. */
@@ -101,7 +104,7 @@ export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<Magd
   }
 }
 
-export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, titles = false, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
+export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, titlesEveryDays = 0, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
   const index = await openIndex(indexFile(dataDir), cacheMb)
   const writer = createWriter(index)
   let blocked = 0
@@ -117,7 +120,18 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
     })
     : null
 
-  const updater = titles ? startTitleUpdater(index, titlesUrl) : null
+  let everyDays = 0
+  let updater: TitleUpdater | null = null
+  let updaterStopped = Promise.resolve()
+  function setTitles (days: number): void {
+    everyDays = days
+    if (days && !updater) updater = startTitleUpdater(index, titlesUrl, () => everyDays)
+    if (days || !updater) return
+    const stopped = updater.stop()
+    updater = null
+    updaterStopped = updaterStopped.then(async () => await stopped)
+  }
+  setTitles(titlesEveryDays)
 
   // `done` also resolves, after a stop, which is no failure
   const crawlerFailed = new Promise<never>((_resolve, reject) => { crawler?.done.catch(reject) })
@@ -133,10 +147,12 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
     titleCounts: async filter => await index.titleCounts(filter),
     title: async (imdb, limit) => await index.title(imdb, limit),
     latest: async (category, limit) => await index.latest(category, limit),
+    setTitles,
     refresh: hashes => crawler?.refresh(hashes),
     failed,
     async close () {
-      await Promise.all([crawler?.stop(), updater?.stop()])
+      setTitles(0)
+      await Promise.all([crawler?.stop(), updaterStopped])
       try {
         await writer.close()
       } finally {

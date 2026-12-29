@@ -52,4 +52,5 @@ A side experiment on 2026-12-29 asked whether a title list and a model could be 
 - [x] Browse, counts, title page and latest in `magdex`
 - [x] Explore in magplay uses the built-in index whenever it is on, else BitMagnet
 - [x] Compare with BitMagnet's matches on the real index: [checkpoint](../checkpoints/2026-12-29-explore-from-magdex.md)
+- [x] A setting to turn the titles off, and one for how often to download them (weekly, monthly, every 3 months)
 - [ ] Run it on the NAS, then remove BitMagnet (owner confirms)
