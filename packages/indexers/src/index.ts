@@ -1,6 +1,6 @@
 // Indexer sources (Torznab, Jackett, Prowlarr), parallel search with merged results, download links,
 // and BitMagnet's GraphQL browser for Explore. Configs and fetch come in; no env vars or HTTP statuses.
-export { LinkExpired, NoSourcesError, SearchTimeout, SourceError } from './errors.ts'
+export { LinkExpired, NoSourcesError, NotBitmagnet, SearchTimeout, SourceError } from './errors.ts'
 export { release } from './release.ts'
 export type { Fetch, RawRelease, Release } from './release.ts'
 export { SOURCE_LIMIT } from './source.ts'

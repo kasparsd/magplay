@@ -2,7 +2,7 @@
 // resolution and return titles with metadata. Search still goes through Torznab (torznab.ts).
 import { badges, playbackRank } from '@magplay/release-info'
 import type { TitleBadges } from '@magplay/release-info'
-import { SearchTimeout, SourceError } from './errors.ts'
+import { NotBitmagnet, SearchTimeout, SourceError } from './errors.ts'
 import { asArray, asNumber, asRecord, asString, readJson, request } from './release.ts'
 import type { Fetch } from './release.ts'
 import type { CheckOptions } from './source.ts'
@@ -285,9 +285,9 @@ export interface BitmagnetBrowser {
 export function createBitmagnetBrowser ({ url, showAdult }: { url: string, showAdult?: () => boolean }, { fetch: fetchImpl = globalThis.fetch }: { fetch?: Fetch } = {}): BitmagnetBrowser {
   const showAdultFn = showAdult ?? (() => false)
   const endpoint = new URL('/graphql', url).href
-  const post = (body: unknown, signal: AbortSignal | undefined): Promise<Response> => request(fetchImpl, endpoint, {
+  const post = (body: unknown, signal: AbortSignal | undefined, options?: { acceptErrors: boolean }): Promise<Response> => request(fetchImpl, endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...(signal && { signal }),
-  })
+  }, options)
 
   async function search (variables: unknown, signal: AbortSignal | undefined, query = SEARCH): Promise<SearchResult> {
     try {
@@ -300,9 +300,10 @@ export function createBitmagnetBrowser ({ url, showAdult }: { url: string, showA
 
   return {
     async check ({ signal } = {}) {
-      const res = await post({ query: '{ __typename }' }, signal)
+      const res = await post({ query: '{ __typename }' }, signal, { acceptErrors: true })
+      if (res.status >= 500) throw new SourceError(`BitMagnet: HTTP ${res.status}`)
       const body: unknown = await readJson(res, 'BitMagnet').catch(() => null)
-      if (!asRecord(body).data) throw new SourceError('BitMagnet: no GraphQL at this address')
+      if (!asRecord(body).data) throw new NotBitmagnet('BitMagnet: no GraphQL at this address')
     },
 
     async browse ({ type = 'movie', genre, year, resolution, sort = 'seeders', page = 1 } = {}, { signal } = {}) {

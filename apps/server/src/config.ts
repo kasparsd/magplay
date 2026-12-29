@@ -18,8 +18,8 @@ export interface Config {
   metricsPort: number
   port: number
   sources: SourceConfig[]
-  /** BitMagnet's origin for Explore, or null when there's none. */
-  bitmagnetUrl: string | null
+  /** Origins where BitMagnet may be, for Explore; empty when there are none. */
+  bitmagnetUrls: string[]
   searchTimeoutMs: number
   magdexEnabled: boolean
   showAdult: boolean
@@ -120,12 +120,12 @@ export function sourceConfigs (items: readonly ListItem[]): SourceConfig[] {
 }
 
 /**
- * BitMagnet's base URL for browsing: the setting (its address or its Torznab URL), otherwise a Torznab source at
- * BitMagnet's own path, /torznab/api. Null when there's no BitMagnet, which turns Explore off.
+ * Where BitMagnet may be, for Explore: the setting (its address or its Torznab URL), otherwise every Torznab source at
+ * BitMagnet's own path, /torznab/api. Others, such as magdex-server, use that path too, so Explore asks each one.
  */
-export function bitmagnetUrl (explicit: string | undefined, configs: readonly SourceConfig[]): string | null {
-  const candidate = explicit || configs.find(c => c.type === 'torznab' && /^\/torznab(\/api)?\/?$/.test(new URL(c.url).pathname))?.url
-  return candidate ? new URL(candidate).origin : null
+export function bitmagnetUrls (explicit: string | undefined, configs: readonly SourceConfig[]): string[] {
+  const candidates = explicit ? [explicit] : configs.filter(c => c.type === 'torznab' && /^\/torznab(\/api)?\/?$/.test(new URL(c.url).pathname)).map(c => c.url)
+  return [...new Set(candidates.map(url => new URL(url).origin))]
 }
 
 /** Settings whose env vars need more than "first non-empty variable". */
@@ -201,7 +201,7 @@ export function deriveSettings (v: Values): Omit<Config, keyof EnvOnlyConfig> {
   const sources = sourceConfigs(list(v, 'sources'))
   return {
     sources,
-    bitmagnetUrl: bitmagnetUrl(str(v, 'explore.bitmagnetUrl'), sources),
+    bitmagnetUrls: bitmagnetUrls(str(v, 'explore.bitmagnetUrl'), sources),
     searchTimeoutMs: num(v, 'search.timeoutS') * 1000,
     magdexEnabled: bool(v, 'magdex.enabled'),
     showAdult: bool(v, 'content.showAdult'),

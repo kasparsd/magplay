@@ -200,7 +200,7 @@ export const SETTINGS: readonly SettingDef[] = [
     type: 'url',
     label: 'BitMagnet URL',
     group: 'Explore',
-    help: 'Used by Explore. Detected automatically from a BitMagnet Torznab URL.',
+    help: 'Used by Explore. Leave blank to look for BitMagnet among your Torznab sources.',
     env: ['BITMAGNET_URL'],
     default: '',
     optional: true,

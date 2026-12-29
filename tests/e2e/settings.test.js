@@ -58,7 +58,8 @@ test('a broken source turns the dot red and its action deep-links to Sources', a
 
   await statusButton(page).click()
   await expect(statusButton(page).locator('.status-dot')).toHaveClass(/lvl-error/)
-  const failing = page.locator('.status-check.lvl-error')
+  // Explore fails too: the source it can't reach might be BitMagnet
+  const failing = page.locator('.status-check.lvl-error').filter({ hasNotText: 'Explore' })
   await expect(failing).toContainText(/can.t reach/i)
   await expect(failing.getByRole('link')).toHaveAttribute('href', '/settings#sources')
   await expect(page.locator('#sources-title .status-dot')).toHaveClass(/lvl-error/)

@@ -125,7 +125,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   const magdex = createMagdexService({ dataDir: path.join(boot.cacheDir, 'magdex'), minFreeBytes: () => current().minFreeBytes, logger: log.child({ component: 'magdex' }), onChange: () => status.invalidate('magdex'), ...(loadMagdex && { load: loadMagdex }) })
   magdex.setEnabled(boot.magdexEnabled)
   const search = createSearchService({ builtIn: magdex.source, sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })
-  const explore = createExplore({ url: () => current().bitmagnetUrl, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
+  const explore = createExplore({ urls: () => current().bitmagnetUrls, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
   // Whether ffmpeg runs decides server-side conversion; the full image has it, the core image doesn't
   const checkFfmpeg = (): Promise<void> => media.refreshFfmpeg().then(f => { detectedEncoders = f.encoders; status.invalidate('ffmpeg') })
   const ffmpegChecked = checkFfmpeg()
