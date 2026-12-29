@@ -9,8 +9,7 @@
 import type Hls from 'hls.js'
 import { progressEntry, resumePosition } from '@magplay/api-contract'
 import type { BrowserCapabilities, PlaybackDecision, ProbeResult, ProgressEntry, ProgressUpdate, TorrentFileInfo, TorrentInfo, TorrentStatus } from '@magplay/api-contract'
-import { api } from './api.ts'
-import type { ApiError } from './api.ts'
+import { api, ApiError } from './api.ts'
 import type { BrowserRemux, BrowserRemuxOptions, BrowserRemuxStats } from './browser-remux.ts'
 import { browserCanRemux, measureCaps } from './capabilities.ts'
 import { pickByLanguage } from './naming.ts'
@@ -74,6 +73,8 @@ export interface PlayerSnapshot {
   waitingAt: number
   statusAt: number
   slowSamples: number
+  /** The server didn't answer the last request; the player keeps asking. */
+  offline: boolean
   decision: Current | null
   info: ProbeResult | null
   torrent: TorrentInfo | null
@@ -158,6 +159,20 @@ const RATE_SAMPLES = 6
 /** How long a paused video stays loaded, its download and conversion running, before they are released. */
 export const PAUSE_GRACE_MS = 60_000
 
+/** How often the server is asked again while it doesn't answer. */
+const RECONNECT_MS = 1000
+/** A status request without an answer for this long means the server can't be reached. */
+const STATUS_TIMEOUT_MS = 10_000
+/** A lost stream is replaced once this little of what the browser has buffered is left to play. */
+const RECONNECT_BUFFER_S = 3
+/** A wait that began while the server was away gets this long to end by itself once it is back. */
+const STUCK_MS = 3000
+/** A stream lost again this soon after it was replaced isn't replaced again, unless the server was away in between. */
+const RECONNECT_AGAIN_MS = 30_000
+
+/** No answer from the server itself: a network error, or a proxy in front of it saying so. */
+const unreachable = (err: unknown): boolean => err instanceof ApiError ? err.status === 502 || err.status === 504 : !(err instanceof SyntaxError)
+
 /** Resuming starts this much before the saved position. */
 const REWIND_S = 5
 /** How long Start over is offered once a resumed video plays. */
@@ -179,6 +194,7 @@ export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
     rate: s.media.rate,
     slowSamples: s.slowSamples,
     problem: s.problem,
+    offline: s.offline,
     ...(s.file ? { fileSize: s.file.size } : {}),
     ...(durationOf(s) ? { duration: durationOf(s)! } : {}),
     ...(s.download != null ? { download: s.download } : {}),
@@ -245,6 +261,17 @@ export class PlaybackController {
   private problem: PlaybackProblem | null = null
   private waitingAt = Date.now()
   private slowSamples = 0
+  private offline = false
+  /** Why the browser stopped receiving the stream, until the server says whether it can be replaced. */
+  private lost: { problem: PlaybackProblem, network: boolean, at: number } | null = null
+  /** The server couldn't be reached at some point since this playback started. */
+  private wasOffline = false
+  /** When the server last answered again after it couldn't be reached. */
+  private backAt = 0
+  /** When a lost stream was last replaced; 0 once the server has been away since, which is reason enough to do it again. */
+  private reconnectedAt = 0
+  /** Ends the pause between status polls. */
+  private wakePoll = (): void => {}
   private subtitles = ''
   private lastSubtitles = '' // the last track turned on, for C
   private subtitleChoices: SubtitleOption[] = []
@@ -325,6 +352,7 @@ export class PlaybackController {
       waitingAt: this.waitingAt,
       statusAt: this.statusAt,
       slowSamples: this.slowSamples,
+      offline: this.offline,
       decision: this.decision,
       info: this.info,
       torrent: this.torrent,
@@ -405,7 +433,12 @@ export class PlaybackController {
   private listen (): void {
     const on = (type: string, handler: () => void): void => { this.video.addEventListener(type, handler, { signal: this.events.signal }) }
     const update = (): void => { this.changed() }
-    on('timeupdate', () => { this.persistProgress(); this.changed() })
+    on('timeupdate', () => {
+      // Kept for a player that loses its stream, and with it the element's own position
+      if (this.decision && this.video.readyState > 0 && !this.deferredSeek) this.pendingPosition = this.video.currentTime
+      this.persistProgress()
+      this.changed()
+    })
     on('progress', update)
     on('durationchange', update)
     on('play', () => {
@@ -445,8 +478,12 @@ export class PlaybackController {
       if (!this.decision || this.hls) return
       const { code, message } = this.video.error ?? {}
       const reason = message ? `${message} (media error ${code})` : `Media error ${code}`
-      if (this.decision.mode === 'browser-remux') return this.fail('Playback stopped', reason)
-      this.fail(isLocal(this.decision) ? 'Playback stopped' : 'This browser rejected the stream', reason, ['retry', 'release'], 'browser')
+      const problem: PlaybackProblem = this.decision.mode === 'browser-remux'
+        ? { title: 'Playback stopped', description: reason, actions: ['retry'] }
+        : { title: isLocal(this.decision) ? 'Playback stopped' : 'This browser rejected the stream', description: reason, actions: ['retry', 'release'], step: 'browser' }
+      // Media that can't be decoded arrived; anything else may be the server gone
+      if (code === 3 && !this.offline) return this.failWith(problem)
+      this.loseStream(problem, code === 2)
     })
     on('ended', () => {
       this.persistProgress(true, true)
@@ -479,8 +516,70 @@ export class PlaybackController {
   }
 
   private fail (title: string, description: string, actions: PlaybackAction[] = ['retry'], step?: PlaybackStepId): void {
-    this.problem = { title, description, actions, ...(step ? { step } : {}) }
+    this.failWith({ title, description, actions, ...(step ? { step } : {}) })
+  }
+
+  private failWith (problem: PlaybackProblem): void {
+    this.lost = null
+    this.problem = problem
     this.setPhase('error')
+  }
+
+  /** The browser stopped receiving the stream, for certain over the network or possibly (`network` false). What it has buffered plays on; the next status poll decides the rest. */
+  private loseStream (problem: PlaybackProblem, network: boolean): void {
+    if (this.phase === 'error') return
+    this.lost = { problem, network, at: Date.now() }
+    if (this.video.error && this.phase !== 'paused') this.setPhase('buffering')
+    this.wakePoll()
+  }
+
+  private setOffline (offline: boolean): void {
+    if (offline) {
+      this.reconnectedAt = 0
+      this.wasOffline = true
+    }
+    if (offline === this.offline) return
+    this.offline = offline
+    if (!offline) this.backAt = Date.now()
+    this.changed()
+  }
+
+  /** Repeats `request` while the server can't be reached. */
+  private async whenReachable<T> (request: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    for (;;) {
+      try {
+        const result = await request()
+        this.setOffline(false)
+        return result
+      } catch (err) {
+        if (signal.aborted || !unreachable(err)) throw err
+        this.setOffline(true)
+        await sleep(RECONNECT_MS, signal)
+      }
+    }
+  }
+
+  /**
+   * After a status answer: a stream that was lost, because the server restarted or the connection dropped, is replaced
+   * by a new one from the same position, once the browser has played what it still had.
+   */
+  private reconnect (st: TorrentStatus, askedAt: number): void {
+    const { decision, lost } = this
+    if (!decision || !['playing', 'buffering', 'playlist'].includes(this.phase)) return
+    // An answer from before the stream was lost says nothing about it
+    if (lost && askedAt < lost.at) return
+    const gone = !!decision.session && !st.session
+    // Some browsers say nothing and wait for ever on a connection that broke: a wait the server's return didn't end
+    const stuck = this.wasOffline && this.stalled && this.waitingAt <= this.backAt && Date.now() - this.backAt >= STUCK_MS
+    if (!lost && !gone && !stuck) return
+    const explained = gone || this.wasOffline || lost?.network
+    if (!explained || st.session?.failed || (this.reconnectedAt && Date.now() - this.reconnectedAt < RECONNECT_AGAIN_MS)) {
+      if (lost) this.failWith(lost.problem)
+      return
+    }
+    if (!this.video.error && this.bufferedAhead() > RECONNECT_BUFFER_S) return
+    this.reconnectedAt = Date.now()
+    this.start(this.deferredSeek || this.position(), 'Reconnecting…', this.phase !== 'playing').catch(console.error)
   }
 
   private setOverlay (overlay: Overlay | null): void {
@@ -585,7 +684,7 @@ export class PlaybackController {
     let progress: ProgressEntry | null | undefined // undefined: it couldn't be read
     try {
       const reading = this.deps.history.progress(this.ih, signal).then(files => files[this.idx] ?? null, () => undefined)
-      probe = await this.deps.api<ProbeResult>(`/api/probe/${this.ih}/${this.idx}`, { signal })
+      probe = await this.whenReachable(() => this.deps.api<ProbeResult>(`/api/probe/${this.ih}/${this.idx}`, { signal }), signal)
       progress = await reading
       if (signal.aborted) return
       this.info = probe
@@ -616,17 +715,25 @@ export class PlaybackController {
     while (!signal.aborted) {
       const session = this.decision?.session
       const attempt = this.attempt
+      const wake = new AbortController()
+      this.wakePoll = () => { wake.abort() } // also while this poll is under way: its answer may be out of date
       // About the next ten seconds of video: the stretch whose arrival a wait on the download is measured by
       const duration = durationOf({ decision: this.decision, info: this.info })
       const need = this.file && duration ? Math.ceil(this.file.size / duration * 10 * this.video.playbackRate) : 0
       const q = new URLSearchParams({ idx: String(this.idx), session: session ?? '', pos: String(this.video.currentTime), tab: this.tab, ...(need ? { need: String(need) } : {}) })
-      const st = await this.deps.api<TorrentStatus>(`/api/torrents/${this.ih}/status?${q}`, { signal }).catch(() => null)
+      const askedAt = Date.now()
+      let failed = false
+      const st = await this.deps.api<TorrentStatus>(`/api/torrents/${this.ih}/status?${q}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]) })
+        .catch((err: unknown) => { failed = unreachable(err); return null })
       if (signal.aborted) return
+      if (st || failed) this.setOffline(failed)
       // A poll that started before a restart describes the previous session
-      if (st && attempt === this.attempt && this.decision?.session === session) this.applyStatus(st)
-      else if (!st) this.slowSamples = 0
+      if (st && attempt === this.attempt && this.decision?.session === session) {
+        this.applyStatus(st)
+        this.reconnect(st, askedAt)
+      } else if (!st) this.slowSamples = 0
       this.changed()
-      try { await sleep(2000, signal) } catch { return }
+      try { await sleep(failed ? RECONNECT_MS : 2000, AbortSignal.any([signal, wake.signal])) } catch { if (signal.aborted) return }
     }
   }
 
@@ -681,8 +788,9 @@ export class PlaybackController {
   /**
    * Asks the server how to play from `at` seconds and loads the result.
    * `message` is what the spinner says until the video plays again, such as "Switching audio…".
+   * `waiting` keeps counting the wait the viewer is already in.
    */
-  private async start (at = 0, message = ''): Promise<void> {
+  private async start (at = 0, message = '', waiting = false): Promise<void> {
     if (!this.active) return
     const video = this.video
     this.stopped = false
@@ -699,7 +807,9 @@ export class PlaybackController {
     this.statusAt = 0
     this.slowSamples = 0
     this.problem = null
-    this.waitingAt = Date.now()
+    this.lost = null
+    this.wasOffline = false
+    if (!waiting) this.waitingAt = Date.now()
     this.overlay = null
     this.setPhase('starting')
     const { ih, idx, audio } = this
@@ -708,7 +818,7 @@ export class PlaybackController {
       const result = await this.requestPlayback(async () => {
         if (!current()) return null
         // Not cancelled by a newer attempt: playback requests change server state, so they finish in order
-        const result = await this.deps.api<PlaybackDecision>('/api/play', { json: { ih, idx, audio, start: at, caps: this.deps.caps, browserRemux: this.deps.browserRemux, tab }, signal: requestSignal })
+        const result = await this.whenReachable(() => this.deps.api<PlaybackDecision>('/api/play', { json: { ih, idx, audio, start: at, caps: this.deps.caps, browserRemux: this.deps.browserRemux, tab }, signal: requestSignal }), AbortSignal.any([requestSignal, signal]))
         if (!current()) {
           if (result.session) this.deps.beacon(`/api/play/${result.session}`)
           return null
@@ -730,7 +840,7 @@ export class PlaybackController {
     this.changed()
 
     const handlePlayError = (err: unknown): void => {
-      if (!current() || this.phase === 'error') return // the media error already said why
+      if (!current() || this.phase === 'error' || this.lost) return // the media error already said why
       if (!(err instanceof Error) || err.name !== 'NotAllowedError') return this.fail('Playback could not start', errorMessage(err))
       // Browsers may block autoplay with sound until the page has been clicked; start muted then
       video.muted = true
@@ -750,7 +860,7 @@ export class PlaybackController {
     } else if (decision.mode === 'browser-remux') {
       this.setPhase('playlist')
       try {
-        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.fail(title, detail, ['retry', 'server']) } })
+        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.loseStream({ title, description: detail, actions: ['retry', 'server'] }, false) } })
         if (!current()) { started.dispose(); return }
         this.remux = started
       } catch (err) {
@@ -779,7 +889,12 @@ export class PlaybackController {
         // A segment the server hasn't converted yet answers once it has, which can take a while on a slow torrent
         const patient = { maxTimeToFirstByteMs: 120_000, maxLoadTimeMs: 300_000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 8000 } }
         const player = this.hls = new HlsPlayer({ startPosition: from, maxBufferLength: 60, fragLoadPolicy: { default: patient } })
-        player.on(HlsPlayer.Events.ERROR, (_, data) => { if (current() && data.fatal) this.fail('Playback stopped', `Playback error: ${data.details}`) })
+        player.on(HlsPlayer.Events.ERROR, (_, data) => {
+          if (!current() || !data.fatal) return
+          const problem: PlaybackProblem = { title: 'Playback stopped', description: `Playback error: ${data.details}`, actions: ['retry'] }
+          if (data.type === HlsPlayer.ErrorTypes.NETWORK_ERROR) this.loseStream(problem, true)
+          else this.failWith(problem)
+        })
         player.on(HlsPlayer.Events.MANIFEST_PARSED, () => {
           if (current()) video.play().catch(handlePlayError)
         })
@@ -957,6 +1072,7 @@ export class PlaybackController {
     this.decision = null
     this.overlay = null
     this.problem = null
+    this.lost = null
     this.starting = ''
     this.deferredSeek = 0
     this.slowSamples = 0
@@ -969,6 +1085,8 @@ export class PlaybackController {
     if (nothingToPlay(snapshot)) return
     if (this.stopped) return this.info ? this.playFrom(this.pendingPosition) : this.retry()
     if (playRequested(snapshot)) return this.pause()
+    // The stream was lost during the pause, and the browser won't play an element that failed
+    if (this.lost && this.video.error) return this.playFrom(this.position())
     if (this.phase === 'blocked') this.setPhase('buffering')
     this.video.play().catch((err: unknown) => {
       if (this.activation.signal.aborted) return

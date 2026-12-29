@@ -90,7 +90,16 @@ async function loadExtensions (audioCodec: string | null): Promise<void> {
 export async function startBrowserRemux (video: HTMLVideoElement, { url, audio, duration, start, onError }: BrowserRemuxOptions): Promise<BrowserRemux> {
   const MS = mediaSourceClass()
   if (!MS) throw new Error('This browser has no Media Source Extensions, which repackaging in the browser needs.')
-  const input = new Input({ source: new UrlSource(url, { maxCacheSize: CACHE_BYTES, getRetryDelay: attempts => attempts < 5 ? Math.min(5, 0.5 * 2 ** attempts) : null }), formats: ALL_FORMATS })
+  // A file that opened stays readable: a connection lost later comes back with the server, however long that takes
+  let opened = false
+  const input = new Input({
+    source: new UrlSource(url, {
+      maxCacheSize: CACHE_BYTES,
+      getRetryDelay: attempts => opened ? Math.min(2, 0.5 * attempts) : attempts < 5 ? Math.min(5, 0.5 * 2 ** attempts) : null,
+      handleUnhandledError: err => { console.warn('Reading ahead in the file failed:', err) }, // a read that needs the data fails by itself
+    }),
+    formats: ALL_FORMATS,
+  })
   let videoTrack: InputVideoTrack | null
   let audioTracks: InputAudioTrack[]
   try {
@@ -100,6 +109,7 @@ export async function startBrowserRemux (video: HTMLVideoElement, { url, audio, 
     input.dispose()
     throw new Error(`Reading the file failed: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
   }
+  opened = true
   if (!videoTrack) { input.dispose(); throw new Error('No video track found in this file.') }
   const audioTrack = audioTracks[audio] ?? null
   await loadExtensions(audioTrack ? await audioTrack.getCodec() : null)

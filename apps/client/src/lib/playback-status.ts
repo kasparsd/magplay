@@ -25,6 +25,8 @@ export interface PlaybackSignals {
   rate: number
   slowSamples: number
   problem: PlaybackProblem | null
+  /** The server doesn't answer; the player keeps asking and carries on by itself. */
+  offline?: boolean
   /** The file's bytes and seconds, which give the download rate playback needs on average. */
   fileSize?: number
   duration?: number
@@ -160,6 +162,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
       ? result('capacity', 'Conversion is falling behind', converting, { kind: 'warning' })
       : null
   }
+  if (input.offline && waitingMs >= 1000) return result('offline', 'Reconnecting to the server', 'Playback continues when it answers')
   if (waitingMs < 1000) return result('brief', 'Preparing playback…', 'Starting')
   if (!fresh) return result('unknown', 'Playback is waiting', 'Status is unavailable. Checking again.')
   if (decision?.session && input.status && !input.status.session) {
