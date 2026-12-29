@@ -218,6 +218,8 @@ export function ffmpegArgs ({ input, info, audio, start, mode, dir, transcodeMax
     // FLV can't seek even to 0 and would skip to the next keyframe
     ...(seek > 0 ? ['-ss', time(seek)] : []), '-i', input,
     '-map', '0:v:0', ...(a ? ['-map', `0:a:${audio}`] : []),
+    // The MP4 muxer writes the source's chapters as an extra text track, and Safari then refuses the whole stream
+    '-map_chapters', '-1',
     ...video, ...audioArgs,
     '-output_ts_offset', time(start + TIMELINE_OFFSET),
     // A fragment at every keyframe. frag_discont puts each fragment's real decode time in tfdt; without it every

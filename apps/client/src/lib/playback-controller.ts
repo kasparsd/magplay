@@ -17,7 +17,8 @@ import { pickByLanguage } from './naming.ts'
 import { getPreference, PREFERENCE, setPreference } from './preferences.ts'
 import { record } from './perf-samples.ts'
 import type { PerfSample } from './perf-samples.ts'
-import type { PlaybackAction, PlaybackPhase, PlaybackProblem, PlaybackSignals } from './playback-status.ts'
+import { explainPlayback } from './playback-status.ts'
+import type { PlaybackAction, PlaybackPhase, PlaybackProblem, PlaybackSignals, PlaybackStepId } from './playback-status.ts'
 import { savedSpeed, speedLabel, steppedSpeed } from './player-speed.ts'
 import { preferredSubtitle, subtitleOptions } from './player-tracks.ts'
 import type { SubtitleOption } from './player-tracks.ts'
@@ -440,7 +441,12 @@ export class PlaybackController {
       this.setPhase('playing')
     })
     on('error', () => {
-      if (isLocal(this.decision)) this.fail('Playback stopped', this.video.error?.message || `Media error ${this.video.error?.code}`)
+      // hls.js handles and reports its own failures; without a decision there is nothing loaded to fail
+      if (!this.decision || this.hls) return
+      const { code, message } = this.video.error ?? {}
+      const reason = message ? `${message} (media error ${code})` : `Media error ${code}`
+      if (this.decision.mode === 'browser-remux') return this.fail('Playback stopped', reason)
+      this.fail(isLocal(this.decision) ? 'Playback stopped' : 'This browser rejected the stream', reason, ['retry', 'release'], 'browser')
     })
     on('ended', () => {
       this.persistProgress(true, true)
@@ -472,8 +478,8 @@ export class PlaybackController {
     this.changed()
   }
 
-  private fail (title: string, description: string, actions: PlaybackAction[] = ['retry']): void {
-    this.problem = { title, description, actions }
+  private fail (title: string, description: string, actions: PlaybackAction[] = ['retry'], step?: PlaybackStepId): void {
+    this.problem = { title, description, actions, ...(step ? { step } : {}) }
     this.setPhase('error')
   }
 
@@ -643,7 +649,7 @@ export class PlaybackController {
         paused: !!s?.paused,
         ahead: s ? Math.max(0, s.readyUntil - this.video.currentTime) : null,
         buffer: this.bufferedAhead(),
-        stalled: this.stalled || this.stallSeen,
+        stall: this.stalled || this.stallSeen ? explainPlayback(playbackSignals(this.takeSnapshot()))?.wait ?? 'unknown' : null,
       })
       this.history = history
       this.stallSeen = false
@@ -724,7 +730,7 @@ export class PlaybackController {
     this.changed()
 
     const handlePlayError = (err: unknown): void => {
-      if (!current()) return
+      if (!current() || this.phase === 'error') return // the media error already said why
       if (!(err instanceof Error) || err.name !== 'NotAllowedError') return this.fail('Playback could not start', errorMessage(err))
       // Browsers may block autoplay with sound until the page has been clicked; start muted then
       video.muted = true
