@@ -1,16 +1,21 @@
-// The index: one SQLite file holding the torrents and a contentless full-text index over their names.
+// The index: one SQLite file holding the torrents and two contentless full-text indexes, over their names and their files.
+//
+// Files have an index of their own, with one entry per file, because it is several times the size and hardly changes: a
+// torrent's name is indexed again whenever its seeder tier changes. It is only read when names don't fill a page.
 //
 // Filters are search tokens. Next to its name, every full-text entry has one private-use character for its seeder
 // tier and two for its category (group and exact), so filtering and ranking are doclist intersections.
 import { DatabaseSync } from 'node:sqlite'
 import type { StatementSync } from 'node:sqlite'
-import type { Hash, SearchPage, SearchQuery, Swarm, Torrent } from './types.ts'
+import { MAX_ENTRIES, canonical, contentsOf, fileTexts, fileWords, searchText, searchable } from './text.ts'
+import type { Hash, NewTorrent, SearchPage, SearchQuery, Swarm, Torrent, TorrentFile } from './types.ts'
 import { now } from './types.ts'
 
-const SCHEMA_VERSION = 1
 /** A query with at most this many matches is sorted by seeders exactly. That reads every matching row, and each may be
  * a seek on a spinning disk, so this stays small. */
 const EXACT_CAP = 500
+/** The most torrents found by their files in one search, the newest first. Each costs a read, too. */
+const FILE_CAP = 200
 const MAX_TIER = 12
 const MAX_LIMIT = 100
 const MAX_OFFSET = 10_000
@@ -23,7 +28,8 @@ const TOKENIZER = 'unicode61 remove_diacritics 2'
 const PRIVATE_USE = /\p{Co}/gu
 const BLANK = /^\p{White_Space}*$/u
 /** node:sqlite refuses to read larger integers, which another writer may have stored as a size. */
-const COLUMNS = `hash, name, min(size, ${Number.MAX_SAFE_INTEGER}) AS size, files, category, seeders, leechers, added, checked`
+const COLUMNS = `hash, name, min(size, ${Number.MAX_SAFE_INTEGER}) AS size, files, category, seeders, leechers, added, checked,
+  videos, min(largest_video, ${Number.MAX_SAFE_INTEGER}) AS largest, flags, hash_v2 AS v2`
 
 interface Row {
   hash: Uint8Array
@@ -35,7 +41,14 @@ interface Row {
   leechers: number | null
   added: number
   checked: number
+  videos: number | null
+  largest: number | null
+  flags: number | null
+  v2: Uint8Array | null
 }
+
+const SUBTITLES = 1
+const PROGRAMS = 2
 
 const clamp = (n: number, max = Number.MAX_SAFE_INTEGER, min = 0): number => Math.min(Math.max(Math.trunc(n) || 0, min), max)
 const blob = (hash: Hash): Buffer => Buffer.from(hash, 'hex')
@@ -47,7 +60,7 @@ const groupChar = (category: number): string => String.fromCodePoint(0xE100 + Ma
 const categoryChar = (category: number): string => String.fromCodePoint(0xE200 + Math.min(Math.floor(category / 10), 999))
 
 const indexText = (name: string, seeders: number | null, category: number): string =>
-  `${name} ${tierChar(tier(seeders))} ${groupChar(category)} ${categoryChar(category)}`
+  `${searchText(name)} ${tierChar(tier(seeders))} ${groupChar(category)} ${categoryChar(category)}`
 
 /** The FTS5 query for the words and categories, or null when nothing is filtered. */
 function matchExpr (words: string[], categories: number[]): string | null {
@@ -70,33 +83,65 @@ function torrent (row: Row): Torrent {
     swarm: row.seeders === null ? null : { seeders: row.seeders, leechers: row.leechers ?? 0 },
     added: row.added,
     checked: row.checked,
+    contents: row.videos === null
+      ? null
+      : { videos: row.videos, largestVideo: row.largest ?? 0, subtitles: !!(row.flags! & SUBTITLES), programs: !!(row.flags! & PROGRAMS) },
+    hashV2: row.v2 && Buffer.from(row.v2).toString('hex'),
   }
 }
 
-function createSchema (db: DatabaseSync): void {
-  const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-  if (version === SCHEMA_VERSION) return
-  if (version !== 0) throw new Error(`unsupported schema version ${version}`)
-  db.exec(`
-    BEGIN IMMEDIATE;
-    CREATE TABLE torrents (
-      id INTEGER PRIMARY KEY,
-      hash BLOB NOT NULL UNIQUE,
-      size INTEGER NOT NULL,
-      files INTEGER NOT NULL,
-      category INTEGER NOT NULL,
-      seeders INTEGER,
-      leechers INTEGER,
-      added INTEGER NOT NULL,
-      checked INTEGER NOT NULL,
-      name TEXT NOT NULL
-    );
-    CREATE VIRTUAL TABLE fts USING fts5(
-      text, content='', contentless_delete=1, detail=none, tokenize='${TOKENIZER}'
-    );
-    PRAGMA user_version = ${SCHEMA_VERSION};
-    COMMIT;
-  `)
+/** The columns for what a file list says. */
+const facts = (c: Torrent['contents']): [number | null, number | null, number | null] =>
+  c ? [clamp(c.videos, MAX_U32), clamp(c.largestVideo), (c.subtitles ? SUBTITLES : 0) | (c.programs ? PROGRAMS : 0)] : [null, null, null]
+
+/** The schema a new database gets. Its version is BASELINE; older ones can't be upgraded. */
+const BASELINE = 2
+const SCHEMA = `
+  CREATE TABLE torrents (
+    id INTEGER PRIMARY KEY,
+    hash BLOB NOT NULL UNIQUE,
+    size INTEGER NOT NULL,
+    files INTEGER NOT NULL,
+    category INTEGER NOT NULL,
+    seeders INTEGER,
+    leechers INTEGER,
+    added INTEGER NOT NULL,
+    checked INTEGER NOT NULL,
+    -- NULL when the file list was never seen.
+    videos INTEGER,
+    largest_video INTEGER,
+    flags INTEGER,
+    -- How many entries file_fts has for it.
+    entries INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    hash_v2 BLOB
+  );
+  CREATE VIRTUAL TABLE fts USING fts5(text, content='', contentless_delete=1, detail=none, tokenize='${TOKENIZER}');
+  CREATE VIRTUAL TABLE file_fts USING fts5(text, content='', columnsize=0, detail=none, tokenize='${TOKENIZER}');`
+
+/**
+ * SQL that takes a database from each version to the next, starting at BASELINE. A new database runs them all after SCHEMA, so both ways
+ * end in the same place, and a released step is never edited. They run before the first search, so they may only do what is quick on a
+ * large index: create a table, or add a column that is NULL or a constant. docs/plans/magdex.md says how to handle the rest.
+ */
+const MIGRATIONS: readonly string[] = []
+
+/** Brings a database to the newest version in one transaction. */
+export function migrate (db: DatabaseSync, steps = MIGRATIONS): void {
+  const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+  const newest = BASELINE + steps.length
+  if (version === newest) return
+  if (version > newest) throw new Error(`index.db is from a newer version of magdex (schema ${version}, this one knows ${newest})`)
+  if (version && version < BASELINE) throw new Error(`index.db is too old to upgrade (schema ${version}); delete it to start a new one`)
+  const pending = version ? steps.slice(version - BASELINE) : [SCHEMA, ...steps]
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    for (const step of pending) db.exec(step)
+    db.exec(`PRAGMA user_version = ${newest}; COMMIT`)
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 function connect (path: string, cacheMb: number): DatabaseSync {
@@ -113,7 +158,7 @@ function connect (path: string, cacheMb: number): DatabaseSync {
       PRAGMA mmap_size = 0;
       PRAGMA temp_store = MEMORY;
     `)
-    createSchema(db)
+    migrate(db)
     // Query text is split by the same tokenizer as the index, so a word can never turn into a phrase,
     // which `detail=none` rejects.
     db.exec(`
@@ -136,10 +181,14 @@ function prepare (db: DatabaseSync) {
     return statement
   }
   return {
-    insert: write(`INSERT INTO torrents (hash, size, files, category, seeders, leechers, added, checked, name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hash) DO NOTHING`),
+    insert: write(`INSERT INTO torrents (hash, size, files, category, seeders, leechers, added, checked, name,
+      videos, largest_video, flags, entries, hash_v2) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hash) DO NOTHING`),
     index: write('INSERT INTO fts (rowid, text) VALUES (?, ?)'),
     unindex: write('DELETE FROM fts WHERE rowid = ?'),
+    indexFile: write('INSERT INTO file_fts (rowid, text) VALUES (?, ?)'),
+    findFiles: db.prepare('SELECT id, name, category, videos, largest_video AS largest, flags, entries FROM torrents WHERE hash = ?'),
+    setFiles: write('UPDATE torrents SET videos = ?, largest_video = ?, flags = ?, entries = ? WHERE id = ?'),
+    matchingFiles: db.prepare('SELECT rowid AS id FROM file_fts WHERE file_fts MATCH ? ORDER BY rowid DESC'),
     find: db.prepare('SELECT id, seeders, category, name FROM torrents WHERE hash = ?'),
     update: write('UPDATE torrents SET seeders = ?, leechers = ?, checked = ? WHERE id = ?'),
     known: db.prepare('SELECT 1 FROM torrents WHERE hash = ?'),
@@ -167,26 +216,33 @@ export class Store {
   }
 
   /** Sorted by seeders, a query with more than EXACT_CAP matches is ordered by (seeder tier, newest) across pages and
-   * by seeders within each page. A page is a slice of that fixed order, so paging neither repeats nor skips rows. */
+   * by seeders within each page. A page is a slice of that fixed order, so paging neither repeats nor skips rows.
+   * With fewer, torrents that match by one of their files follow those that match by name. */
   search (q: SearchQuery): SearchPage {
     const limit = clamp(q.limit, MAX_LIMIT, 1)
     const offset = clamp(q.offset, MAX_OFFSET)
     const words = this.#words(q.text)
     if (!words.length && !BLANK.test(q.text)) return { items: [], hasMore: false }
     const expr = matchExpr(words, q.categories)
+    const inFile = fileWords(words)
+    const fileExpr = inFile.length ? matchExpr(inFile, q.categories) : null
 
     // One snapshot for the whole search.
     const { items, more } = this.#transaction('BEGIN', () => {
       if (q.sort === 'added') {
-        const ids = this.#ids(expr, limit + 1, offset)
-        return { items: this.#rows(ids.slice(0, limit)), more: ids.length > limit }
+        if (fileExpr === null) {
+          const ids = this.#ids(expr, limit + 1, offset)
+          return { items: this.#rows(ids.slice(0, limit)), more: ids.length > limit }
+        }
+        const wanted = offset + limit + 1
+        const ids = [...new Set([...this.#ids(expr, wanted, 0), ...this.#byFile(fileExpr, wanted)])].sort((a, b) => b - a)
+        return { items: this.#rows(ids.slice(offset, offset + limit)), more: ids.length >= wanted }
       }
       const matches = this.#ids(expr, EXACT_CAP + 1, 0)
       if (matches.length <= EXACT_CAP) {
-        const ranked = matches
-          .map(id => ({ id, seeders: (this.#sql.seeders.get(id) as { seeders: number }).seeders }))
-          .sort((a, b) => b.seeders - a.seeders || b.id - a.id)
-        const page = ranked.slice(offset, offset + limit).map(row => row.id)
+        const ranked = this.#ranked(matches)
+        if (fileExpr !== null && ranked.length <= offset + limit) ranked.push(...this.#ranked(this.#byFile(fileExpr, FILE_CAP, new Set(matches))))
+        const page = ranked.slice(offset, offset + limit)
         return { items: this.#rows(page), more: ranked.length > offset + limit }
       }
       const wanted = offset + limit + 1
@@ -215,20 +271,23 @@ export class Store {
   }
 
   /** Adds a batch in one transaction, ignoring known hashes. Returns the number added. */
-  insert (batch: Torrent[]): number {
+  insert (batch: NewTorrent[]): number {
     const added = this.#transaction('BEGIN IMMEDIATE', () => {
       let added = 0
       for (const t of batch) {
         const name = t.name.replace(PRIVATE_USE, '')
         const category = clamp(t.category, 0xFFFF)
         const seeders = t.swarm ? clamp(t.swarm.seeders, MAX_U32) : null
+        const texts = fileTexts(name, t.paths ?? [])
         const { changes, lastInsertRowid } = this.#sql.insert.run(
           blob(t.hash), clamp(t.size), clamp(t.files, MAX_U32), category,
           seeders, t.swarm ? clamp(t.swarm.leechers, MAX_U32) : null,
-          clamp(t.added), clamp(t.checked), name
+          clamp(t.added), clamp(t.checked), name,
+          ...facts(t.contents), texts.length, t.hashV2 === null ? null : blob(t.hashV2)
         )
         if (changes) {
           this.#sql.index.run(lastInsertRowid, indexText(name, seeders, category))
+          this.#indexFiles(Number(lastInsertRowid), 0, texts, category)
           added++
         }
       }
@@ -255,14 +314,53 @@ export class Store {
     })
   }
 
+  /**
+   * Returns a function that adds batches of file lists, by info hash, to torrents that had none when it was made, and says
+   * how many torrents were new to it. A torrent may come back in a later batch.
+   */
+  fileImport (banned: (name: string, files: TorrentFile[]) => boolean): (batch: Map<Hash, TorrentFile[]>) => number {
+    // One bit per torrent: those this import has given files.
+    const ours = new Uint8Array((this.#count >> 3) + 1)
+    type Found = Pick<Row, 'name' | 'category' | 'videos' | 'largest' | 'flags'> & { id: number, entries: number }
+    return batch => this.#transaction('BEGIN IMMEDIATE', () => {
+      let added = 0
+      const found: Array<Found & { files: TorrentFile[] }> = []
+      for (const [hash, files] of batch) {
+        const row = this.#sql.findFiles.get(blob(hash)) as Found | undefined
+        if (row) found.push({ ...row, files })
+      }
+      // The full-text index writes a segment to disk whenever an id is lower than the one before it.
+      for (const { id, name, category, videos, largest, flags, entries, files } of found.sort((a, b) => a.id - b.id)) {
+        const known = !!(ours[id >> 3]! & (1 << (id & 7)))
+        if ((videos !== null && !known) || banned(name, files)) continue
+        if (!known) added++
+        ours[id >> 3]! |= 1 << (id & 7)
+        const texts = fileTexts(name, searchable(files)).slice(0, MAX_ENTRIES - entries)
+        this.#indexFiles(id, entries, texts, category)
+        const [v, l, f] = facts(contentsOf(files))
+        this.#sql.setFiles.run((videos ?? 0) + v!, Math.max(largest ?? 0, l!), (flags ?? 0) | f!, entries + texts.length, id)
+      }
+      return added
+    })
+  }
+
   count (): number {
     return this.#count
   }
 
-  /** Merges the full-text index into one segment. */
+  /**
+   * For a long run of inserts: lets the WAL reach 256 MiB, instead of 8, before it is copied into the database. The
+   * same pages change again and again, and each copy writes them to scattered places, which a hard disk is slow at.
+   */
+  bulk (): void {
+    this.#db.exec('PRAGMA wal_autocheckpoint = 32768')
+  }
+
+  /** Merges each full-text index into one segment. */
   optimize (): void {
     this.#db.exec("INSERT INTO fts (fts) VALUES ('optimize')")
-    // The merge rewrites the whole index through the WAL; give that space back.
+    this.#db.exec("INSERT INTO file_fts (file_fts) VALUES ('optimize')")
+    // The merges rewrite both indexes through the WAL; give that space back.
     this.#db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   }
 
@@ -290,13 +388,39 @@ export class Store {
     const chars = Array.from(text.slice(0, 2 * MAX_TEXT_CHARS)).slice(0, MAX_TEXT_CHARS).join('')
     this.#sql.clearWords.run()
     this.#sql.addWords.run(chars.replace(PRIVATE_USE, ' '))
-    return this.#sql.words.all(MAX_WORDS).map(row => (row as { term: string }).term)
+    return this.#sql.words.all(MAX_WORDS).map(row => canonical((row as { term: string }).term))
   }
 
   /** Matching ids, newest first. */
   #ids (expr: string | null, limit: number, offset: number): number[] {
     const rows = expr === null ? this.#sql.newest.all(limit, offset) : this.#sql.matching.all(expr, limit, offset)
     return rows.map(row => (row as { id: number }).id)
+  }
+
+  /** By seeders, then newest. */
+  #ranked (ids: number[]): number[] {
+    return ids
+      .map(id => ({ id, seeders: (this.#sql.seeders.get(id) as { seeders: number }).seeders }))
+      .sort((a, b) => b.seeders - a.seeders || b.id - a.id)
+      .map(row => row.id)
+  }
+
+  /** Torrents with a file that matches, newest first, without those in `except`. */
+  #byFile (expr: string, limit: number, except?: Set<number>): number[] {
+    const found: number[] = []
+    let last = 0
+    for (const row of this.#sql.matchingFiles.iterate(expr)) {
+      const id = Math.floor((row as { id: number }).id / MAX_ENTRIES)
+      if (id === last) continue
+      last = id
+      if (except?.has(id)) continue
+      if (found.push(id) === limit) break
+    }
+    return found
+  }
+
+  #indexFiles (id: number, from: number, texts: string[], category: number): void {
+    texts.forEach((text, i) => this.#sql.indexFile.run(id * MAX_ENTRIES + from + i, `${text.replace(PRIVATE_USE, ' ')} ${groupChar(category)} ${categoryChar(category)}`))
   }
 
   #rows (ids: number[]): Torrent[] {

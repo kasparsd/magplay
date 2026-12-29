@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { escape, iso8601, magnet, rfc2822 } from './torznab.ts'
+import { feed, escape, iso8601, magnet, rfc2822 } from './torznab.ts'
 
 test('dates around leap years', () => {
   const cases: Array<[number, string, string]> = [
@@ -24,6 +24,10 @@ test('escapes and drops illegal characters', () => {
 })
 
 test('magnets encode every reserved byte and survive lone surrogates', () => {
-  const torrent = { hash: 'ab'.repeat(20), name: 'aZ0-._~ !\'()*&é\ud800', size: 5, files: 1, category: 8000, swarm: null, added: 0, checked: 0 }
+  const torrent = { hash: 'ab'.repeat(20), name: 'aZ0-._~ !\'()*&é\ud800', size: 5, files: 1, category: 8000, swarm: null, added: 0, checked: 0, contents: null, hashV2: null }
   assert.equal(magnet(torrent), `magnet:?xt=urn:btih:${torrent.hash}&dn=aZ0-._~%20%21%27%28%29%2A%26%C3%A9%EF%BF%BD&xl=5`)
+  const hashV2 = 'cd'.repeat(32)
+  const v2 = { ...torrent, name: 'x', hashV2 }
+  assert.equal(magnet(v2), `magnet:?xt=urn:btmh:1220${hashV2}&dn=x&xl=5`)
+  assert.ok(!feed([v2]).includes('infohash') && feed([v2]).includes(`>${hashV2}</guid>`))
 })

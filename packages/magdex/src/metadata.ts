@@ -1,9 +1,9 @@
 // Fetches a torrent's info dictionary from a peer (BEP 10 extension protocol, BEP 9 ut_metadata).
 import { createHash, randomBytes } from 'node:crypto'
 import { Socket } from 'node:net'
-import { bytes, encode, get, int, list, parse, split } from './bencode.ts'
+import { bytes, encode, entries, get, int, list, parse, split } from './bencode.ts'
 import type { Value } from './bencode.ts'
-import type { TorrentFile } from './types.ts'
+import type { Hash, TorrentFile } from './types.ts'
 
 /** Every connection may be receiving this much, so it bounds the crawler's memory. A 100 GB torrent of 1 MB pieces needs 2 MB. */
 const MAX_METADATA = 2 << 20
@@ -20,6 +20,11 @@ export const EXTENDED = 20
 export const OUR_UT_METADATA = 1
 
 export interface Info {
+  /** The v1 hash when there is one, else the start of `hashV2`. A hybrid is also announced by its v2 hash. */
+  hash: Hash
+  hashV2: string | null
+  /** BEP 27: only meant for its tracker's members. */
+  private: boolean
   name: string
   files: TorrentFile[]
 }
@@ -135,8 +140,11 @@ async function exchange (socket: Socket, read: (length: number) => Promise<Buffe
     request()
   }
   const data = Buffer.concat(pieces as Buffer[])
-  if (createHash('sha1').update(data).digest().equals(hash)) return data
+  // The DHT knows v2 torrents by the first 20 bytes of their SHA-256.
+  if (digest('sha1', data).equals(hash) || digest('sha256', data).subarray(0, 20).equals(hash)) return data
 }
+
+const digest = (algorithm: 'sha1' | 'sha256', data: Buffer): Buffer => createHash(algorithm).update(data).digest()
 
 /** `key.utf-8` when present, else `key`. */
 const preferred = (dict: Value, key: string): Value | undefined => get(dict, `${key}.utf-8`) ?? get(dict, key)
@@ -149,37 +157,52 @@ function length (dict: Value): number | undefined {
   if (size !== undefined && size >= 0) return size
 }
 
-/** v1 and hybrid torrents; a v2-only one has neither `length` nor `files`. */
+/** The files of a BEP 52 tree: directories are dictionaries, and a file is one whose only key is empty. */
+function * treeFiles (tree: Value, parents: string[] = []): Generator<{ parts: string[], file: Value }> {
+  for (const [key, value] of entries(tree)) {
+    if (key.length) yield * treeFiles(value, [...parents, key.toString('utf8')])
+    else yield { parts: parents, file: value }
+  }
+}
+
+/** The files of a v1 list; undefined parts for a malformed path. */
+function * listFiles (values: Iterable<Value>): Generator<{ parts: string[] | undefined, file: Value }> {
+  for (const file of values) {
+    const path = preferred(file, 'path')
+    const parts = [...(path && list(path)) ?? []].map(text)
+    yield { parts: path && list(path) && parts.every(part => part !== undefined) ? parts : undefined, file }
+  }
+}
+
 export function parseInfo (data: Buffer): Info | undefined {
   const info = parse(data)
   if (!info) return
   const name = text(preferred(info, 'name'))
   if (!name) return
-  const filesValue = get(info, 'files')
-  if (!filesValue) {
+  const isPrivate = int(get(info, 'private')) === 1
+  const values = get(info, 'files')
+  const tree = get(info, 'file tree')
+  // A hybrid has both forms of the list.
+  const v1 = values !== undefined || get(info, 'length') !== undefined
+  if (!v1 && !tree) return
+  const sha256 = v1 ? null : digest('sha256', data).toString('hex')
+  const about = { hash: sha256?.slice(0, 40) ?? digest('sha1', data).toString('hex'), hashV2: sha256, private: isPrivate, name }
+  if (v1 && !values) {
     const size = length(info)
-    return size === undefined ? undefined : { name, files: [{ path: name, size }] }
+    return size === undefined ? undefined : { ...about, files: [{ path: name, size }] }
   }
-  const entries = list(filesValue)
-  if (!entries) return
+  const listed = values && list(values)
+  if (values && !listed) return
   const files: TorrentFile[] = []
   let total = 0
-  for (const file of entries) {
+  for (const { parts, file } of listed ? listFiles(listed) : treeFiles(tree!)) {
     // BEP 47 padding files are not real files.
     if (bytes(get(file, 'attr'))?.includes('p')) continue
-    const path = preferred(file, 'path')
-    const segments = path && list(path)
     const size = length(file)
-    if (!segments || size === undefined) return
-    const parts: string[] = []
-    for (const segment of segments) {
-      const part = text(segment)
-      if (part === undefined) return
-      parts.push(part)
-    }
+    if (!parts || size === undefined) return
     total += size
     if (total > Number.MAX_SAFE_INTEGER || files.length === MAX_FILES) return
     files.push({ path: parts.join('/'), size })
   }
-  if (files.length) return { name, files }
+  if (files.length) return { ...about, files }
 }

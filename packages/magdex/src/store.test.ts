@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { Store } from './store.ts'
+import { Store, migrate } from './store.ts'
 import type { SearchQuery, Torrent } from './types.ts'
 
 let dir: string
@@ -32,6 +32,8 @@ const torrent = (n: number, name: string, category = 2000, seeders: number | nul
   swarm: seeders === null ? null : { seeders, leechers: 1 },
   added: n,
   checked: 0,
+  contents: null,
+  hashV2: null,
 })
 const query = (text: string, rest: Partial<SearchQuery> = {}): SearchQuery =>
   ({ text, categories: [], sort: 'seeders', limit: 100, offset: 0, ...rest })
@@ -93,7 +95,8 @@ test('diacritics and words', () => {
   assert.deepEqual(found('amelie 2001'), [1])
   assert.deepEqual(found('AMÉLIE'), [1])
   assert.deepEqual(found('creme brulee s01e02 zoe'), [2])
-  assert.deepEqual(found('s01'), [])
+  assert.deepEqual(found('s01'), [2])
+  assert.deepEqual(found('creme 1x02'), [2])
   assert.deepEqual(found('ФИЛЬМ'), [3])
 })
 
@@ -207,10 +210,96 @@ test('oversized numbers are clamped, and can be read however they were stored', 
   assert.equal(store.get(hash(1))?.size, Number.MAX_SAFE_INTEGER)
 })
 
-test('an unsupported schema is refused', () => {
-  const other = path.join(dir, 'other')
-  const db = new DatabaseSync(other)
-  db.exec('PRAGMA user_version = 2')
+test('versions that cannot be opened are refused', () => {
+  for (const [version, message] of [[1, /too old to upgrade \(schema 1\)/], [99, /newer version of magdex \(schema 99/]] as const) {
+    const other = path.join(dir, `v${version}`)
+    const db = new DatabaseSync(other)
+    db.exec(`PRAGMA user_version = ${version}`)
+    db.close()
+    assert.throws(() => new Store(other, 16), message)
+  }
+})
+
+test('migrations run once each, and a failed one changes nothing', () => {
+  store.insert([torrent(1, 'film')])
+  const db = new DatabaseSync(file)
+  const version = (): unknown => db.prepare('PRAGMA user_version').get()!.user_version
+  const steps = ['ALTER TABLE torrents ADD COLUMN one INTEGER', 'ALTER TABLE torrents ADD COLUMN two INTEGER NOT NULL DEFAULT 7']
+  const start = Number(version())
+  migrate(db, steps.slice(0, 1))
+  assert.throws(() => migrate(db, [steps[0]!, steps[1]!, 'nonsense']), /syntax error/)
+  assert.equal(version(), start + 1)
+  migrate(db, steps)
+  migrate(db, steps)
+  assert.deepEqual([version(), { ...db.prepare('SELECT one, two FROM torrents').get() }], [start + 2, { one: null, two: 7 }])
+  const fresh = new DatabaseSync(':memory:')
+  migrate(fresh, steps)
+  const columns = (d: DatabaseSync): unknown[] => d.prepare("SELECT name FROM pragma_table_info('torrents')").all().map(c => c.name)
+  assert.deepEqual(columns(fresh), columns(db))
+  fresh.close()
   db.close()
-  assert.throws(() => new Store(other, 16), /unsupported schema version 2/)
+})
+
+const withFiles = (n: number, name: string, paths: string[], category = 2000, seeders: number | null = null) => ({ ...torrent(n, name, category, seeders), paths })
+
+test('files are found after names, all words in one file and the name', () => {
+  store.insert([
+    withFiles(1, 'The Beatles 1969', ['Come Together.flac', 'Something.flac'], 3000, 50),
+    withFiles(2, 'Come Together Beatles', [], 3000, 1),
+    withFiles(3, 'Mixed', ['Come.flac', 'Together.flac', 'Beatles.flac'], 3000, 99),
+    withFiles(4, 'Best of', ['Beatles/01 Come Together.mp3', 'Beatles/02 Come Together (live).mp3'], 3000, 70),
+    withFiles(5, 'Show pack', ['Show.S01E01.mkv', 'Show.S01E02.mkv'], 5040),
+  ])
+  assert.deepEqual(found('beatles come together'), [2, 4, 1])
+  assert.deepEqual(found('beatles come together', { categories: [3000] }), [2, 4, 1])
+  assert.deepEqual(found('beatles come together', { categories: [5000] }), [])
+  assert.deepEqual(found('beatles come together', { sort: 'added' }), [4, 2, 1])
+  assert.deepEqual(found('show 1x02'), [5])
+  for (const sort of ['seeders', 'added'] as const) {
+    assert.deepEqual(allPages(query('beatles come together', { sort, limit: 1 })), sort === 'seeders' ? [2, 4, 1] : [4, 2, 1])
+  }
+  // A new tier indexes the name again and leaves the files alone.
+  store.updateCounts([{ hash: hash(1), swarm: { seeders: 5000, leechers: 0 } }])
+  store.optimize()
+  assert.deepEqual(found('beatles come together'), [2, 1, 4])
+})
+
+test('a search that many names match leaves the files out', () => {
+  store.insert([withFiles(1, 'other', ['film.mkv']), ...range(600).map(n => torrent(n + 1, 'film'))])
+  assert.ok(!allPages(query('film')).includes(1))
+})
+
+test('common words are ignored for files', () => {
+  store.insert([withFiles(1, 'pack', ['Tears.of.Steel.mkv', 'other film.mkv']), torrent(2, 'the of')])
+  assert.deepEqual(found('the tears of steel'), [1])
+  for (const sort of ['seeders', 'added'] as const) assert.deepEqual(found('the of', { sort }), [2])
+})
+
+test('files of one torrent do not use up the limit', () => {
+  const many = Array.from({ length: 100 }, (_, i) => `film part${i}.mkv`)
+  store.insert(range(10).map(n => withFiles(n, `pack ${n}`, many)))
+  assert.deepEqual(found('film'), range(10).reverse())
+  assert.deepEqual(found('film', { sort: 'added', limit: 3, offset: 2 }), [8, 7, 6])
+})
+
+test('importing files', () => {
+  store.insert([torrent(1, 'one'), torrent(2, 'two'), { ...torrent(3, 'three'), contents: { videos: 1, largestVideo: 5, subtitles: false, programs: false } }, torrent(4, 'four')])
+  const files = (...paths: string[]) => paths.map((path, size) => ({ path, size }))
+  const add = store.fileImport(name => name === 'four')
+  assert.equal(add(new Map([[hash(2), files('alpha.mkv', 'x.srt')], [hash(1), files('beta.mkv', 'gamma.mkv')], [hash(3), files('delta.mkv', 'e.txt')], [hash(4), files('evil.mkv', 'e.txt')], [hash(9), files('a.mkv', 'b.mkv')]])), 2)
+  // The rest of a torrent's files, in later batches.
+  assert.equal(add(new Map([[hash(1), files('single.mkv')]])), 0)
+  assert.equal(add(new Map([[hash(2), files('run.exe', 'omega.mkv')]])), 0)
+  assert.deepEqual(['alpha', 'omega', 'beta', 'gamma', 'single', 'delta', 'evil'].map(word => found(word)), [[2], [2], [1], [1], [1], [], []])
+  assert.deepEqual(store.get(hash(2))?.contents, { videos: 2, largestVideo: 1, subtitles: true, programs: true })
+  assert.equal(store.get(hash(4))?.contents, null)
+  // Importing the same again changes nothing.
+  assert.equal(store.fileImport(() => false)(new Map([[hash(2), files('new.mkv', 'b.mkv')]])), 0)
+  assert.deepEqual(found('new'), [])
+})
+
+test('contents and a v2 hash are kept', () => {
+  const t: Torrent = { ...torrent(1, 'x'), contents: { videos: 3, largestVideo: 2 ** 40, subtitles: false, programs: true }, hashV2: hash(1).padEnd(64, 'a') }
+  store.insert([t])
+  assert.deepEqual(store.get(hash(1)), t)
 })

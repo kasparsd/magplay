@@ -148,9 +148,14 @@ function restQuery (params: Map<string, string>): SearchQuery | string | null {
 
 const itemJson = (t: Torrent) => ({
   infoHash: t.hash,
+  infoHashV2: t.hashV2,
   name: t.name,
   size: t.size,
   files: t.files,
+  videos: t.contents?.videos ?? null,
+  largestVideo: t.contents?.largestVideo ?? null,
+  subtitles: t.contents?.subtitles ?? null,
+  programs: t.contents?.programs ?? null,
   category: t.category,
   seeders: t.swarm?.seeders ?? null,
   leechers: t.swarm?.leechers ?? null,

@@ -64,7 +64,7 @@ const EXTENSIONS = new Map<string, Group>(Object.entries({
   comic: 'cb7 cba cbr cbt cbz',
 }).flatMap(([group, list]) => list.split(' ').map(ext => [ext, group as Group])))
 
-function groupOf (path: string): Group | undefined {
+export function groupOf (path: string): Group | undefined {
   const dot = path.lastIndexOf('.')
   if (dot < 0) return
   // ASCII only: toLowerCase() would turn a Kelvin sign into "k".

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Torrent } from './types.ts'
 import { createWriter } from './writer.ts'
 
-const torrent = (n: number): Torrent => ({ hash: n.toString(16).padStart(40, '0'), name: `t${n}`, size: 1, files: 1, category: 8000, swarm: null, added: 1, checked: 0 })
+const torrent = (n: number): Torrent => ({ hash: n.toString(16).padStart(40, '0'), name: `t${n}`, size: 1, files: 1, category: 8000, swarm: null, added: 1, checked: 0, contents: null, hashV2: null })
 const counts = { hash: 'a'.repeat(40), swarm: { seeders: 1, leechers: 0 } }
 
 function fakeIndex () {

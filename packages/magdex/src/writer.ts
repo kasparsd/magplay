@@ -1,12 +1,12 @@
 // Collects what the crawler finds and writes it in batches.
 import type { IndexClient } from './index-client.ts'
-import type { Hash, Swarm, Torrent } from './types.ts'
+import type { Hash, NewTorrent, Swarm } from './types.ts'
 
 const BATCH = 500
 
 export interface Writer {
   /** Resolves at once, or when the write it filled a batch for is done, which slows the crawler down. */
-  add: (item: Torrent | { hash: Hash, swarm: Swarm }) => Promise<void>
+  add: (item: NewTorrent | { hash: Hash, swarm: Swarm }) => Promise<void>
   /** Rejects when a write fails. */
   failed: Promise<never>
   /** Writes what is left. */
@@ -14,7 +14,7 @@ export interface Writer {
 }
 
 export function createWriter (index: Pick<IndexClient, 'insert' | 'updateCounts'>, { everyMs = 5000 }: { everyMs?: number } = {}): Writer {
-  let torrents: Torrent[] = []
+  let torrents: NewTorrent[] = []
   let counts: Array<{ hash: Hash, swarm: Swarm }> = []
   let timer: NodeJS.Timeout | undefined
   let writing = Promise.resolve()

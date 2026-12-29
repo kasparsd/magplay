@@ -52,6 +52,12 @@ test('numeric titles stay strings and items without a title or any link are drop
   assert.equal(results[0]?.infoHash, 'fedcba9876543210fedcba9876543210fedcba98')
 })
 
+test('a magnet with only a v2 hash is dropped: it cannot be played', () => {
+  const item = (magnet: string): string => `<rss><channel><item><title>x</title><enclosure url="${magnet}"/></item></channel></rss>`
+  assert.equal(parseTorznabFeed(item(`magnet:?xt=urn:btmh:1220${'cd'.repeat(32)}`), 'x').length, 0)
+  assert.equal(parseTorznabFeed(item(`magnet:?dn=x&amp;xt=urn:btih:${'ab'.repeat(20)}`), 'x').length, 1)
+})
+
 test('malformed items and feeds parse to what can be read, never a crash', () => {
   assert.deepEqual(parseTorznabFeed('<rss><channel></channel></rss>', 'x'), [])
   assert.deepEqual(parseTorznabFeed('<rss><channel><item><title><b>x</b></title></item></channel></rss>', 'x'), [])
