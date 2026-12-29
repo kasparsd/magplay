@@ -1,4 +1,5 @@
 import { mock, test } from 'node:test'
+import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PlaybackDecision, ProbeResult, ProgressEntry, ProgressUpdate, TorrentInfo } from '@magplay/api-contract'
 import { PlaybackController, playRequested, PAUSE_GRACE_MS, RESUMED_MS } from './playback-controller.ts'
@@ -398,6 +399,106 @@ test('stopping during the probe starts nothing until Play', async () => {
   player.dispose()
 })
 
+/** Answers status polls, the one waiting and the ones after it, until one is answered `polls` times. */
+async function answerStatus (server: ReturnType<typeof fakeApi>, session: unknown, polls = 2) {
+  for (let i = 0; i < polls; i++) await server.next(`/api/torrents/${ih}/status`).then(r => { r.resolve({ loaded: false, session }) }, () => {})
+}
+
+/** Plays an HLS session natively, as Safari does. */
+async function playNative (t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  Object.defineProperty(navigator, 'vendor', { value: 'Apple Computer, Inc.', configurable: true })
+  t.after(() => { Reflect.deleteProperty(navigator, 'vendor') })
+  const all = setup()
+  t.after(() => { all.player.dispose() })
+  all.video.canPlayType = () => 'maybe'
+  all.player.activate()
+  await all.server.respond('/api/probe/', info)
+  await all.server.respond('/api/play', { mode: 'remux', reason: 'container', duration: 90, url: '/hls/x/index.m3u8', session: 'x' })
+  await until(all.player, s => s.phase === 'playing')
+  // The first poll was sent before there was a session
+  await all.server.respond(`/api/torrents/${ih}/status`, { loaded: false, session: null })
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(2000)
+  all.video.currentTime = 42
+  all.video.dispatchEvent(new Event('timeupdate'))
+  const poll = async () => await all.server.next(`/api/torrents/${ih}/status`)
+  const fail = (code: number) => { Object.assign(all.video, { error: { code, message: 'gone' }, readyState: 0 }); all.video.dispatchEvent(new Event('error')) }
+  return { ...all, poll, fail }
+}
+
+test('a stream lost to a server restart waits for the server and starts again where it was', async t => {
+  const { server, player, poll, fail } = await playNative(t)
+  ;(await poll()).resolve({ loaded: false, session: { id: 'x' } })
+  await until(player, s => s.status !== null)
+  fail(4)
+  ;(await poll()).reject(new TypeError('Failed to fetch'))
+  assert.equal((await until(player, s => s.offline)).phase, 'buffering')
+  t.mock.timers.tick(1000)
+  ;(await poll()).resolve({ loaded: false, session: null })
+  const again = await server.next('/api/play')
+  assert.equal((again.body as { start: number }).start, 42)
+  // Gone again while asking: the request repeats, too
+  again.reject(new TypeError('Failed to fetch'))
+  await until(player, s => s.offline)
+  t.mock.timers.tick(1000)
+  assert.equal(((await server.next('/api/play')).body as { start: number }).start, 42)
+})
+
+test('a direct file whose connection broke silently starts again once the server is back', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const { server, video, player } = setup()
+  t.after(() => { player.dispose() })
+  await play(server, player)
+  const poll = async (answer: (r: Awaited<ReturnType<typeof server.next>>) => void) => {
+    answer(await server.next(`/api/torrents/${ih}/status`))
+    await new Promise(resolve => setImmediate(resolve))
+    t.mock.timers.tick(2000)
+  }
+  await poll(r => { r.resolve({ loaded: false, session: null }) })
+  video.currentTime = 20
+  video.dispatchEvent(new Event('waiting'))
+  await poll(r => { r.reject(new TypeError('Failed to fetch')) })
+  await poll(r => { r.resolve({ loaded: false, session: null }) })
+  await poll(r => { r.resolve({ loaded: false, session: null }) })
+  assert.ok(!server.pending.some(r => r.url === '/api/play')) // it may still go on by itself
+  await poll(r => { r.resolve({ loaded: false, session: null }) })
+  assert.equal(((await server.next('/api/play')).body as { start: number }).start, 20)
+})
+
+test('a stream lost during a pause stays paused, and Play starts it again', async t => {
+  const { server, player, poll, fail } = await playNative(t)
+  player.pause()
+  fail(4)
+  ;(await poll()).resolve({ loaded: false, session: null })
+  await until(player, s => s.status !== null)
+  assert.equal(player.getSnapshot().phase, 'paused')
+  assert.ok(!server.pending.some(r => r.url === '/api/play'))
+  player.togglePlay()
+  assert.equal(((await server.next('/api/play')).body as { start: number }).start, 42)
+})
+
+test('a session the server no longer has is replaced once, not over and over', async t => {
+  const { server, player, poll } = await playNative(t)
+  ;(await poll()).resolve({ loaded: false, session: null })
+  ;(await server.next('/api/play')).resolve({ mode: 'remux', reason: 'container', duration: 90, url: '/hls/y/index.m3u8', session: 'y' })
+  await until(player, s => s.phase === 'playing')
+  t.mock.timers.tick(2000)
+  ;(await poll()).resolve({ loaded: false, session: null })
+  await until(player, s => s.status !== null)
+  assert.ok(!server.pending.some(r => r.url === '/api/play'))
+})
+
+test('a stream the browser refuses from a server that is there is an error, without another try', async t => {
+  const { server, player, poll, fail } = await playNative(t)
+  ;(await poll()).resolve({ loaded: false, session: { id: 'x' } })
+  await until(player, s => s.status !== null)
+  fail(4)
+  ;(await poll()).resolve({ loaded: false, session: { id: 'x' } })
+  assert.equal((await until(player, s => s.phase === 'error')).problem?.title, 'This browser rejected the stream')
+  assert.ok(!server.pending.some(r => r.url === '/api/play'))
+})
+
 test('when this browser cannot repackage, "Convert on the server" plays again with the server converting', async () => {
   const { server, player } = setup({ startBrowserRemux: () => Promise.reject(new Error('no WebCodecs')) })
   player.activate()
@@ -424,6 +525,7 @@ test('a browser conversion that fails while playing offers Try again and the ser
   play.resolve({ mode: 'browser-remux', reason: 'converting AC3 audio to AAC, in the browser', duration: 90, url: `/raw/${ih}/0`, audio: 0 })
   await until(player, s => s.decision?.mode === 'browser-remux' && s.phase !== 'loading')
   fail('Playback stopped', 'The browser rejected converted media')
+  answerStatus(server, null).catch(() => {})
   const s = await until(player, s => s.problem !== null)
   assert.deepEqual(s.problem?.actions, ['retry', 'server'])
   player.dispose()
@@ -474,6 +576,28 @@ test('native HLS follows the playlist’s start, and is sought only if it did no
     assert.equal(video.currentTime, position)
     player.dispose()
   }
+})
+
+test('a stream Safari cannot decode is reported as the browser’s failure, not waited on forever', async t => {
+  Object.defineProperty(navigator, 'vendor', { value: 'Apple Computer, Inc.', configurable: true })
+  t.after(() => { Reflect.deleteProperty(navigator, 'vendor') })
+  const { server, video, player } = setup()
+  video.canPlayType = () => 'maybe'
+  video.play = () => Promise.resolve()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', { mode: 'remux', reason: 'container', duration: 90, url: '/hls/x/index.m3u8', session: 'x' })
+  await until(player, () => video.src === '/hls/x/index.m3u8')
+  Object.assign(video, { error: { code: 3, message: 'Media failed to decode' } })
+  video.dispatchEvent(new Event('error'))
+  const { phase, problem } = player.getSnapshot()
+  assert.equal(phase, 'error')
+  assert.deepEqual(problem, { title: 'This browser rejected the stream', description: 'Media failed to decode (media error 3)', actions: ['retry', 'release'], step: 'browser' })
+  // Restarting clears the source; a late error from it isn't the new attempt's
+  player.retry()
+  video.dispatchEvent(new Event('error'))
+  assert.equal(player.getSnapshot().phase, 'starting')
+  player.dispose()
 })
 
 test('Start over plays from the beginning and saves that', async () => {

@@ -20,6 +20,7 @@
     "postinstall": "node tools/scripts/patch-webtorrent.mjs",
     "test": "npm run build && node --test '{apps,packages}/**/*.test.{js,ts}'",
     "test:e2e": "npm run build && playwright test --reporter=line",
+    "test:webkit": "npm run build && playwright test -c playwright.webkit.config.js --reporter=line",
     "test:peers": "node --test tests/integration/*.test.js",
     "test:observability": "node tools/scripts/check-observability.mjs",
     "test:all": "npm test && npm run test:peers && npm run test:e2e",

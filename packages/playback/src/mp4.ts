@@ -139,7 +139,7 @@ const WHOLE = new Set(['ftyp', 'moov', 'moof'])
 const MAX_WHOLE = 64 * 1024 ** 2
 
 /**
- * Splits a fragmented MP4 byte stream (ffmpeg's `-movflags frag_keyframe+empty_moov` on a pipe) into its init
+ * Splits a fragmented MP4 byte stream (ffmpeg's `-movflags frag_keyframe+delay_moov` on a pipe) into its init
  * segment and fragments, without holding an mdat in memory. `end()` says whether the stream stopped on a box boundary.
  */
 export function fragmentSplitter (handler: FragmentHandler): { push: (chunk: Buffer) => void, end: () => boolean } {

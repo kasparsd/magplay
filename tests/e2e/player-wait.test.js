@@ -225,7 +225,7 @@ test('normal direct playback and a deliberate pause have no buffering explanatio
   await expect(explanation(page)).toBeHidden()
 })
 
-test('a lost session is explained while waiting, and retry owns the replacement', async ({ page, app }) => {
+test('a lost session is replaced by itself while waiting', async ({ page, app }) => {
   const release = await holdPlaylists(page)
   try {
     const response = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
@@ -234,13 +234,11 @@ test('a lost session is explained while waiting, and retry owns the replacement'
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
     const why = explanation(page).getByRole('button', { name: 'Details', exact: true })
     await why.focus()
-    await page.request.delete(`${app.origin}/api/play/${decision.session}`)
-    await expect(explanation(page)).toHaveAttribute('data-reason', 'session-lost')
-    await expect(why).toBeFocused()
     const replacement = page.waitForResponse(r => r.url().endsWith('/api/play') && r.request().method() === 'POST')
-    await explanation(page).getByRole('button', { name: 'Try again', exact: true }).click()
-    release()
+    await page.request.delete(`${app.origin}/api/play/${decision.session}`)
     expect((await (await replacement).json()).session).not.toBe(decision.session)
+    await expect(why).toBeFocused()
+    release()
     await expectPlaying(page)
     await expect(explanation(page)).toBeHidden()
   } finally { release() }
@@ -254,7 +252,7 @@ test('out-of-date diagnostics stop claiming a cause and recover when status retu
     await page.goto(app.player(remux))
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')
     unavailable = true
-    await expect(explanation(page)).toHaveAttribute('data-reason', 'unknown')
+    await expect(explanation(page)).toHaveAttribute('data-reason', 'offline')
     await expect(explanation(page)).not.toContainText('file complete')
     unavailable = false
     await expect(explanation(page)).toHaveAttribute('data-reason', 'browser')

@@ -5,8 +5,8 @@
 import { el, formatSpeed, count } from './ui.ts'
 import { sparkline } from './sparkline.ts'
 import type { SparkLayer } from './sparkline.ts'
-import { SAMPLES } from './perf-samples.ts'
-import type { PerfSample } from './perf-samples.ts'
+import { SAMPLES, stallSummary } from './perf-samples.ts'
+import type { PerfSample, StallCause } from './perf-samples.ts'
 
 const top = (values: Array<number | null>, floor: number): number => Math.max(floor, ...values.filter((v): v is number => v != null)) * 1.15
 
@@ -36,10 +36,11 @@ export function statsView (history: readonly PerfSample[], { direct, onServer, f
   const server = el('p', { className: 'on-server', textContent: `${onServer === undefined ? '…' : `${Math.round(onServer * 100)}%`} of this file is on the server` })
   const last = history.at(-1)
   const download = history.map(s => s.download)
-  const stalls = history.reduce((n, s, i) => n + (s.stalled && !history[i - 1]?.stalled ? 1 : 0), 0)
+  // A stall is shaded in the lane it waited on, so the red says which stage was at fault
+  const stalled = (...causes: StallCause[]) => ({ on: history.map(s => !!s.stall && causes.includes(s.stall)), className: 'stall' })
   const lanes = [
     lane('Swarm', last ? formatSpeed(last.download) : '—', last ? count(last.peers, 'peer') : 'waiting for data',
-      [{ data: download, kind: 'area', className: 'dl' }, { data: download, kind: 'line', className: 'dl' }], top(download, 1e6)),
+      [{ data: download, kind: 'area', className: 'dl' }, { data: download, kind: 'line', className: 'dl' }], top(download, 1e6), { bands: [stalled('download')] }),
   ]
   const hasCpu = history.some(s => s.cpu != null)
   if (!direct) {
@@ -54,7 +55,7 @@ export function statsView (history: readonly PerfSample[], { direct, onServer, f
     refLabel.style.bottom = `${(1 / max) * 100}%`
     const sub = [finished && 'finished', last?.cpu != null && `CPU ${Math.round(last.cpu * 100)}%`, last?.fps && `${Math.round(last.fps)} fps`].filter(Boolean).join(' · ')
     lanes.push(lane('Transcoder', !last ? '—' : last.paused ? 'Paused' : last.speed ? `${last.speed.toFixed(1)}×` : '…', sub || 'ffmpeg', layers, max,
-      { bands: [{ on: history.map(s => s.paused), className: 'paused' }], refs: [{ value: 1, className: 'realtime' }] },
+      { bands: [{ on: history.map(s => s.paused), className: 'paused' }, stalled('convert')], refs: [{ value: 1, className: 'realtime' }] },
       refLabel))
   }
   const ahead = history.map(s => s.ahead)
@@ -63,9 +64,9 @@ export function statsView (history: readonly PerfSample[], { direct, onServer, f
     ...(direct ? [] : [{ data: ahead, kind: 'area' as const, className: 'ahead' }]),
     { data: buffer, kind: 'line', className: 'buf' },
   ]
-  const bufferSub = [!direct && last?.ahead != null && `ffmpeg ${Math.round(last.ahead)} s ahead`, stalls > 0 && count(stalls, 'stall')].filter(Boolean).join(' · ')
+  const bufferSub = [!direct && last?.ahead != null && `ffmpeg ${Math.round(last.ahead)} s ahead`, stallSummary(history)].filter(Boolean).join(' · ')
   lanes.push(lane('Buffer', last ? `${Math.round(last.buffer)} s` : '—', bufferSub || 'in the browser', bufferLayers, top([...ahead, ...buffer], 30),
-    { bands: [{ on: history.map(s => s.stalled), className: 'stall' }] }))
+    { bands: [stalled('browser', 'unknown')] }))
   const legend = [
     swatch('dl', 'Download'),
     !direct && swatch('ff', 'ffmpeg speed'),
@@ -73,7 +74,7 @@ export function statsView (history: readonly PerfSample[], { direct, onServer, f
     !direct && swatch('paused', 'ffmpeg paused 240 s ahead'),
     !direct && swatch('ahead', 'Converted ahead'),
     swatch('buf', 'Browser buffer'),
-    swatch('stall', 'Stalled'),
+    swatch('stall', 'Stalled, waiting on this'),
   ]
   return [
     server,

@@ -193,39 +193,47 @@ export function ffmpegArgs ({ input, info, audio, start, mode, dir, transcodeMax
   // The caller has already resolved availability. An empty list here would discard a hardware encoder the probe accepted.
   const enc = isTranscodeEncoder(transcodeEncoder) ? transcodeEncoder : 'libx264'
   const device = vaapiDevice || '/dev/dri/renderD128'
-  // Keyframes on every segment boundary, so every run cuts the same segments
-  const gop = ['-g', '48', '-keyint_min', '48', '-sc_threshold', '0', '-force_key_frames', `expr:gte(t,n_forced*${SEGMENT_SECONDS})`]
+  // Keyframes on every segment boundary, so every run cuts the same segments. Between them only a scene change needs
+  // one; without -g some encoders (VideoToolbox) add several a second.
+  const gop = ['-g', '250', '-force_key_frames', `expr:gte(t,n_forced*${SEGMENT_SECONDS})`]
   const scaleVf = `scale=-2:'min(${H},ih)'`
+  // NVENC and QSV make a forced keyframe one that can't be seeked to unless told otherwise (each spells the option its own way)
   const transcodeVideo: Record<string, string[]> = {
     libx264: ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-vf', scaleVf, ...gop],
-    h264_nvenc: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-pix_fmt', 'yuv420p', '-vf', `scale=-2:'min(${H},ih)',format=yuv420p`, ...gop],
+    h264_nvenc: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-pix_fmt', 'yuv420p', '-vf', scaleVf, '-forced-idr', '1', ...gop],
     h264_vaapi: ['-vaapi_device', device, '-vf', `format=nv12,hwupload,scale_vaapi=w=-2:h=min(${H},ih)`, '-c:v', 'h264_vaapi', ...gop],
     h264_videotoolbox: ['-c:v', 'h264_videotoolbox', '-q:v', '50', '-vf', scaleVf, ...gop],
-    h264_qsv: ['-c:v', 'h264_qsv', '-preset', 'medium', '-global_quality', '23', '-vf', scaleVf, ...gop],
+    h264_qsv: ['-c:v', 'h264_qsv', '-preset', 'medium', '-global_quality', '23', '-vf', scaleVf, '-forced_idr', '1', ...gop],
   }
   const video = (mode === 'transcode'
     ? (transcodeVideo[enc] ?? transcodeVideo.libx264)
-    // -copytb 1 keeps the container's timebase for copied video. ffmpeg 6 (Ubuntu 24.04) otherwise derives the
-    // fMP4 timescale from the codec (12288 Hz for 24 fps), and rounding an MKV's millisecond timestamps into it
-    // makes movenc judge a segment's opening keyframe "out of range" and drop its presentation time.
-    : ['-c:v', 'copy', '-copytb', '1', ...(info.video?.codec === 'hevc' ? ['-tag:v', 'hvc1'] : [])]) as string[]
-  const audioArgs = !a ? [] : a.codec === 'aac' ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']
+    // Apple's HLS rules require hvc1 for HEVC; ffmpeg's default is hev1
+    : ['-c:v', 'copy', ...(info.video?.codec === 'hevc' ? ['-tag:v', 'hvc1'] : [])]) as string[]
+  // MPEG-TS carries AAC with ADTS framing, which MP4 can't hold; the filter leaves AAC from other containers as it is
+  const audioArgs = !a ? [] : a.codec === 'aac' ? ['-c:a', 'copy', '-bsf:a', 'aac_adtstoasc'] : ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']
   const subs = (info.subtitles ?? []).filter(s => s.text).flatMap(s =>
     ['-map', `0:s:${s.index}`, '-c:s', 'webvtt', '-output_ts_offset', time(start), '-flush_packets', '1', '-f', 'webvtt', `${dir}/sub_${s.index}.vtt`])
   return [
-    '-hide_banner', '-nostdin', '-loglevel', 'warning', '-progress', 'pipe:1',
+    '-loglevel', 'warning', '-progress', 'pipe:1',
+    // Converted audio would otherwise start at the seek point itself, late for a boundary right after another keyframe
     ...(mode === 'remux' ? ['-noaccurate_seek'] : []),
     // FLV can't seek even to 0 and would skip to the next keyframe
     ...(seek > 0 ? ['-ss', time(seek)] : []), '-i', input,
     '-map', '0:v:0', ...(a ? ['-map', `0:a:${audio}`] : []),
+    // Nothing else from the source: the MP4 muxer writes chapters as an extra text track, and Safari then refuses the
+    // whole stream; titles and tags have no use here
+    '-map_chapters', '-1', '-map_metadata', '-1',
     ...video, ...audioArgs,
     '-output_ts_offset', time(start + TIMELINE_OFFSET),
     // A fragment at every keyframe. frag_discont puts each fragment's real decode time in tfdt; without it every
     // run starts at 0 and only an edit list, which hls.js and MSE ignore, holds its start. The offset keeps every
     // timestamp positive, so the muxer must not shift a track to make it so: that moved video by the B-frame delay
     // against audio. The init segment is then the same for every run and segments from different runs line up.
+    // delay_moov writes the init segment with the first fragment instead of before it, once aac_adtstoasc has seen the
+    // audio: the init segment otherwise lacks the AAC configuration, and Safari refuses the stream.
+    // default_base_moof lets a fragment be read on its own; without it Safari stops at the second segment.
     '-avoid_negative_ts', 'disabled',
-    '-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov+default_base_moof+frag_discont', '-use_editlist', '0', 'pipe:3',
+    '-f', 'mp4', '-movflags', '+frag_keyframe+delay_moov+default_base_moof+frag_discont', '-use_editlist', '0', 'pipe:3',
     ...subs,
   ]
 }

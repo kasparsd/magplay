@@ -8,6 +8,8 @@ interface AppFixture {
   cache: string
   torrent: string
   logs: () => string
+  stop: () => Promise<void>
+  start: () => Promise<void>
   player: (name: string) => string
 }
 

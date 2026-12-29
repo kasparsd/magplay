@@ -48,10 +48,7 @@ const subtitleInputs = ['-i', path.join(dir, 'en.srt'), '-i', path.join(dir, 'en
 const sources = ['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=3', '-f', 'lavfi', '-i', 'sine=f=440:d=3:sample_rate=48000']
 const surround = ['-f', 'lavfi', '-i', 'sine=f=440:d=3:sample_rate=48000', '-filter_complex', '[1:a]pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0[a]']
 // video/audio are what the output must hold for a remux: the source's video codec, and AAC (copied or encoded).
-// `transcodeOnly`: the codec has no MP4 tag, so decide() never remuxes it. `copyFailsWithoutAdtsFilter`: ADTS AAC copied
-// into MP4 needs `-bsf:a aac_adtstoasc`, which the arguments don't pass, so every run that copies the audio fails
-// with the same message on Alpine's ffmpeg too. That is a gap in the app's arguments, not in the build; the case
-// asserts the failure so that fixing the arguments turns it into a pass to update.
+// `transcodeOnly`: the codec has no MP4 tag, so decide() never remuxes it.
 const fixtures = [
   { name: 'mkv-h264-ac3-subs', file: 'a.mkv', video: 'h264', audio: 'ac3', subs: 2, args: [...sources, ...subtitleInputs, '-map', '0:v', '-map', '1:a', '-map', '2', '-map', '3', '-c:v', 'libx264', '-g', '24', '-c:a', 'ac3', '-c:s:0', 'srt', '-c:s:1', 'ass'] },
   { name: 'mkv-h264-aac', file: 'b.mkv', video: 'h264', audio: 'aac', args: [...sources, '-c:v', 'libx264', '-g', '24', '-c:a', 'aac'] },
@@ -60,7 +57,7 @@ const fixtures = [
   { name: 'mkv-av1-opus', file: 'e.mkv', video: 'av1', audio: 'opus', args: [...sources, '-c:v', 'libsvtav1', '-g', '24', '-c:a', 'libopus'] },
   { name: 'avi-mpeg4-mp3', file: 'f.avi', video: 'mpeg4', audio: 'mp3', args: [...sources, '-c:v', 'mpeg4', '-g', '24', '-c:a', 'libmp3lame'] },
   { name: 'ts-mpeg2-ac3', file: 'g.ts', video: 'mpeg2video', audio: 'ac3', args: [...sources, '-c:v', 'mpeg2video', '-g', '12', '-c:a', 'ac3'] },
-  { name: 'ts-h264-aac-adts', file: 'h.ts', video: 'h264', audio: 'aac', copyFailsWithoutAdtsFilter: true, args: [...sources, '-c:v', 'libx264', '-g', '24', '-c:a', 'aac'] },
+  { name: 'ts-h264-aac-adts', file: 'h.ts', video: 'h264', audio: 'aac', args: [...sources, '-c:v', 'libx264', '-g', '24', '-c:a', 'aac'] },
   { name: 'mkv-h264-dts', file: 'i.mkv', video: 'h264', audio: 'dts', args: [...sources, '-c:v', 'libx264', '-g', '24', '-c:a', 'dca', '-strict', '-2', '-b:a', '768k'] },
   { name: 'mkv-h264-truehd', file: 'j.mkv', video: 'h264', audio: 'truehd', args: [...sources, '-c:v', 'libx264', '-g', '24', '-c:a', 'truehd', '-strict', '-2'] },
   { name: 'mkv-h264-flac', file: 'k.mkv', video: 'h264', audio: 'flac', args: [...sources, '-c:v', 'libx264', '-g', '24', '-c:a', 'flac'] },
@@ -103,15 +100,7 @@ const play = async (fixture, { mode, start = 0, input = path.join(dir, fixture.f
 }
 
 // --- the matrix -------------------------------------------------------------------------------------------------
-const failsOnAdts = async (fixture, options) => assert.rejects(play(fixture, options), /aac_adtstoasc/)
 for (const fixture of made) {
-  if (fixture.copyFailsWithoutAdtsFilter) {
-    await check(`${fixture.name}: audio copy fails as it does with Alpine's ffmpeg (no aac_adtstoasc in the arguments)`, async () => {
-      await failsOnAdts(fixture, { mode: 'remux' })
-      await failsOnAdts(fixture, { mode: 'transcode', encoder: 'libx264' })
-    })
-    continue
-  }
   if (!fixture.transcodeOnly) {
     await check(`${fixture.name}: remux to fragmented MP4 with AAC`, async () => {
       const { streams } = await play(fixture, { mode: 'remux' })

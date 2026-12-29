@@ -206,6 +206,27 @@ test('a run that reaches the end of the file publishes the last segment, and lat
   assert.equal((await earlier).length, 2)
 })
 
+test('a restarted transcode covers its segment although its first frame comes up to a frame after the boundary', async t => {
+  const { hls, start, last } = await setup(t)
+  const { s } = start({ mode: 'transcode', info: { ...info, duration: 600 } })
+  const segment = hls.segment(s.id, 125)
+  const run = last()
+  assert.equal(run.seek, 500)
+  run.send(500.042, 504.042)
+  await tick()
+  assert.equal(await read(await segment), F)
+})
+
+test('a run that ends without the segment it was started for fails the request instead of starting again', async t => {
+  const { hls, start, procs, last } = await setup(t)
+  const { s } = start({ mode: 'transcode', info: { ...info, duration: 600 } })
+  const segment = assert.rejects(hls.segment(s.id, 125), /no output for segment 125/)
+  await last().finish()
+  await segment
+  assert.equal(procs.length, 2)
+  assert.equal(hls.stats(s).failed, true)
+})
+
 test('waiting requests fail when ffmpeg fails, and cancelling one stops only that wait', async t => {
   const { hls, start } = await setup(t)
   const { s, proc } = start()

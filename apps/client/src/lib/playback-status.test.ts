@@ -268,3 +268,13 @@ test('a failed browser repackage marks the convert step stopped, not working', (
   const direct = explainPlayback(signals({ decision: { mode: 'direct', reason: '', duration: 90, url: '/raw' }, phase: 'error', problem: { title: 'x', description: 'y', actions: [] } }))!
   assert.notEqual(values(direct)[1]?.[1], 'stopped')
 })
+
+test('an error names the step that failed, and a failed conversion outranks the player error it causes', () => {
+  const failure = { phase: 'error' as const, problem: { title: 'This browser rejected the stream', description: 'Media failed to decode (media error 3)', actions: ['retry' as const], step: 'browser' as const } }
+  const browser = explainPlayback(signals({ ...failure, status: status({ session: session({ readyUntil: 98 }) }) }))!
+  assert.equal(browser.wait, 'browser')
+  assert.deepEqual(values(browser).slice(1), [['convert', '98 s ahead', 'ok'], ['browser', 'stopped', 'bad']])
+  const server = explainPlayback(signals({ ...failure, status: status({ session: session({ failed: true, running: false }) }) }))!
+  assert.equal(server.key, 'conversion-error')
+  assert.equal(server.wait, 'convert')
+})

@@ -109,7 +109,7 @@ The step being waited on is also marked as the current one; none is when the wai
 | Loading into the browser | prepared video isn’t buffered yet, or the whole file is on the server | | |
 | Playback is waiting | status is out of date, or nothing identifies the cause | | |
 
-Failed and lost sessions, request errors and blocked autoplay have their own verdicts and actions. Blocked autoplay marks the Browser step as current without showing it as working, since nothing happens until Play is pressed.
+Failed and lost sessions, request errors, a stream the browser rejects and blocked autoplay have their own verdicts and actions. A rejected stream (**This browser rejected the stream**, with the browser's own reason) marks the Browser step as failed; when the server's conversion failed too, that is the verdict, since it is the cause. Blocked autoplay marks the Browser step as current without showing it as working, since nothing happens until Play is pressed.
 
 **Details** replace the card with a panel in the same place, holding what the card leaves out: the playback mode and its reason, the torrent’s peers and rate, how much of the file is on the server, the rate playback needs, the stretch being waited for, what is prepared and buffered, the playback speed when it isn’t 1×, and errors in full. Its heading and close button stay put while the facts scroll. The close button or Escape returns to the card; the panel also closes when the wait ends. Live charts remain in [Stats](#player-details-and-stats). On 2026-11-30 this replaced a disclosure inside the card, which pushed the actions out of view.
 
@@ -276,7 +276,9 @@ Decided on 2026-11-30, replacing two toggle buttons (ⓘ Details and Performance
 
 1. **Swarm:** download speed as an area, with the peer count as a label.
 2. **Transcoder:** ffmpeg speed as a line against a dashed 1× realtime line, with ffmpeg CPU as a faint area behind it and shaded spans where ffmpeg is paused 240 s ahead. CPU is a share of all cores, so 100% means the server is saturated. The label says when ffmpeg has finished.
-3. **Buffer:** seconds converted ahead of the playhead as an area, the browser buffer as a line, and red spans for stalls (`waiting` until `playing`).
+3. **Buffer:** seconds converted ahead of the playhead as an area, and the browser buffer as a line. Its label counts the stalls and names what each waited on, such as “1 stall: browser”.
+
+A stall (`waiting` until `playing`) is a red span in the lane it waited on, as the wait panel diagnosed it: Swarm for the download, Transcoder for the conversion, Buffer for the browser or a cause that isn't known.
 
 Each lane's label shows the current value; beside the video it sits above the lane's plot. In `direct` mode the Transcoder lane is hidden and the Buffer lane shows only the browser buffer.
 

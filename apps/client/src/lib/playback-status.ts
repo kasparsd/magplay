@@ -7,7 +7,13 @@ import { formatBytes, formatClock, formatSpeed } from './format.ts'
 export type PlaybackPhase = 'loading' | 'starting' | 'playlist' | 'buffering' | 'playing' | 'paused' | 'blocked' | 'idle' | 'error'
 /** `server` turns off this device's own conversion and plays again with the server converting. */
 export type PlaybackAction = 'release' | 'retry' | 'play' | 'server'
-export interface PlaybackProblem { title: string, description: string, actions: PlaybackAction[] }
+export interface PlaybackProblem {
+  title: string
+  description: string
+  actions: PlaybackAction[]
+  /** The step that failed, when the failure itself says which. */
+  step?: PlaybackStepId
+}
 export interface PlaybackSignals {
   phase: PlaybackPhase
   decision: PlaybackDecision | null
@@ -19,6 +25,8 @@ export interface PlaybackSignals {
   rate: number
   slowSamples: number
   problem: PlaybackProblem | null
+  /** The server doesn't answer; the player keeps asking and carries on by itself. */
+  offline?: boolean
   /** The file's bytes and seconds, which give the download rate playback needs on average. */
   fileSize?: number
   duration?: number
@@ -138,12 +146,14 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   const result = (key: string, title: string, evidence: string, extra: Partial<Pick<PlaybackExplanation, 'kind' | 'steps' | 'wait' | 'actions'>> = {}): PlaybackExplanation =>
     ({ key, title, evidence, kind: 'waiting', steps: chain(), wait: null, actions: [], facts, ...extra })
 
+  // Before the page's own error: a player that lost its stream fails because the conversion did
+  if (session?.failed) return result('conversion-error', 'Video conversion stopped', 'The server couldn’t finish this file', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'stopped' }), actions: ['retry', 'release'] })
   if (phase === 'error' && problem) {
     // A browser repackage that failed has stopped; the chain must not say it is still working
-    const stopped = decision?.mode === 'browser-remux' ? waitingOn('convert', 'bad', { value: 'stopped' }) : {}
+    const step = problem.step ?? (decision?.mode === 'browser-remux' ? 'convert' : null)
+    const stopped = step ? waitingOn(step, 'bad', { value: 'stopped' }) : {}
     return result('error', problem.title, problem.description, { kind: 'error', ...stopped, actions: problem.actions })
   }
-  if (session?.failed) return result('conversion-error', 'Video conversion stopped', 'The server couldn’t finish this file', { kind: 'error', ...waitingOn('convert', 'bad', { value: 'stopped' }), actions: ['retry', 'release'] })
   if (phase === 'blocked') return result('autoplay', 'Press play to start', 'Your browser blocked automatic playback', { ...waitingOn('browser', '', { value: 'press play' }), actions: ['play'] })
   const converting = session?.speed != null ? `${session.speed.toFixed(1)} s of video converted per second${rate === 1 ? '' : ` · needs ${rate}`}` : ''
   // Not enough conversion speed while video is still playing is a small advisory, not a stall
@@ -152,6 +162,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
       ? result('capacity', 'Conversion is falling behind', converting, { kind: 'warning' })
       : null
   }
+  if (input.offline && waitingMs >= 1000) return result('offline', 'Reconnecting to the server', 'Playback continues when it answers')
   if (waitingMs < 1000) return result('brief', 'Preparing playback…', 'Starting')
   if (!fresh) return result('unknown', 'Playback is waiting', 'Status is unavailable. Checking again.')
   if (decision?.session && input.status && !input.status.session) {

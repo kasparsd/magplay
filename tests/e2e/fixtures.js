@@ -27,14 +27,16 @@ async function startApp (serverEnv = {}) {
   let proc
   let indexer
   let logs = ''
+  const stop = async () => {
+    if (!proc || proc.exitCode !== null || proc.signalCode !== null) return
+    const exited = once(proc, 'exit')
+    proc.kill('SIGTERM')
+    const kill = setTimeout(() => proc.kill('SIGKILL'), 5000)
+    await exited
+    clearTimeout(kill)
+  }
   const close = async () => {
-    if (proc && proc.exitCode === null && proc.signalCode === null) {
-      const exited = once(proc, 'exit')
-      proc.kill('SIGTERM')
-      const kill = setTimeout(() => proc.kill('SIGKILL'), 5000)
-      await exited
-      clearTimeout(kill)
-    }
+    await stop()
     if (indexer?.listening) await new Promise(resolve => indexer.close(resolve))
     await fs.rm(dir, { recursive: true, force: true })
   }
@@ -55,39 +57,45 @@ async function startApp (serverEnv = {}) {
     const origin = `http://127.0.0.1:${port}`
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(TORZNAB_|JACKETT_|PROWLARR_|BITMAGNET_|EXTRA_TRACKERS|ALLOW_VIDEO_TRANSCODE|MAGDEX_)/.test(key)))
-    proc = spawn(process.execPath, ['apps/server/src/main.ts'], {
-      cwd: root,
-      env: {
-        ...env,
-        PORT: String(port),
-        TORRENT_PORT: '0',
-        CACHE_DIR: cache,
-        TORZNAB_URL: `http://127.0.0.1:${indexer.address().port}/feed`,
-        EXTRA_TRACKERS: '',
-        ALLOW_VIDEO_TRANSCODE: 'false',
-        MAGDEX_ENABLED: 'false',
-        DHT_ENABLED: 'false',
-        LSD_ENABLED: 'false',
-        METADATA_TIMEOUT_S: '5',
-        ...serverEnv,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    proc.stdout.on('data', chunk => { logs += chunk })
-    proc.stderr.on('data', chunk => { logs += chunk })
-    proc.on('error', err => { logs += err.stack })
-    for (let i = 0; ; i++) {
-      if (proc.exitCode !== null) throw new Error(`Server exited:\n${logs}`)
-      if (await fetch(`${origin}/health`).then(r => r.ok, () => false)) break
-      if (i === 100) throw new Error(`Server did not start:\n${logs}`)
-      await sleep(50)
+    const launch = async () => {
+      proc = spawn(process.execPath, ['apps/server/src/main.ts'], {
+        cwd: root,
+        env: {
+          ...env,
+          PORT: String(port),
+          TORRENT_PORT: '0',
+          CACHE_DIR: cache,
+          TORZNAB_URL: `http://127.0.0.1:${indexer.address().port}/feed`,
+          EXTRA_TRACKERS: '',
+          ALLOW_VIDEO_TRANSCODE: 'false',
+          MAGDEX_ENABLED: 'false',
+          DHT_ENABLED: 'false',
+          LSD_ENABLED: 'false',
+          METADATA_TIMEOUT_S: '5',
+          ...serverEnv,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      proc.stdout.on('data', chunk => { logs += chunk })
+      proc.stderr.on('data', chunk => { logs += chunk })
+      proc.on('error', err => { logs += err.stack })
+      for (let i = 0; ; i++) {
+        if (proc.exitCode !== null) throw new Error(`Server exited:\n${logs}`)
+        if (await fetch(`${origin}/health`).then(r => r.ok, () => false)) break
+        if (i === 100) throw new Error(`Server did not start:\n${logs}`)
+        await sleep(50)
+      }
     }
+    await launch()
     return {
       origin,
       ih,
       files,
       cache,
       close,
+      /** Stops the server; start() brings it back on the same address with the same cache, as an upgrade does. */
+      stop,
+      start: launch,
       logs: () => logs,
       player: name => `${origin}/play/${ih}/${files[name]}`,
       torrent: `${origin}/t/${ih}`,
