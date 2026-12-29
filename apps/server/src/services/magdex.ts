@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { SOURCE_LIMIT, SourceError, release } from '@magplay/indexers'
-import type { Source } from '@magplay/indexers'
+import type { Source, TitleBrowser } from '@magplay/indexers'
 import { noopLogger } from '@magplay/observability'
 import type { Logger } from '@magplay/observability'
 import { freeHeadroom } from '@magplay/torrent-engine'
@@ -12,6 +12,7 @@ import { BUILT_IN_INDEX } from '@magplay/api-contract'
 import type { DebugResource } from '@magplay/api-contract'
 import type * as magdex from 'magdex'
 import type { Magdex } from 'magdex'
+import { createMagdexBrowser } from './magdex-browser.ts'
 import type { CheckResult } from './status.ts'
 
 export type LoadMagdex = () => Promise<Pick<typeof magdex, 'openMagdex'>>
@@ -26,8 +27,12 @@ export interface MagdexService {
   setEnabled: (enabled: boolean) => void
   /** The search source, or null while off. */
   source: () => Source | null
+  /** Its films and series for Explore, or null while off. */
+  browser: () => TitleBrowser | null
   /** The status check; null while off. */
   check: () => Promise<CheckResult | null>
+  /** Explore's status check; null while off. */
+  checkTitles: () => Promise<CheckResult | null>
   resources: () => Promise<DebugResource[]>
   /** Stops the index for good, giving up after `closeTimeoutMs` so shutdown is never held up. */
   close: () => Promise<void>
@@ -130,7 +135,7 @@ export function createMagdexService ({
     try {
       const { openMagdex } = await load()
       if (!wanted) return
-      const index = await openMagdex({ dataDir })
+      const index = await openMagdex({ dataDir, titles: true })
       running = index
       index.failed.catch((err: unknown) => { queue = queue.then(async () => { if (running === index) await failed(err) }) })
       logger.info('magdex.started')
@@ -160,6 +165,15 @@ export function createMagdexService ({
     check: () => new Promise(resolve => { ready(); resolve() }),
   }
 
+  // A source's errors are shown with its name; Explore's stand alone
+  const browser = createMagdexBrowser(() => {
+    try {
+      return ready()
+    } catch (err) {
+      throw new SourceError(`${BUILT_IN_INDEX}: ${(err as Error).message}`)
+    }
+  })
+
   return {
     setEnabled (enabled) {
       if (closed || enabled === wanted) return
@@ -177,6 +191,17 @@ export function createMagdexService ({
       onChange()
     },
     source: () => wanted ? source : null,
+    browser: () => wanted ? browser : null,
+    async checkTitles () {
+      if (!wanted) return null
+      // Why it isn't running is the index's own check to say
+      const titles = running && (await running.status()).titles
+      if (!titles) return { level: 'unknown', value: 'Waiting for the built-in index' }
+      if (titles.error) return { level: 'warn', message: `IMDb's list of films and series couldn't be fetched: ${titles.error}. It is tried again within the hour.` }
+      if (!titles.known) return { level: 'ok', value: 'Fetching films and series' }
+      if (titles.matched < 1) return { level: 'ok', value: `Looking for films and series: ${Math.floor(titles.matched * 100)}%` }
+      return { level: 'ok', value: 'Built-in index' }
+    },
     async check () {
       if (!wanted) return null
       if (failure) return { level: 'error', value: 'Failed', message: failure, action: { label: 'Open Sources', href: '/settings#sources' } }

@@ -134,7 +134,7 @@ export const BUILT_IN_INDEX = 'Built-in index'
 
 export const SETTINGS: readonly SettingDef[] = [
   // Sources
-  { key: 'magdex.enabled', section: 'sources', scope: 'server', type: 'toggle', label: BUILT_IN_INDEX, group: 'Search', help: 'Finds torrents by itself on the BitTorrent DHT. It starts empty, takes days to fill, and uses the network and disk all the time.', env: ['MAGDEX_ENABLED'], default: false },
+  { key: 'magdex.enabled', section: 'sources', scope: 'server', type: 'toggle', label: BUILT_IN_INDEX, group: 'Search', help: 'Finds torrents by itself on the BitTorrent DHT. It starts empty, takes days to fill, and uses the network and disk all the time. For Explore it downloads IMDb’s lists of films and series (about 800 MB) every month; those are for personal, non-commercial use.', env: ['MAGDEX_ENABLED'], default: false },
   {
     key: 'sources',
     section: 'sources',
@@ -200,7 +200,7 @@ export const SETTINGS: readonly SettingDef[] = [
     type: 'url',
     label: 'BitMagnet URL',
     group: 'Explore',
-    help: 'Used by Explore. Leave blank to look for BitMagnet among your Torznab sources.',
+    help: 'Used by Explore while the built-in index is off. Leave blank to look for BitMagnet among your Torznab sources.',
     env: ['BITMAGNET_URL'],
     default: '',
     optional: true,

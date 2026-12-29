@@ -14,8 +14,8 @@ export type { SourceConfig, SourceType } from './sources.ts'
 export { createSearch, decodeEntities } from './search.ts'
 export type { Search, SearchResponse, SearchResult, SourceReport } from './search.ts'
 export { resolveLink } from './links.ts'
-export { TITLE_SEARCH_LIMIT, TYPES, createBitmagnetBrowser, groupTitles, isContentType, parseSearchResponse, toRelease, toTitle } from './bitmagnet.ts'
+export { TITLE_SEARCH_LIMIT, TYPES, createBitmagnetBrowser, groupTitles, isContentType, parseSearchResponse, toRelease, toTile, toTitle } from './bitmagnet.ts'
 export type {
-  BitmagnetBrowser, BitmagnetItem, BrowseOptions, ContentType, ExploreRelease, ExploreTitle, ExploreTitleInfo,
+  TitleBrowser, BitmagnetItem, BrowseOptions, ContentType, ExploreRelease, ExploreTitle, ExploreTitleInfo,
   FacetCount, FacetFilter, Facets, LatestRelease, TitleQuery, TitleReleases,
 } from './bitmagnet.ts'

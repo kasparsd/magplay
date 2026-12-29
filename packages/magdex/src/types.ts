@@ -1,6 +1,8 @@
 // Types shared by the store, the crawler and the HTTP API.
 
 /** An info hash: 40 lowercase hex characters. */
+import type { TitleType } from 'title-matcher'
+
 export type Hash = string
 
 /** As estimated by a DHT scrape or reported by an import. */
@@ -72,3 +74,47 @@ export type Found =
 export const isHash = (s: string): boolean => /^[0-9a-f]{40}$/.test(s)
 
 export const now = (): number => Math.floor(Date.now() / 1000)
+
+export interface Title {
+  /** Such as `tt0133093`. */
+  imdb: string
+  type: TitleType
+  title: string
+  year: number | null
+  /** Out of 10. */
+  rating: number | null
+  /** Minutes. */
+  runtime: number | null
+  genres: string[]
+  /** Of its most seeded release. */
+  seeders: number
+  releases: number
+}
+
+/** Values within one list widen the result: any of these genres, years or resolutions. An empty list matches everything. */
+export interface TitleFilter {
+  type: TitleType
+  /** IMDb's names, such as `Sci-Fi`. */
+  genres: string[]
+  years: number[]
+  /** Such as `1080p`. */
+  resolutions: string[]
+}
+
+export interface BrowseQuery extends TitleFilter {
+  sort: 'seeders' | 'added'
+  limit: number
+  offset: number
+}
+
+export interface TitlePage {
+  /** Each with a few of its releases, the most seeded first. */
+  items: Array<{ title: Title, top: Torrent[] }>
+  hasMore: boolean
+}
+
+export interface TitleCounts {
+  genres: Array<{ genre: string, count: number }>
+  years: Array<{ year: number, count: number }>
+  resolutions: Array<{ resolution: string, count: number }>
+}

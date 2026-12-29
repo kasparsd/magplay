@@ -122,10 +122,10 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   const subtitles = createSubtitles({ engine, media, input })
   const status = createStatus({ logger: log.child({ component: 'status' }) })
   // Its folder is beside torrents/ and hls/, which are all that eviction and the clear buttons delete
-  const magdex = createMagdexService({ dataDir: path.join(boot.cacheDir, 'magdex'), minFreeBytes: () => current().minFreeBytes, logger: log.child({ component: 'magdex' }), onChange: () => status.invalidate('magdex'), ...(loadMagdex && { load: loadMagdex }) })
+  const magdex = createMagdexService({ dataDir: path.join(boot.cacheDir, 'magdex'), minFreeBytes: () => current().minFreeBytes, logger: log.child({ component: 'magdex' }), onChange: () => { status.invalidate('magdex'); status.invalidate('explore') }, ...(loadMagdex && { load: loadMagdex }) })
   magdex.setEnabled(boot.magdexEnabled)
   const search = createSearchService({ builtIn: magdex.source, sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })
-  const explore = createExplore({ urls: () => current().bitmagnetUrls, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
+  const explore = createExplore({ builtIn: magdex.browser, urls: () => current().bitmagnetUrls, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
   // Whether ffmpeg runs decides server-side conversion; the full image has it, the core image doesn't
   const checkFfmpeg = (): Promise<void> => media.refreshFfmpeg().then(f => { detectedEncoders = f.encoders; status.invalidate('ffmpeg') })
   const ffmpegChecked = checkFfmpeg()
@@ -147,7 +147,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
     if (changed.includes('ffmpegPath') || changed.includes('transcode.encoder')) checkFfmpeg().catch(() => {})
     if (changed.includes('magdex.enabled')) magdex.setEnabled(next.magdexEnabled)
     if (changed.includes('sources') || changed.includes('search.timeoutS') || changed.includes('magdex.enabled')) search.rebuild()
-    if (changed.includes('sources') || changed.includes('explore.bitmagnetUrl')) explore.rebuild()
+    if (changed.includes('sources') || changed.includes('explore.bitmagnetUrl') || changed.includes('magdex.enabled')) explore.rebuild()
     checks.settingsChanged(changed)
   })
 

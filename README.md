@@ -65,7 +65,7 @@ If you want to search by name, set up one indexer (more are optional):
 | Indexer | How it finds torrents | Choose it when |
 |---|---|---|
 | [Prowlarr](https://prowlarr.com/) or [Jackett](https://github.com/Jackett/Jackett) | Searches the sites you add to it. | You want results soon after setup, with little disk use. |
-| [BitMagnet](https://bitmagnet.io/) | Builds its own searchable list from the torrent IDs it sees on the DHT. | You also want **Explore** browsing and no dependence on outside sites. It starts empty, needs a PostgreSQL database that grows to many gigabytes, and is best on an SSD. |
+| [BitMagnet](https://bitmagnet.io/) | Builds its own searchable list from the torrent IDs it sees on the DHT. | You want no dependence on outside sites. It can also fill **Explore**. It starts empty, needs a PostgreSQL database that grows to many gigabytes, and is best on an SSD. |
 
 You don't need to open any ports on your router. Forwarding the torrent port (`6881`) lets more peers connect to you. Never expose the web page to the internet, because magplay has no login.
 
@@ -241,7 +241,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `PROWLARR_INDEXERS` | `-2` | Comma-separated Prowlarr indexer ids; `-2` is every torrent indexer |
 | `SEARCH_TIMEOUT_S` | `30` | Per-source search timeout (also Explore's) |
 | `MAGDEX_ENABLED` | `false` | Built-in DHT index as one more search source, kept in `<CACHE_DIR>/magdex`. The repository's `compose.yml` turns it on. |
-| `BITMAGNET_URL` | from `TORZNAB_URL` | BitMagnet's address, for Explore (its GraphQL API). Found automatically among the Torznab sources at `/torznab/api` by asking each one, so magdex isn't mistaken for it; without BitMagnet, Explore says so. |
+| `BITMAGNET_URL` | from `TORZNAB_URL` | BitMagnet's address, for Explore while the built-in index is off (its GraphQL API). Found automatically among the Torznab sources at `/torznab/api` by asking each one, so magdex isn't mistaken for it; without BitMagnet, Explore says so. |
 | `LOG_LEVEL` | `info` | Structured stdout/Debug capture level: `debug`, `info`, `warn`, `error`, `silent`; restart required |
 | `METRICS_ENABLED` | `false` | Enable the separate private Prometheus listener |
 | `METRICS_HOST`, `METRICS_PORT` | `127.0.0.1`, `9091` | Management bind address/port; explicit internal-network bind needed for a container scraper |
@@ -392,7 +392,7 @@ downloadable; browser audio-only playback is not implemented.
 - **A slow tracker behind Jackett `all` or Prowlarr delays that whole source**,
   because they wait for all their indexers. magplay cuts the source off at
   `SEARCH_TIMEOUT_S` and shows the others.
-- **Explore relies on BitMagnet's classification.** Releases it didn't match to TMDB have no metadata and only appear in "Just added". The **Show adult content in Explore** setting defaults to off and applies to Explore/title pages only; source search results are not filtered. Adult Explore content is hidden using BitMagnet's own classification. Facet counts for large categories take tens of seconds the first time; combining several filters can take ~20 s.
+- **Explore shows what could be matched.** With the built-in index, titles, years, genres and ratings come from IMDb's data files, which the server downloads every month (about 800 MB, for personal, non-commercial use); there are no descriptions. Otherwise they are BitMagnet's. Releases that match no title have no metadata and only appear in "Just added". The **Show adult content in Explore** setting defaults to off and applies to Explore/title pages only; source search results are not filtered. Adult Explore content is hidden using the index's own classification. Facet counts for large categories take tens of seconds the first time; combining several filters can take ~20 s.
 - **No auth** by design. Only expose it on a private network (WireGuard).
 
 ## Troubleshooting

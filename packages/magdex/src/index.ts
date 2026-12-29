@@ -5,14 +5,18 @@ import { banned, classify, refine } from './classify.ts'
 import { startCrawler } from './crawler.ts'
 import type { CrawlerStats } from './crawler.ts'
 import { importFiles, importTsv } from './import.ts'
+import { IMDB_URL } from 'title-matcher'
 import { openIndex } from './index-client.ts'
 import { Store } from './store.ts'
 import { now } from './types.ts'
 import { contentsOf, searchable } from './text.ts'
-import type { Found, Hash, NewTorrent, SearchPage, SearchQuery, Torrent } from './types.ts'
+import { startTitleUpdater } from './title-updater.ts'
+import type { TitleStatus } from './title-updater.ts'
+import type { BrowseQuery, Found, Hash, NewTorrent, SearchPage, SearchQuery, Title, TitleCounts, TitleFilter, TitlePage, Torrent } from './types.ts'
 import { createWriter } from './writer.ts'
 
-export type { Contents, Hash, SearchPage, SearchQuery, Swarm, Torrent } from './types.ts'
+export type { TitleStatus } from './title-updater.ts'
+export type { BrowseQuery, Contents, Hash, SearchPage, SearchQuery, Swarm, Title, TitleCounts, TitleFilter, TitlePage, Torrent } from './types.ts'
 
 export interface MagdexOptions {
   /** Created when missing; holds index.db. */
@@ -22,18 +26,34 @@ export interface MagdexOptions {
   /** False only answers searches. */
   crawl?: boolean
   packetsPerSecond?: number
+  /** Fetches the films and series of IMDb's files every month, for `browse` and the others. They are for personal, non-commercial use. */
+  titles?: boolean
+  /** The folder they are in, when it isn't IMDb's. */
+  titlesUrl?: string
 }
 
 export interface MagdexStatus {
   torrents: number
   /** Null when not crawling. `blocked`: torrents refused by the safety filter. */
   crawler: (CrawlerStats & { blocked: number }) | null
+  /** Null without the `titles` option. */
+  titles: TitleStatus | null
 }
 
 export interface Magdex {
   search: (q: SearchQuery) => Promise<SearchPage>
   get: (hash: Hash) => Promise<Torrent | null>
   status: () => Promise<MagdexStatus>
+  /** Whether any torrent is known to be a film or series, so there is something to browse. */
+  hasTitles: () => Promise<boolean>
+  /** A page of films or series that have releases. */
+  browse: (q: BrowseQuery) => Promise<TitlePage>
+  /** How many titles each genre, year and resolution has under the other filters. */
+  titleCounts: (filter: TitleFilter) => Promise<TitleCounts>
+  /** A title with its `limit` most seeded releases; null when it isn't known. */
+  title: (imdb: string, limit: number) => Promise<{ title: Title, releases: Torrent[] } | null>
+  /** The newest torrents of a Newznab category, each with its title when known. */
+  latest: (category: number, limit: number) => Promise<Array<{ torrent: Torrent, title: Title | null }>>
   /** Counts the seeders of these again, in the background. */
   refresh: (hashes: Hash[]) => void
   /** Rejects when the index or the crawler stops working. */
@@ -81,7 +101,7 @@ export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<Magd
   }
 }
 
-export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150 }: MagdexOptions): Promise<Magdex> {
+export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, titles = false, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
   const index = await openIndex(indexFile(dataDir), cacheMb)
   const writer = createWriter(index)
   let blocked = 0
@@ -97,6 +117,8 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
     })
     : null
 
+  const updater = titles ? startTitleUpdater(index, titlesUrl) : null
+
   // `done` also resolves, after a stop, which is no failure
   const crawlerFailed = new Promise<never>((_resolve, reject) => { crawler?.done.catch(reject) })
   const failed = Promise.race([index.failed, writer.failed, crawlerFailed])
@@ -105,11 +127,16 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
   return {
     search: async q => await index.search(q),
     get: async hash => await index.get(hash),
-    status: async () => ({ torrents: await index.count(), crawler: crawler && { ...crawler.stats, blocked } }),
+    status: async () => ({ torrents: await index.count(), crawler: crawler && { ...crawler.stats, blocked }, titles: updater && updater.status() }),
+    hasTitles: async () => await index.hasTitles(),
+    browse: async q => await index.browse(q),
+    titleCounts: async filter => await index.titleCounts(filter),
+    title: async (imdb, limit) => await index.title(imdb, limit),
+    latest: async (category, limit) => await index.latest(category, limit),
     refresh: hashes => crawler?.refresh(hashes),
     failed,
     async close () {
-      await crawler?.stop()
+      await Promise.all([crawler?.stop(), updater?.stop()])
       try {
         await writer.close()
       } finally {

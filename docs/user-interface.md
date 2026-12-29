@@ -27,9 +27,9 @@ One person (or a household) on a trusted local network, on a laptop, phone or TV
 
 ### Discovery types
 
-Explore offers Movies and TV, Music and Audiobooks, Books and Comics, Games and Software, Adult and Uncategorized. BitMagnet supplies the classification. `content.showAdult` defaults to false and excludes classified adult Explore/title releases; requesting the Adult type while disabled returns a readable refusal. It does not filter generic Torznab/Prowlarr search results. The setting is labeled “Show adult content in Explore” and its help explicitly states that source search results are unaffected.
+Explore offers Movies and TV, Music and Audiobooks, Books and Comics, Games and Software, Adult and Uncategorized. The built-in index, or BitMagnet while that is off, supplies the classification. `content.showAdult` defaults to false and excludes classified adult Explore/title releases; requesting the Adult type while disabled returns a readable refusal. It does not filter generic Torznab/Prowlarr search results. The setting is labeled “Show adult content in Explore” and its help explicitly states that source search results are unaffected.
 
-Explore maps BitMagnet types as follows: Movies (`movie`), TV (`tv_show`), Music (`music`), Audiobooks (`audiobook`), Books (`ebook`), Comics (`comic`), Games (`game`), Software (`software`), Adult (`xxx`) and Uncategorized (`unknown`). Search uses Torznab categories All, Movies (`2000`), TV (`5000`), Audio (`3000`), Software (`4000`), Books (`7000`) and Other (`8000`).
+Explore's types are named as in BitMagnet, and the built-in index maps them to its Newznab categories: Movies (`movie`), TV (`tv_show`), Music (`music`), Audiobooks (`audiobook`), Books (`ebook`), Comics (`comic`), Games (`game`), Software (`software`), Adult (`xxx`) and Uncategorized (`unknown`). Search uses Torznab categories All, Movies (`2000`), TV (`5000`), Audio (`3000`), Software (`4000`), Books (`7000`) and Other (`8000`).
 
 ### Home page and watch history
 

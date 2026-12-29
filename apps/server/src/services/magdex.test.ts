@@ -36,7 +36,12 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
         return {
           search: q => { queries.push(q); return search(q) },
           get: () => Promise.resolve(null),
-          status: () => Promise.resolve({ torrents: 1234, crawler: null }),
+          status: () => Promise.resolve({ torrents: 1234, crawler: null, titles: null }),
+          hasTitles: () => Promise.resolve(false),
+          browse: () => Promise.resolve({ items: [], hasMore: false }),
+          titleCounts: () => Promise.resolve({ genres: [], years: [], resolutions: [] }),
+          title: () => Promise.resolve(null),
+          latest: () => Promise.resolve([]),
           refresh: hashes => { refreshed.push(hashes) },
           failed: new Promise<never>((_resolve, reject) => { fail = reject }),
           async close () {

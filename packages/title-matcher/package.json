@@ -1,0 +1,14 @@
+{
+  "name": "title-matcher",
+  "version": "0.0.0",
+  "description": "Tells which film or series a release name is, with a small network and no network requests",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

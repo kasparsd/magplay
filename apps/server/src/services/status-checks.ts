@@ -43,7 +43,7 @@ export interface StatusChecksOptions {
   /** In-memory caches (count used and limit), listed under Debug after the busy slots. */
   caches?: () => DebugResource[]
   /** The built-in index, when the app has one. */
-  magdex?: Pick<MagdexService, 'check' | 'resources'>
+  magdex?: Pick<MagdexService, 'check' | 'checkTitles' | 'resources'>
 }
 
 export interface StatusChecks {
@@ -84,9 +84,11 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     label: 'Explore',
     ttl: 60_000,
     async run (signal) {
+      const builtIn = await magdex?.checkTitles()
+      if (builtIn) return builtIn
       const { bitmagnetUrls } = config()
       const found = await findBitmagnet(bitmagnetUrls, url => createBitmagnetBrowser({ url }), signal)
-      if (!found) return { level: 'warn', message: 'Explore needs BitMagnet’s address.', action: { label: 'Set it', href: '/settings#sources' } }
+      if (!found) return { level: 'warn', message: 'Explore needs the built-in index, or BitMagnet’s address.', action: { label: 'Open Sources', href: '/settings#sources' } }
       return { level: 'ok', value: 'BitMagnet GraphQL' }
     },
   })
@@ -168,7 +170,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     diskSnapshot: () => latestDisk,
     settingsChanged (changed) {
       if (changed.includes('sources') || changed.includes('magdex.enabled')) registerSourceChecks()
-      if (changed.includes('explore.bitmagnetUrl') || changed.includes('sources')) status.invalidate('explore')
+      if (changed.includes('explore.bitmagnetUrl') || changed.includes('sources') || changed.includes('magdex.enabled')) status.invalidate('explore')
       if (changed.some(key => key.startsWith('cache.'))) status.invalidate('disk')
       if (changed.includes('ffmpegPath')) status.invalidate('ffmpeg')
     },

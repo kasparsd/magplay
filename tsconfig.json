@@ -29,6 +29,9 @@
       "path": "packages/playback"
     },
     {
+      "path": "packages/title-matcher"
+    },
+    {
       "path": "packages/magdex"
     },
     {

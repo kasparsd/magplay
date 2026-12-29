@@ -50,7 +50,7 @@ Nothing is backed up before an upgrade. A failed step rolls back; going back to 
 
 ## Not included
 
-TMDB matching (titles, posters, genres, ratings), GraphQL, tags, a web UI, a queue. madplay's Explore page uses BitMagnet's GraphQL for titles and genres, so it keeps needing BitMagnet until that is decided (see Open).
+TMDB (posters, descriptions), GraphQL, tags, a web UI, a queue. Films and series for Explore come from IMDb's files instead: see [the plan](magdex-explore.md).
 
 ## API
 
@@ -104,6 +104,5 @@ Decided 2026-12-29: magplay can run magdex in its own process as one more search
 
 ## Open
 
-- File names of the 6.4M torrents already on the NAS: import them from BitMagnet's `torrent_files` before BitMagnet goes. Its lists stop at 50 files, which leaves out about 9% of the torrents with several files.
-- Explore: drop it without BitMagnet, or browse by parsed title, year and resolution without TMDB, or add optional TMDB lookups.
-- Running it on the NAS, and when to stop BitMagnet.
+- When to delete BitMagnet from the NAS (the owner confirms).
+- Searches sometimes pause for a second or more on the NAS, rarely for ten. Writes and searches share one thread; unproven, but the likely cause.

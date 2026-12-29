@@ -1,8 +1,8 @@
 import { noopLogger, noopMetrics, observeJob } from '@magplay/observability'
 import type { Logger, Metrics } from '@magplay/observability'
-// Explore: BitMagnet's browser behind a short cache, with its query parameters checked.
+// Explore: the built-in index's titles, or BitMagnet's when that is off, behind a short cache and with the query parameters checked.
 import { NotBitmagnet, SearchTimeout, createBitmagnetBrowser, isContentType } from '@magplay/indexers'
-import type { BitmagnetBrowser, BrowseOptions, ContentType, FacetFilter } from '@magplay/indexers'
+import type { TitleBrowser, BrowseOptions, ContentType, FacetFilter } from '@magplay/indexers'
 import type { ExploreFacets, ExploreResponse, LatestRelease, TitleResponse } from '@magplay/api-contract'
 import { HttpError } from '../http/errors.ts'
 
@@ -11,6 +11,8 @@ const FACETS_TIMEOUT_MS = 120_000
 const CACHE_LIMIT = 200
 
 export interface ExploreOptions {
+  /** The built-in index, which is used whenever it is on; null while off. */
+  builtIn?: () => TitleBrowser | null
   logger?: Logger
   metrics?: Metrics
   /** Where BitMagnet may be, read when the service is (re)built; the first that answers as BitMagnet is used. */
@@ -19,7 +21,7 @@ export interface ExploreOptions {
   /** Whether adult content may be browsed. */
   showAdult?: () => boolean
   /** Replaceable for tests. */
-  createBrowser?: (url: string) => BitmagnetBrowser
+  createBrowser?: (url: string) => TitleBrowser
 }
 
 export type ExploreParams = Required<Pick<BrowseOptions, 'type' | 'sort' | 'page'>> & Omit<FacetFilter, 'type'>
@@ -31,9 +33,9 @@ export interface Explore {
   facets: (params: ExploreParams) => Promise<ExploreFacets>
   latest: (params: ExploreParams) => Promise<LatestRelease[]>
   title: (type: string, source: string, id: string, query: URLSearchParams) => Promise<TitleResponse>
-  /** Rebuilds the browser after BitMagnet's address changed, clearing the cache and warming the counts again. */
+  /** Starts over after the built-in index was switched or BitMagnet's address changed, clearing the cache and warming the counts again. */
   rebuild: () => void
-  /** Counts for the unfiltered tabs take a while on a big index, so start them early. */
+  /** BitMagnet's counts for the unfiltered tabs take a while on a big index, so start them early. */
   warm: () => void
   /** Cached answers, for the Debug page. */
   cacheStats: () => { used: number, limit: number }
@@ -50,10 +52,10 @@ function list<T extends string | number> (value: string | null, parse: (value: s
   return (parsed as T[]).sort()
 }
 
-const unavailable = (): HttpError => new HttpError(404, 'Explore needs BitMagnet. Set its address in Settings → Sources.')
+const unavailable = (): HttpError => new HttpError(404, 'Explore needs the built-in index. Turn it on in Settings → Sources, or enter BitMagnet\'s address there.')
 
 /** The first address that answers as BitMagnet, or null when none is. Throws when one that may be couldn't be reached. */
-export async function findBitmagnet<T extends Pick<BitmagnetBrowser, 'check'>> (urls: readonly string[], createBrowser: (url: string) => T, signal: AbortSignal): Promise<T | null> {
+export async function findBitmagnet<T extends Pick<TitleBrowser, 'check'>> (urls: readonly string[], createBrowser: (url: string) => T, signal: AbortSignal): Promise<T | null> {
   const checks = urls.map(async url => {
     const browser = createBrowser(url)
     await browser.check({ signal })
@@ -68,10 +70,10 @@ export async function findBitmagnet<T extends Pick<BitmagnetBrowser, 'check'>> (
   }
 }
 
-export function createExplore ({ urls, timeoutMs, logger = noopLogger, metrics = noopMetrics, showAdult, createBrowser = u => createBitmagnetBrowser({ url: u, showAdult: showAdult ?? (() => false) }) }: ExploreOptions): Explore {
+export function createExplore ({ builtIn = () => null, urls, timeoutMs, logger = noopLogger, metrics = noopMetrics, showAdult, createBrowser = u => createBitmagnetBrowser({ url: u, showAdult: showAdult ?? (() => false) }) }: ExploreOptions): Explore {
   const showAdultFn = showAdult ?? (() => false)
   let candidates: string[] = []
-  let browser: Promise<BitmagnetBrowser> | null = null
+  let browser: Promise<TitleBrowser> | null = null
   // Explore answers are cached briefly: browsing goes back and forth over the same filters
   const cache = new Map<string, { at: number, value: Promise<unknown> }>()
 
@@ -95,7 +97,9 @@ export function createExplore ({ urls, timeoutMs, logger = noopLogger, metrics =
   }
 
   /** BitMagnet, looked for on first use. Only a find is kept, so one that starts later is still found. */
-  function ready (): Promise<BitmagnetBrowser> {
+  function ready (): Promise<TitleBrowser> {
+    const index = builtIn()
+    if (index) return Promise.resolve(index)
     if (browser) return browser
     const search = findBitmagnet(candidates, createBrowser, AbortSignal.timeout(timeoutMs())).then(found => {
       if (!found) throw unavailable()
@@ -115,7 +119,7 @@ export function createExplore ({ urls, timeoutMs, logger = noopLogger, metrics =
   }
 
   function warm (): void {
-    if (!candidates.length) return
+    if (builtIn() || !candidates.length) return
     for (const type of ['movie', 'tv_show'] as const) {
       loadFacets({ type }).catch(() => {})
     }
@@ -123,7 +127,7 @@ export function createExplore ({ urls, timeoutMs, logger = noopLogger, metrics =
 
   return {
     params (query) {
-      if (!candidates.length) throw unavailable()
+      if (!builtIn() && !candidates.length) throw unavailable()
       const type = query.get('type') || 'movie'
       if (!isContentType(type)) throw new HttpError(400, 'type must be a known content type')
       if (type === 'xxx' && !showAdultFn()) throw new HttpError(403, 'Adult content is disabled in Settings')

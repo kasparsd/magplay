@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Store, migrate } from './store.ts'
-import type { SearchQuery, Torrent } from './types.ts'
+import type { ImdbTitle } from 'title-matcher'
+import type { BrowseQuery, SearchQuery, Torrent } from './types.ts'
 
 let dir: string
 let file: string
@@ -221,11 +222,12 @@ test('versions that cannot be opened are refused', () => {
 })
 
 test('migrations run once each, and a failed one changes nothing', () => {
-  store.insert([torrent(1, 'film')])
-  const db = new DatabaseSync(file)
+  const db = new DatabaseSync(':memory:')
   const version = (): unknown => db.prepare('PRAGMA user_version').get()!.user_version
   const steps = ['ALTER TABLE torrents ADD COLUMN one INTEGER', 'ALTER TABLE torrents ADD COLUMN two INTEGER NOT NULL DEFAULT 7']
+  migrate(db, [])
   const start = Number(version())
+  db.exec("INSERT INTO torrents (hash, size, files, category, added, checked, entries, name) VALUES (x'00', 1, 1, 2000, 1, 0, 0, 'film')")
   migrate(db, steps.slice(0, 1))
   assert.throws(() => migrate(db, [steps[0]!, steps[1]!, 'nonsense']), /syntax error/)
   assert.equal(version(), start + 1)
@@ -302,4 +304,70 @@ test('contents and a v2 hash are kept', () => {
   const t: Torrent = { ...torrent(1, 'x'), contents: { videos: 3, largestVideo: 2 ** 40, subtitles: false, programs: true }, hashV2: hash(1).padEnd(64, 'a') }
   store.insert([t])
   assert.deepEqual(store.get(hash(1)), t)
+})
+
+const title = (id: number, name: string, rest: Partial<ImdbTitle> = {}): ImdbTitle =>
+  ({ imdb: `tt${String(id).padStart(7, '0')}`, type: 'movie', title: name, original: name, aliases: [], year: 1999, runtime: 100, rating: 7, votes: 100_000, genres: ['Drama'], ...rest })
+const filter: BrowseQuery = { type: 'movie', genres: [], years: [], resolutions: [], sort: 'seeders', limit: 10, offset: 0 }
+const browsed = (rest: Partial<BrowseQuery> = {}): string[] => store.browse({ ...filter, ...rest }).items.map(item => item.title.title)
+const linkAll = (): void => { while (store.linkTitles(5)?.linked) { /* the next slice */ } }
+
+test('new and old torrents get a title, and titles their releases', () => {
+  store.insert([torrent(1, 'The.Matrix.1999.1080p.BluRay.x264', 2000, 5), torrent(2, 'Unrelated.Thing.2003.720p.x264', 2000, 9)])
+  assert.equal(store.linkTitles(5), null)
+  store.addTitles([title(133093, 'The Matrix', { genres: ['Action', 'Sci-Fi'], rating: 8.7 }), title(2, 'Dark City', { year: 1998 }), title(3, 'Lost', { type: 'tv_show', year: 2004 })])
+  assert.equal(store.hasTitles(), false)
+  store.titlesFetched(1000)
+  assert.deepEqual(store.titleState(), { fetched: 1000, count: 3, linked: 0 })
+  linkAll()
+  assert.deepEqual(store.titleState(), { fetched: 1000, count: 3, linked: null })
+  assert.equal(store.hasTitles(), true)
+
+  store.insert([
+    torrent(3, 'The.Matrix.1999.2160p.UHD.BluRay.x265', 2000, 20),
+    torrent(4, 'Dark City (1998) [1080p]', 2000, 7),
+    torrent(5, 'Lost.S01E02.720p.HDTV.x264', 5000, 50),
+    torrent(6, 'The Matrix 1999 soundtrack 1080p', 3000, 90),
+    torrent(7, 'renamed film {imdb-tt0000002}', 2000, 1),
+  ])
+  assert.deepEqual(browsed(), ['The Matrix', 'Dark City'])
+  assert.deepEqual(browsed({ sort: 'added' }), ['Dark City', 'The Matrix'])
+  assert.deepEqual(browsed({ type: 'tv_show' }), ['Lost'])
+  assert.deepEqual(browsed({ limit: 1, offset: 1 }), ['Dark City'])
+  assert.equal(store.browse({ ...filter, limit: 1 }).hasMore, true)
+  assert.deepEqual(browsed({ genres: ['Sci-Fi', 'Western'] }), ['The Matrix'])
+  assert.deepEqual(browsed({ genres: ['Western'] }), [])
+  assert.deepEqual(browsed({ years: [1998, 2004] }), ['Dark City'])
+  assert.deepEqual(browsed({ resolutions: ['2160p'] }), ['The Matrix'])
+  assert.deepEqual(browsed({ resolutions: ['1p'] }), [])
+
+  const matrix = store.title('tt0133093', 10)!
+  assert.deepEqual(numbers(matrix.releases), [3, 1])
+  assert.deepEqual(matrix.title, { imdb: 'tt0133093', type: 'movie', title: 'The Matrix', year: 1999, rating: 8.7, runtime: 100, genres: ['Action', 'Sci-Fi'], seeders: 20, releases: 2 })
+  assert.equal(store.title('tt0000009', 10), null)
+  assert.equal(store.title('nonsense', 10), null)
+  assert.deepEqual(store.latest(2000, 2).map(x => [numbers([x.torrent])[0], x.title?.title]), [[7, 'Dark City'], [4, 'Dark City']])
+})
+
+test('counts leave out their own filter', () => {
+  store.addTitles([title(1, 'First Film', { genres: ['Drama'] }), title(2, 'Second Film', { genres: ['Drama', 'War'], year: 2001 }), title(3, 'Never Shared')])
+  store.insert([torrent(1, 'First.Film.1999.1080p.x264'), torrent(2, 'Second.Film.2001.720p.x264')])
+  assert.deepEqual(store.titleCounts({ type: 'movie', genres: ['War'], years: [], resolutions: [] }), {
+    genres: [{ genre: 'Drama', count: 2 }, { genre: 'War', count: 1 }],
+    years: [{ year: 2001, count: 1 }],
+    resolutions: [{ resolution: '720p', count: 1 }],
+  })
+})
+
+test('seeders of a title follow its releases, and a refresh keeps them', () => {
+  store.addTitles([title(1, 'First Film')])
+  store.insert([torrent(1, 'First.Film.1999.1080p.x264', 2000, 30), torrent(2, 'First.Film.1999.720p.x264', 2000, 8)])
+  const seeders = (): number => store.title('tt0000001', 1)!.title.seeders
+  assert.equal(seeders(), 30)
+  store.updateCounts([{ hash: hash(1), swarm: { seeders: 2, leechers: 0 } }])
+  assert.equal(seeders(), 8)
+  store.addTitles([title(1, 'First Film', { rating: 9 })])
+  store.titlesFetched(5)
+  linkAll()
+  assert.deepEqual([store.title('tt0000001', 1)!.title.rating, seeders(), store.title('tt0000001', 1)!.title.releases], [9, 8, 2])
 })

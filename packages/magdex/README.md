@@ -17,6 +17,7 @@ await magdex.close()
 - `hashV2` is set for torrents that only exist in BitTorrent v2. They need a `btmh` magnet and a client that supports v2.
 - `refresh(hashes)` counts seeders again in the background. Call it for results you show whose `checked` is old; nothing else keeps counts fresh.
 - `failed` rejects when the index or the crawler stops working. Call `close()` then.
+- With `titles: true` it downloads [IMDb's data files](https://developer.imdb.com/non-commercial-datasets/) every 30 days (about 800 MB, never written to disk; for personal, non-commercial use) and finds the film or series of each torrent with [`title-matcher`](../title-matcher/README.md), in the background. `browse`, `titleCounts`, `title` and `latest` then list them, and `status().titles` says how far it is.
 - `importBitmagnet({ dataDir }, stream)` and `importBitmagnetFiles({ dataDir }, stream)` read BitMagnet exports and block while they run.
 
 SQLite runs in a worker thread. The crawler runs on the calling thread and uses a few percent of a core.

@@ -4,8 +4,9 @@ FROM alpine:3.24
 RUN apk add --no-cache nodejs && adduser -u 1000 -D magdex && mkdir /data && chown magdex:magdex /data
 WORKDIR /app
 COPY packages/magdex ./packages/magdex
+COPY packages/title-matcher ./packages/title-matcher
 COPY apps/magdex ./apps/magdex
-RUN mkdir node_modules .compile-cache && ln -s ../packages/magdex node_modules/magdex && chown magdex:magdex .compile-cache
+RUN mkdir node_modules .compile-cache && ln -s ../packages/magdex node_modules/magdex && ln -s ../packages/title-matcher node_modules/title-matcher && chown magdex:magdex .compile-cache
 USER magdex
 # Keeps the code without its types, so Node's type stripper isn't loaded and its memory is saved: see the main Dockerfile.
 ENV NODE_COMPILE_CACHE=/app/.compile-cache
