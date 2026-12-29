@@ -91,6 +91,21 @@ test('HLS remux keeps audio and video aligned without edit lists, from the start
   }
 })
 
+test('a source’s chapters add no track to the stream, which Safari would fail to decode', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-chapters-'))
+  try {
+    const chapters = path.join(dir, 'chapters.txt')
+    await fs.writeFile(chapters, ';FFMETADATA1\n' + [0, 3000].map(at => `[CHAPTER]\nTIMEBASE=1/1000\nSTART=${at}\nEND=${at + 3000}\ntitle=Part\n`).join(''))
+    const source = path.join(dir, 'chapters.mkv')
+    await exec('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24', '-f', 'lavfi', '-i', 'sine=sample_rate=48000', '-i', chapters,
+      '-map', '0', '-map', '1', '-map_chapters', '2', '-t', '6', '-c:v', 'libx264', '-g', '48', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', source])
+    const { init } = await remuxed(dir, source, 0)
+    expect(init.toString('latin1').split('trak').length - 1).toBe(2)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
 /** Direct child box of this range, not nested ones. */
 function childBox (buf: Buffer, start: number, end: number, type: string): { off: number, size: number } | null {
   for (let off = start; off + 8 <= end;) {

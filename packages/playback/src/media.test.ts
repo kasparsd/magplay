@@ -98,6 +98,8 @@ test('HLS runs keep track start offsets in fragment timestamps, never in edit li
   const value = (args: string[], key: string) => args[args.indexOf(key) + 1]
   // Converted audio must start where copied video does: the keyframe the seek lands on, not a later trim
   assert.deepEqual(resumed.slice(resumed.indexOf('-noaccurate_seek'), resumed.indexOf('-i') + 1), ['-noaccurate_seek', '-ss', '36.5', '-i'])
+  // Chapters would become a text track, which Safari's native HLS fails to decode
+  assert.equal(value(resumed, '-map_chapters'), '-1')
   // Edit lists are ignored by MSE: every start offset is in tfdt
   assert.equal(value(resumed, '-use_editlist'), '0')
   assert.match(value(resumed, '-movflags') ?? '', /frag_discont/)

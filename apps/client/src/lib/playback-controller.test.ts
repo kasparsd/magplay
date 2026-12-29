@@ -476,6 +476,28 @@ test('native HLS follows the playlist’s start, and is sought only if it did no
   }
 })
 
+test('a stream Safari cannot decode is reported as the browser’s failure, not waited on forever', async t => {
+  Object.defineProperty(navigator, 'vendor', { value: 'Apple Computer, Inc.', configurable: true })
+  t.after(() => { Reflect.deleteProperty(navigator, 'vendor') })
+  const { server, video, player } = setup()
+  video.canPlayType = () => 'maybe'
+  video.play = () => Promise.resolve()
+  player.activate()
+  await server.respond('/api/probe/', info)
+  await server.respond('/api/play', { mode: 'remux', reason: 'container', duration: 90, url: '/hls/x/index.m3u8', session: 'x' })
+  await until(player, () => video.src === '/hls/x/index.m3u8')
+  Object.assign(video, { error: { code: 3, message: 'Media failed to decode' } })
+  video.dispatchEvent(new Event('error'))
+  const { phase, problem } = player.getSnapshot()
+  assert.equal(phase, 'error')
+  assert.deepEqual(problem, { title: 'This browser rejected the stream', description: 'Media failed to decode (media error 3)', actions: ['retry', 'release'], step: 'browser' })
+  // Restarting clears the source; a late error from it isn't the new attempt's
+  player.retry()
+  video.dispatchEvent(new Event('error'))
+  assert.equal(player.getSnapshot().phase, 'starting')
+  player.dispose()
+})
+
 test('Start over plays from the beginning and saves that', async () => {
   const history = fakeHistory({ position: 40, duration: 90, completed: false, at: 1 })
   const { server, player } = setup({ history: history.store })
