@@ -1,5 +1,5 @@
 // Small helpers shared by every page: building DOM, formatting, copying.
-import type { ReleaseFormat } from '@magplay/api-contract'
+import type { ReleaseFormat, StatusLevel } from '@magplay/api-contract'
 import { formatBytes } from './format.ts'
 import { playbackBadge } from './playback-badge.ts'
 
@@ -224,6 +224,35 @@ export function setError (node: HTMLElement, { title, message, retry }: { title:
   node.setAttribute('role', 'alert') // the one place an alert role is set
   node.append(el('span', {}, el('strong', { textContent: title }), ` ${message}`))
   if (retry) node.append(el('button', { type: 'button', className: 'retry', textContent: 'Try again', onclick: retry }))
+}
+
+export interface Notice {
+  /** The status icon: the status menu's dot, or the spinner while busy. */
+  level: StatusLevel | 'busy'
+  title: string
+  message?: string | undefined
+  /** Buttons and links with class `button`; the main one also `primary`, and comes first. */
+  actions?: HTMLElement[]
+}
+
+/**
+ * The notice card: a status icon, a title, a line of text and actions. Calling it again on the same node updates the
+ * card, and screen readers hear the new text.
+ */
+export function setNotice (node: HTMLElement, { level, title, message, actions = [] }: Notice): void {
+  let text = node.querySelector<HTMLElement>(':scope > .notice-text')
+  if (!text) {
+    text = el('div', { className: 'notice-text' })
+    text.setAttribute('role', 'status')
+    node.replaceChildren(el('span'), text, el('div', { className: 'notice-actions' }))
+    node.className = 'notice'
+    node.tabIndex = -1 // takes focus from an action that goes away
+  }
+  const icon = el('span', { className: level === 'busy' ? 'loading' : `status-dot large lvl-${level}` })
+  icon.setAttribute('aria-hidden', 'true')
+  node.firstElementChild!.replaceWith(icon)
+  fill(text, el('strong', { textContent: title }), message && el('p', { textContent: message }))
+  fill(node.lastElementChild!, ...actions)
 }
 
 /** "dd8255ec…" for a heading or label that would otherwise be a 40-character infohash. */

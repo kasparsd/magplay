@@ -56,7 +56,7 @@ async function startApp (serverEnv = {}) {
     const port = await freePort()
     const origin = `http://127.0.0.1:${port}`
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-      !/^(TORZNAB_|JACKETT_|PROWLARR_|BITMAGNET_|EXTRA_TRACKERS|ALLOW_VIDEO_TRANSCODE)/.test(key)))
+      !/^(TORZNAB_|JACKETT_|PROWLARR_|BITMAGNET_|EXTRA_TRACKERS|ALLOW_VIDEO_TRANSCODE|MAGDEX_)/.test(key)))
     const launch = async () => {
       proc = spawn(process.execPath, ['apps/server/src/main.ts'], {
         cwd: root,
@@ -68,6 +68,7 @@ async function startApp (serverEnv = {}) {
           TORZNAB_URL: `http://127.0.0.1:${indexer.address().port}/feed`,
           EXTRA_TRACKERS: '',
           ALLOW_VIDEO_TRANSCODE: 'false',
+          MAGDEX_ENABLED: 'false',
           DHT_ENABLED: 'false',
           LSD_ENABLED: 'false',
           METADATA_TIMEOUT_S: '5',

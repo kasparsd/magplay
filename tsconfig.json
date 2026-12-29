@@ -29,10 +29,16 @@
       "path": "packages/playback"
     },
     {
+      "path": "packages/magdex"
+    },
+    {
       "path": "apps/server"
     },
     {
       "path": "apps/client"
+    },
+    {
+      "path": "apps/magdex"
     },
     {
       "path": "tests/e2e"

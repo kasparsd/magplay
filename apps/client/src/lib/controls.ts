@@ -26,6 +26,8 @@ export interface ControlContext {
   itemExtras?: (item: ListItem, index: number) => Child[]
   /** list: items from env vars, shown read-only first. */
   locked?: readonly ListItem[]
+  /** list: a card that always comes first and is not one of the items. */
+  first?: HTMLElement
   /** list: with no items at all, show one blank item to fill in (it becomes a change only once edited). */
   startWithOne?: boolean
 }
@@ -192,12 +194,13 @@ function list (def: ListDef, value: unknown, ctx: ControlContext): HTMLElement {
     const lockedItems = ctx.locked ?? []
     if (!lockedItems.length && !own.length) {
       if (!ctx.startWithOne || dismissed) {
-        items.replaceChildren(el('p', { className: 'muted list-empty', textContent: `No ${def.itemLabel}s yet.` }))
+        items.replaceChildren(ctx.first ?? el('p', { className: 'muted list-empty', textContent: `No ${def.itemLabel}s yet.` }))
         return
       }
       own.push(blank())
     }
     items.replaceChildren(
+      ...(ctx.first ? [ctx.first] : []),
       ...lockedItems.map((item, i) => card(item, i, true, () => {})),
       ...own.map((item, i) => card(item, lockedItems.length + i, false, (next, committed = true) => {
         if (next) own[i] = next

@@ -26,7 +26,7 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 - **An external disk** for the container's root directory and temporary extraction, ideally 100 MB/s sequential and 10,000 random IOPS. MikroTik warns against the internal flash, and pulling needs free RAM for extraction.
 - Enough RAM. The container used 54-70 MiB right after starting on the emulated router. [Container memory](resources.md#container-memory) measured peaks of up to about 340 MiB while downloading, streaming or remuxing, in a 384 MiB limit on arm64 Docker. Versions up to 0.5.0 grow with every byte streamed (over 1 GiB on an RB5009, [checkpoint](checkpoints/2026-11-29-stream-memory.md)), so update before setting a limit. The memory RouterOS shows for the container also includes reclaimable file cache. The app manual gives no minimum; plan on a router with 1 GiB.
 - **DNS the container can use.** See [DNS](#dns). Without it the container starts but cannot resolve indexer or tracker names.
-- A reachable indexer. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps, so a router can host its own indexer; that is a second container's RAM on top of the server's ([Enough RAM](#what-the-router-needs)).
+- A reachable indexer, unless the [built-in index](#the-built-in-index) is enough. `.local` source names do not resolve here (no avahi-daemon socket), so use IP addresses or DNS names. RouterOS's app catalog ships [Jackett and Prowlarr](https://manual.mikrotik.com/docs/containers/apps/available-apps) as separate apps, so a router can host its own indexer; that is a second container's RAM on top of the server's ([Enough RAM](#what-the-router-needs)).
 
 ### Which routers can run it
 
@@ -78,9 +78,32 @@ The `/app` menu manages containers from a small YAML, and RouterOS creates the v
 /app/restart magplay
 ```
 
+### Disk space
+
+The app needs a disk: `/app/setup` picks it, and RouterOS puts the image, magplay's `/data` and a swap file of about 1 GiB there. RouterOS's app format has no field for a required size, so nothing checks it at install. Plan for the sum of:
+
+| What | Space |
+| --- | --- |
+| Image and swap file | about 1.2 GiB |
+| Torrent cache | up to `CACHE_MAX_GB`, 50 by default |
+| Built-in index, if you turn it on, in `/data/magdex` | starts empty; 1.14 GB held 6.4 million torrents, and at 30,000 new ones a day it grows by about 2 GB a year |
+
+A smaller disk works: magplay deletes the least recently used torrents to keep `MIN_FREE_GB` (1 by default) free, whatever `CACHE_MAX_GB` says. The index is never deleted to make room. It stops while less than `MIN_FREE_GB` is free and continues once there is space again.
+
+### The built-in index
+
+The image contains magplay's own [torrent index](../packages/magdex/README.md), which needs no separate indexer. It is **off by default**. Turn it on in **Settings → Sources**, or from the prompt magplay shows while no search source is set up. Before you do:
+
+- It starts empty and finds roughly 20 torrents a minute, so add an indexer as well if you want full results in the first weeks.
+- It uses memory, the disk and the network all the time. It sends up to 150 small UDP packets a second to addresses all over the internet, and each address takes an entry in the router's connection tracking until it times out.
+- In a 384 MiB container on a Mac it added about 20–40 MiB, and magplay peaked at 196 MiB while remuxing a video with it on.
+- **It has not been tried on a router yet.** Watch the router's free memory after turning it on.
+
+Leave `MAGDEX_ENABLED` unset on the app: a value there overrides Settings and makes the switch read-only.
+
 ### Cleanup deletes settings
 
-`/app/cleanup` is not a cache cleaner. MikroTik documents it as [removing the app's data, configuration files and image](https://manual.mikrotik.com/docs/cli-reference/app/cleanup/), leaving the app disabled. For magplay that is everything under `/data`: `settings.json` (search sources, BitMagnet's address, limits) and the torrent cache. On an RB5009 (RouterOS 7.25.2) nothing of the app was left on disk afterwards.
+`/app/cleanup` is not a cache cleaner. MikroTik documents it as [removing the app's data, configuration files and image](https://manual.mikrotik.com/docs/cli-reference/app/cleanup/), leaving the app disabled. For magplay that is everything under `/data`: `settings.json` (search sources, BitMagnet's address, limits), the torrent cache and the built-in index. On an RB5009 (RouterOS 7.25.2) nothing of the app was left on disk afterwards.
 
 - To free the space torrents take, use **Settings → Debug → Clear torrent cache** instead. It keeps settings. `CACHE_MAX_GB` and `MIN_FREE_GB` also delete old torrents on their own ([eviction](resources.md#torrent-cache-eviction)).
 - Before running cleanup for another reason, save a copy of `<app-disk>/apps/magplay/data/settings.json`, or note the settings to enter again. The file holds API keys in plain text. Copying it back has not been tried.

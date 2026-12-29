@@ -5,7 +5,7 @@ import type { Logger, Metrics, OperationContext } from '@magplay/observability'
 import { createSearch, createSources, release } from '@magplay/indexers'
 import { asMagnet } from '@magplay/release-info'
 import { readMagnet } from '@magplay/torrent-engine'
-import type { Search, SourceConfig } from '@magplay/indexers'
+import type { Search, Source, SourceConfig } from '@magplay/indexers'
 import type { TorrentEngine } from '@magplay/torrent-engine'
 import type { SearchResponse } from '@magplay/api-contract'
 import { HttpError } from '../http/errors.ts'
@@ -15,10 +15,17 @@ export interface SearchService extends Pick<Search, 'linkFor' | 'linkStats'> {
   rebuild: () => void
 }
 
-export function createSearchService ({ sources, timeoutMs, engine, logger = noopLogger, metrics = noopMetrics }: { logger?: Logger, metrics?: Metrics, sources: () => SourceConfig[], timeoutMs: () => number, engine: Pick<TorrentEngine, 'knownWarning'> }): SearchService {
+export function createSearchService ({ sources, builtIn = () => null, timeoutMs, engine, logger = noopLogger, metrics = noopMetrics }: { logger?: Logger, metrics?: Metrics, sources: () => SourceConfig[], builtIn?: () => Source | null, timeoutMs: () => number, engine: Pick<TorrentEngine, 'knownWarning'> }): SearchService {
   const build = (): Search => {
     const configs = sources()
-    return createSearch(createSources(configs), { timeoutMs: timeoutMs(), logger, metrics, sourceIds: configs.map((c, i) => c.id ?? `source-${i}`) })
+    const list = createSources(configs)
+    const sourceIds = configs.map((c, i) => c.id ?? `source-${i}`)
+    const own = builtIn()
+    if (own) {
+      list.push(own)
+      sourceIds.push('magdex')
+    }
+    return createSearch(list, { timeoutMs: timeoutMs(), logger, metrics, sourceIds })
   }
   let searcher = build()
   return {

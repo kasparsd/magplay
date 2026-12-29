@@ -50,6 +50,23 @@ jobs:
       - if: github.event_name != 'pull_request'
         run: npm run release -- status
 
+  # The standalone index's image is only published from main, so build and start it here first.
+  magdex-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t magdex-server -f apps/magdex/Dockerfile .
+      - name: Start it and ask for its capabilities
+        run: |
+          docker run -d --name magdex -p 3333:3333 -e CRAWL=false magdex-server
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:3333/health
+          curl -fsS 'http://127.0.0.1:3333/torznab/api?t=caps' | grep '<caps>'
+          docker stop magdex
+          test "$(docker inspect -f '{{.State.ExitCode}}' magdex)" = 0
+      - if: failure()
+        run: docker logs magdex
+
   # Memory of the core image next to the one it replaces (docs/resources.md, "Memory check in CI").
   memory:
     runs-on: ubuntu-latest

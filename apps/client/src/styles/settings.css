@@ -122,8 +122,8 @@ body:has(.savebar:not([hidden])) .snacks { bottom: 96px; }
   .settings-section { padding-top: 20px; }
   .row { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
   /* A switch stays on the right of its label, as on desktop */
-  .row:has(button.switch) { grid-template-columns: minmax(0, 1fr) auto; }
-  .row:has(button.switch) > .row-control { justify-self: end; }
+  .row:has(> .row-control > button.switch) { grid-template-columns: minmax(0, 1fr) auto; }
+  .row:has(> .row-control > button.switch) > .row-control { justify-self: end; }
   .list-item .row { padding: 10px 12px; }
   .row.wide { padding: 12px 10px; }
   .row-control { justify-self: start; }

@@ -1,6 +1,6 @@
 // The search page, /?q=…&cat=…&play=…&res=…&size=…&sort=…: results from every source, each linking to its torrent page.
 import './lib/topbar.ts'
-import type { RecentList, RecentResponse, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
+import type { StatusCheck, RecentList, RecentResponse, SearchResponse, SearchResult, SourceReport } from '@magplay/api-contract'
 import { asMagnet } from '@magplay/release-info'
 import { api } from './lib/api.ts'
 import { createCache, sessionStore, takeLatest } from './lib/resource.ts'
@@ -9,7 +9,8 @@ import { filterMenu } from './lib/filter-menu.ts'
 import { applyFilters, isFiltered, parseFilters } from './lib/filters.ts'
 import { NO_FILTERS, releaseFilters } from './lib/release-filters.ts'
 import { watchHistory } from './lib/history.ts'
-import { hasSources } from './lib/search-prompt.ts'
+import { builtInOffer } from './lib/builtin-offer.ts'
+import { emptyIndexNote, hasSources } from './lib/search-prompt.ts'
 import { clearWithUndo } from './lib/undo.ts'
 import { onStatus } from './lib/status-menu.ts'
 import { $, el, episodeLabel, fill, formatClock, formatTimeLeft, releaseRow, rememberSearch, requireElement, setError, setStatus, timeAgo } from './lib/ui.ts'
@@ -38,6 +39,15 @@ const results = $('#results')
 const clear = requireElement('#clear', HTMLButtonElement)
 /** The results on show; null while searching and on the home page. */
 let found: SearchResponse | null = null
+/** The latest status checks. */
+let checks: StatusCheck[] = []
+/** Where having no search source matters now: the home page, or a search that failed. */
+let stuck = false
+const offer = builtInOffer($('#builtin-offer'), () => {
+  const { q, cat } = url.get()
+  // The failed search has something to ask now
+  if (q) runSearch(q, cat).catch(console.error)
+})
 
 // Category asks the sources again; the other filters narrow what they returned
 const category = filterMenu({ name: 'Category', neutral: '', onChange: ([cat = '']) => { changeCategory(cat) } })
@@ -71,7 +81,7 @@ function showResults (): void {
   const shown = applyFilters(items, filters, device())
   const filtered = isFiltered(filters)
   const total = `${items.length} result${items.length === 1 ? '' : 's'}`
-  if (!items.length) setStatus(status, 'Nothing found.', 'empty')
+  if (!items.length) setStatus(status, emptyIndexNote(sources, checks) ?? 'Nothing found.', 'empty')
   else if (!shown.length) setStatus(status, 'No results match these filters.', 'empty')
   else setStatus(status, filtered ? `${shown.length} of ${total}` : total)
   clear.hidden = !filtered || !items.length
@@ -97,6 +107,8 @@ async function runSearch (q: string, cat: string, { restore = false } = {}): Pro
   const key = `search:${q}|${cat}`
   const retry = (): void => { runSearch(q, cat).catch(console.error) }
   found = null
+  stuck = false
+  offer.reset()
   $('#toolbar').hidden = false
   // A magnet link or info hash is one result, never filtered away
   $('#filters').hidden = isMagnet(q)
@@ -115,7 +127,10 @@ async function runSearch (q: string, cat: string, { restore = false } = {}): Pro
     show(data, retry)
     if (restore) try { scrollTo(0, Number(sessionStorage.getItem('lastScroll')) || 0) } catch {}
   } catch (err) {
-    if (!signal.aborted) setError(status, { title: 'Search failed', message: err instanceof Error ? err.message : String(err), retry })
+    if (signal.aborted) return
+    setError(status, { title: 'Search failed', message: err instanceof Error ? err.message : String(err), retry })
+    stuck = true
+    offerWhenStuck()
   }
 }
 
@@ -151,10 +166,15 @@ function homeHelp (): HTMLParagraphElement {
     : ['Paste a magnet link or info hash, ', el('a', { href: '/settings#sources', textContent: 'add a source' }), ' to search by keyword, or ', explore]
   return el('p', { className: 'help' }, ...start, '. Torrents you open are listed here.')
 }
-onStatus(({ checks, reachable }) => {
-  if (!reachable || canSearch === hasSources(checks)) return
+const offerWhenStuck = (): void => { offer.want(stuck && !canSearch) }
+onStatus(status => {
+  if (!status.reachable) return
+  checks = status.checks
+  if (found && !found.results.length) showResults()
+  if (canSearch === hasSources(checks)) return
   canSearch = !canSearch
   document.querySelector('#recent .help')?.replaceWith(homeHelp())
+  offerWhenStuck()
 })
 
 const history = watchHistory()
@@ -227,6 +247,8 @@ function homeList (title: string, list: RecentList, rows: HTMLLIElement[]): Node
 async function showRecent (): Promise<void> {
   const signal = beginSearch() // a search started meanwhile wins
   found = null
+  stuck = false
+  offer.reset()
   $('#toolbar').hidden = true
   fill($('#sources'))
   fill($('#source-errors'))
@@ -239,6 +261,8 @@ async function showRecent (): Promise<void> {
   ]
   fill($('#recent'), ...(sections.length ? sections : [homeHelp()]))
   $('#recent').hidden = false
+  stuck = true
+  offerWhenStuck()
 }
 
 /** Shows what the URL says: a search, or the home page. */

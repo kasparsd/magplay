@@ -1,0 +1,17 @@
+{
+  "name": "magdex-server",
+  "version": "0.0.0",
+  "description": "magdex as a server with a Torznab API",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "magdex": "*"
+  },
+  "devDependencies": {
+    "@magplay/indexers": "*"
+  }
+}

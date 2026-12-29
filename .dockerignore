@@ -13,3 +13,7 @@ tools
 .env
 dist
 **/.tsbuild
+# A separate application with its own Dockerfile; npm needs every workspace's manifest
+apps/magdex/*
+!apps/magdex/package.json
+tools/spikes

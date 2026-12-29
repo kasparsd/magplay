@@ -21,6 +21,7 @@ export interface Config {
   /** BitMagnet's origin for Explore, or null when there's none. */
   bitmagnetUrl: string | null
   searchTimeoutMs: number
+  magdexEnabled: boolean
   showAdult: boolean
   cacheDir: string
   ffmpegPath: string
@@ -202,6 +203,7 @@ export function deriveSettings (v: Values): Omit<Config, keyof EnvOnlyConfig> {
     sources,
     bitmagnetUrl: bitmagnetUrl(str(v, 'explore.bitmagnetUrl'), sources),
     searchTimeoutMs: num(v, 'search.timeoutS') * 1000,
+    magdexEnabled: bool(v, 'magdex.enabled'),
     showAdult: bool(v, 'content.showAdult'),
     cacheMaxBytes: num(v, 'cache.maxGb') * GB,
     seedingEnabled: bool(v, 'seeding.enabled'),

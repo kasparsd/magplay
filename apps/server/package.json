@@ -11,6 +11,7 @@
     "@magplay/release-info": "*",
     "@magplay/seekable-tar": "*",
     "@magplay/torrent-engine": "*",
-    "@magplay/observability": "*"
+    "@magplay/observability": "*",
+    "magdex": "*"
   }
 }

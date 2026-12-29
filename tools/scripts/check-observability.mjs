@@ -8,6 +8,7 @@ const project = `magplay-observability-check-${process.pid}`
 const basePort = 35_000 + (process.pid % 10_000)
 const environment = {
   ...process.env,
+  MAGDEX_ENABLED: 'false', // No crawling in a test
   COMPOSE_PROJECT_NAME: project,
   MAGPLAY_PORT: String(basePort),
   TORRENT_PORT: String(basePort + 1),

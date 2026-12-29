@@ -105,12 +105,21 @@ COPY packages ./packages
 COPY apps/server ./apps/server
 COPY apps/client/*.html ./apps/client/
 
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data .compile-cache && chown node:node /data .compile-cache
 USER node
 ENV CACHE_DIR=/data
 # Node 24 keeps a 259 MiB heap ceiling in any container of 512 MiB or less, so it would allocate past a small limit
 # instead of collecting. 128 MiB is enough for the server; set NODE_OPTIONS to override.
 ENV NODE_OPTIONS=--max-old-space-size=128
+# Node runs the TypeScript as it is, but its type stripper takes about 8 MiB of memory in every thread that needs it.
+# The compile cache keeps the stripped code, so it is filled here by starting and stopping everything once, offline.
+# A file missing from the cache still runs; it only costs that memory again. See docs/resources.md.
+ENV NODE_COMPILE_CACHE=/app/.compile-cache
+RUN export CACHE_DIR=/tmp/warm-up DHT_ENABLED=false LSD_ENABLED=false MAGDEX_ENABLED=false \
+ && node -e "import('/app/packages/magdex/src/index.ts').then(async m => (await m.openMagdex({ dataDir: '/tmp/warm-up/magdex', crawl: false })).close())" \
+ && { node apps/server/src/main.ts & pid=$!; } \
+ && until wget -qO /dev/null http://127.0.0.1:8080/health; do kill -0 $pid || exit 1; sleep 0.2; done \
+ && kill $pid && wait $pid && rm -rf /tmp/warm-up
 EXPOSE 8080 6881/tcp 6881/udp
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "apps/server/src/main.ts"]

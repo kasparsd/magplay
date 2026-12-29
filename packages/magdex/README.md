@@ -1,0 +1,19 @@
+# magdex
+
+A torrent index that fills itself from the BitTorrent DHT and answers searches in milliseconds. Node 24 or newer, no npm packages. [`magdex-server`](../../apps/magdex/README.md) puts a Torznab API on it.
+
+```ts
+import { openMagdex } from 'magdex'
+
+const magdex = await openMagdex({ dataDir: 'data' })
+const { items, hasMore } = await magdex.search({ text: 'big buck bunny', categories: [2000], sort: 'seeders', limit: 100, offset: 0 })
+await magdex.close()
+```
+
+- `openMagdex({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150 })` starts crawling at once. Only one process may have a `dataDir` open.
+- `search`, `get`, `status`: categories are Newznab ids, and a multiple of 1000 matches its whole group.
+- `refresh(hashes)` counts seeders again in the background. Call it for results you show whose `checked` is old; nothing else keeps counts fresh.
+- `failed` rejects when the index or the crawler stops working. Call `close()` then.
+- `importBitmagnet({ dataDir }, stream)` reads a BitMagnet export and blocks while it runs.
+
+SQLite runs in a worker thread. The crawler runs on the calling thread and uses a few percent of a core.

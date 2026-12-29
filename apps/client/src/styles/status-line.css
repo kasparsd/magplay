@@ -7,3 +7,12 @@ p.status.error { display: flex; flex-wrap: wrap; align-items: center; gap: var(-
 p.status.error > span { flex: 1 1 18rem; min-width: 0; }
 p.status.error strong { display: block; color: var(--bad); }
 .status.problem { color: var(--bad); }
+
+/* The notice card (setNotice in lib/ui.ts): a status icon, then the text with its actions under it. */
+.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); margin: var(--space-4) 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.notice > .status-dot { margin-top: 4px; }
+.notice > .loading::before { margin: 0; }
+.notice-text strong { display: block; }
+.notice-text p { margin: 0; }
+.notice-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.notice-actions:empty { display: none; }

@@ -12,6 +12,10 @@
 # or prowlarr catalog app (JACKETT_URL/JACKETT_APIKEY, PROWLARR_URL/PROWLARR_APIKEY);
 # see docs/mikrotik.md#install-as-an-app-custom-stores-from-routeros-722.
 #
+# The built-in DHT index is in the image but off. Turn it on in magplay's Settings:
+# a MAGDEX_ENABLED set here would make that switch read-only. See docs/mikrotik.md,
+# "The built-in index".
+#
 # The port mappings below are defaults, published on the router IP. Where they
 # collide with something already on the router, set the app's firewall-redirects
 # property instead of editing this file: see docs/mikrotik.md, "Install as an app".

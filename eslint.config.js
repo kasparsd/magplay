@@ -15,7 +15,7 @@ const nodeBuiltins = {
   message: 'This code runs without Node: no Node built-ins.',
 }
 const serverOnly = {
-  group: ['@magplay/observability', '@magplay/http-kit', '@magplay/seekable-tar', '@magplay/indexers', '@magplay/torrent-engine', '@magplay/playback', '@magplay/server'],
+  group: ['@magplay/observability', '@magplay/http-kit', '@magplay/seekable-tar', '@magplay/indexers', '@magplay/torrent-engine', '@magplay/playback', '@magplay/server', 'magdex'],
   message: 'The client may only use api-contract (wire types, settings schema and codec keys) and release-info.',
 }
 const restrictImports = (...patterns) => ({ 'no-restricted-imports': ['error', { patterns }] })
@@ -29,6 +29,8 @@ export default defineConfig(
   // Tests run under node:test, so they may import Node built-ins
   { files: ['packages/api-contract/**', 'packages/release-info/**'], ignores: ['**/*.test.*'], rules: restrictImports(deepImports, nodeBuiltins, serverOnly) },
   { files: ['apps/client/**'], ignores: ['**/*.test.*'], rules: restrictImports(deepImports, nodeBuiltins, serverOnly) },
+  // magdex stands alone, so it can move to its own repository
+  { files: ['packages/magdex/**'], rules: restrictImports(deepImports, { group: ['@magplay/*'], message: 'magdex must not depend on magplay.' }) },
   { files: ['apps/client/**/*.test.{js,ts}'], rules: restrictImports(deepImports, serverOnly) },
   {
     files: ['**/*.ts'],
