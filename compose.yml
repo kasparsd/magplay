@@ -29,6 +29,8 @@ services:
       PROWLARR_URL: "http://prowlarr:9696"
       PROWLARR_APIKEY: "${PROWLARR_APIKEY:-}"
       CACHE_MAX_GB: "${CACHE_MAX_GB:-20}"
+      # The built-in DHT index as one more search source; its database is in /data/magdex
+      MAGDEX_ENABLED: "${MAGDEX_ENABLED:-true}"
       # Internal only: the optional local Prometheus service scrapes this port.
       METRICS_ENABLED: "true"
       METRICS_HOST: "0.0.0.0"

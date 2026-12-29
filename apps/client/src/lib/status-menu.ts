@@ -44,10 +44,17 @@ function merge (server: StatusResponse | null): MergedStatus {
 }
 
 let inflight: Promise<MergedStatus> | null = null
+let again: ReturnType<typeof setTimeout> | undefined
 /** Fetches /api/status now (sharing a request already in flight) and tells every listener. */
 export function refreshStatus (): Promise<MergedStatus> {
   inflight ??= api<StatusResponse>('/api/status', { cache: 'no-store' })
-    .then(server => { lastServer = server; setPlaybackSupport(server.playback) }, () => { lastServer = null })
+    .then(server => {
+      lastServer = server
+      setPlaybackSupport(server.playback)
+      // A check without a time hasn't finished, as right after the server starts: don't show that until the next poll
+      clearTimeout(again)
+      if (server.checks.some(c => !c.at)) again = setTimeout(() => { refreshStatus().catch(console.error) }, 1000)
+    }, () => { lastServer = null })
     .then(publish)
     .finally(() => { inflight = null })
   return inflight

@@ -9,6 +9,7 @@ import type { DebugInfo, DebugResource, StatusAction } from '@magplay/api-contra
 import { hostName } from '../config.ts'
 import type { Config } from '../config.ts'
 import type { LogRecord, LogLevel } from '@magplay/api-contract'
+import type { MagdexService } from './magdex.ts'
 import type { CheckResult, StatusRegistry } from './status.ts'
 
 const GB = 1024 ** 3
@@ -40,6 +41,8 @@ export interface StatusChecksOptions {
   version: string
   /** In-memory caches (count used and limit), listed under Debug after the busy slots. */
   caches?: () => DebugResource[]
+  /** The built-in index, when the app has one. */
+  magdex?: Pick<MagdexService, 'check' | 'resources'>
 }
 
 export interface StatusChecks {
@@ -55,13 +58,13 @@ export interface StatusChecks {
 }
 
 /** Registers every check on `status`. */
-export function createStatusChecks ({ status, config, engine, media, hls, logs, loggingStatus = () => ({ level: 'info', dropped: 0 }), version, caches = () => [] }: StatusChecksOptions): StatusChecks {
+export function createStatusChecks ({ status, config, engine, media, hls, logs, loggingStatus = () => ({ level: 'info', dropped: 0 }), version, caches = () => [], magdex }: StatusChecksOptions): StatusChecks {
   const started = Date.now()
 
   function registerSourceChecks (): void {
     status.removeChecks(id => id === 'sources' || id.startsWith('source:'))
-    const { sources } = config()
-    if (!sources.length) {
+    const { sources, magdexEnabled } = config()
+    if (!sources.length && !magdexEnabled) {
       status.registerCheck({
         id: 'sources',
         label: 'Sources',
@@ -99,6 +102,9 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
       return { level: 'ok', value: ffmpeg.version ?? 'Not installed' }
     },
   })
+
+  // Hidden while the built-in index is off
+  if (magdex) status.registerCheck({ id: 'magdex', label: 'Built-in index', ttl: 30_000, run: magdex.check })
 
   let cacheUsage = { at: 0, bytes: 0 }
   let cleared = 0
@@ -160,7 +166,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     },
     diskSnapshot: () => latestDisk,
     settingsChanged (changed) {
-      if (changed.includes('sources')) registerSourceChecks()
+      if (changed.includes('sources') || changed.includes('magdex.enabled')) registerSourceChecks()
       if (changed.includes('explore.bitmagnetUrl')) status.invalidate('explore')
       if (changed.some(key => key.startsWith('cache.'))) status.invalidate('disk')
       if (changed.includes('ffmpegPath')) status.invalidate('ffmpeg')
@@ -187,6 +193,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
           { id: 'hls', label: 'Conversion storage', used: sessions.bytes, limit: hlsMaxBytes, unit: 'bytes' },
           { id: 'probeCache', label: 'Probe results cached', ...probeCache },
           ...caches(),
+          ...await magdex?.resources() ?? [],
         ],
         disk: await diskInfo(),
         log: logs(),

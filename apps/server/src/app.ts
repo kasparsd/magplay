@@ -20,6 +20,8 @@ import { SECURITY_HEADERS, staticRoutes } from './http/static.ts'
 import { createDelivery } from './services/delivery.ts'
 import { createExplore } from './services/explore.ts'
 import { createHistory } from './services/history.ts'
+import { createMagdexService } from './services/magdex.ts'
+import type { LoadMagdex } from './services/magdex.ts'
 import { createPlay } from './services/play.ts'
 import { createSearchService } from './services/search.ts'
 import { createStatusChecks } from './services/status-checks.ts'
@@ -37,6 +39,8 @@ export interface AppOptions {
   distDir?: string
   /** Replaces ffmpeg for HLS sessions, for tests. */
   spawnProcess?: SpawnProcess
+  /** Replaces the magdex package, for tests, which must not crawl. */
+  loadMagdex?: LoadMagdex
 }
 
 export interface App {
@@ -54,7 +58,7 @@ export interface App {
 }
 
 /** Fails if the HLS folder can't be created; the torrent engine is created after it, so nothing is left bound. */
-export function createApp ({ config, logging: suppliedLogging, pagesDir = path.join(repoRoot, 'apps/client'), distDir = path.join(repoRoot, 'dist/client'), spawnProcess }: AppOptions): App {
+export function createApp ({ config, logging: suppliedLogging, pagesDir = path.join(repoRoot, 'apps/client'), distDir = path.join(repoRoot, 'dist/client'), spawnProcess, loadMagdex }: AppOptions): App {
   const current = config.current
   const boot = current()
   let port = boot.port
@@ -116,9 +120,12 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   const play = createPlay({ engine, media, tabs, input, logger: log.child({ component: 'playback' }), metrics, policy: () => ({ serverConversion: media.serverConversion(), allowTranscode: current().allowTranscode, transcodeMaxHeight: current().transcodeMaxHeight }) })
   const history = createHistory({ file: path.join(boot.cacheDir, 'state.json'), logger: log.child({ component: 'history' }) })
   const subtitles = createSubtitles({ engine, media, input })
-  const search = createSearchService({ sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })
-  const explore = createExplore({ url: () => current().bitmagnetUrl, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
   const status = createStatus({ logger: log.child({ component: 'status' }) })
+  // Its folder is beside torrents/ and hls/, which are all that eviction and the clear buttons delete
+  const magdex = createMagdexService({ dataDir: path.join(boot.cacheDir, 'magdex'), minFreeBytes: () => current().minFreeBytes, logger: log.child({ component: 'magdex' }), onChange: () => status.invalidate('magdex'), ...(loadMagdex && { load: loadMagdex }) })
+  magdex.setEnabled(boot.magdexEnabled)
+  const search = createSearchService({ builtIn: magdex.source, sources: () => current().sources, timeoutMs: () => current().searchTimeoutMs, engine, logger: log.child({ component: 'search' }), metrics })
+  const explore = createExplore({ url: () => current().bitmagnetUrl, timeoutMs: () => current().searchTimeoutMs, showAdult: () => current().showAdult, logger: log.child({ component: 'explore' }), metrics })
   // Whether ffmpeg runs decides server-side conversion; the full image has it, the core image doesn't
   const checkFfmpeg = (): Promise<void> => media.refreshFfmpeg().then(f => { detectedEncoders = f.encoders; status.invalidate('ffmpeg') })
   const ffmpegChecked = checkFfmpeg()
@@ -131,14 +138,15 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       { id: 'exploreCache', label: 'Explore answers cached', ...explore.cacheStats() },
     ]
   }
-  const checks = createStatusChecks({ status, config: current, engine, media, hls, logs: logging.tail, loggingStatus: logging.status, version, caches })
+  const checks = createStatusChecks({ status, config: current, engine, media, hls, logs: logging.tail, loggingStatus: logging.status, version, caches, magdex })
 
   // Saved settings apply without a restart: rebuild what was built from them
-  const unsubscribe = config.onChange((_config, changed) => {
+  const unsubscribe = config.onChange((next, changed) => {
     configurationRevision++
     log.info('settings.changed', { changed, configurationRevision })
     if (changed.includes('ffmpegPath') || changed.includes('transcode.encoder')) checkFfmpeg().catch(() => {})
-    if (changed.includes('sources') || changed.includes('search.timeoutS')) search.rebuild()
+    if (changed.includes('magdex.enabled')) magdex.setEnabled(next.magdexEnabled)
+    if (changed.includes('sources') || changed.includes('search.timeoutS') || changed.includes('magdex.enabled')) search.rebuild()
     if (changed.includes('sources') || changed.includes('explore.bitmagnetUrl')) explore.rebuild()
     checks.settingsChanged(changed)
   })
@@ -285,7 +293,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
         const stopped = new Promise<void>(resolve => server.close(() => resolve()))
         // Media streams and status polls would hold close() open; nothing is mid-write that matters
         server.closeAllConnections()
-        await Promise.all([stopped, stoppedMetrics, hls.close(), engine.close(), checks.close()])
+        await Promise.all([stopped, stoppedMetrics, hls.close(), engine.close(), checks.close(), magdex.close()])
         history.close() // after the server stopped, so a last position isn't missed
         telemetry.close()
         await logging.flush()
@@ -297,7 +305,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
 
 /** Note missing indexers at startup, not on the first search. (ffmpeg is checked by the media tools.) */
 function startupWarnings (c: Config, logger: Logger): void {
-  if (!c.sources.length) {
+  if (!c.sources.length && !c.magdexEnabled) {
     logger.warn('server.sources.missing', {}, 'No sources configured. Add one in Settings → Sources.')
   }
 }

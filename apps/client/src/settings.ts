@@ -114,7 +114,7 @@ const READOUTS: Record<string, () => ReadoutValue> = {
     const resources = debug.resources
     const capacity = new Set(['conversions', 'torrentLoads', 'torrents', 'probes', 'subtitles'])
     const resourceGrid = (active: boolean): HTMLElement => infoList(resources.filter(r => capacity.has(r.id) === active).map(r => [r.label, r.unit === 'bytes'
-      ? { text: `${size(r.used)} of ${size(r.limit)}`, fraction: r.used / r.limit }
+      ? r.limit ? { text: `${size(r.used)} of ${size(r.limit)}`, fraction: r.used / r.limit } : size(r.used)
       : r.limit ? { text: `${r.used} of ${r.limit}`, fraction: r.used / r.limit } : String(r.used)]))
     return el('div', { className: 'resource-groups' },
       el('details', { id: 'debug-capacity' }, el('summary', { textContent: 'Active jobs and limits' }), resourceGrid(true)),
@@ -195,6 +195,8 @@ async function loadDebug (): Promise<void> {
 
 // ---- Rows ----
 
+const BUILT_IN = SETTINGS.find(d => d.key === 'magdex.enabled')!
+
 const metaOf = (key: string): SettingMeta | undefined => saved?.meta[key]
 const serverValue = (key: string): unknown => key in draft ? draft[key] : saved?.values[key]
 
@@ -235,6 +237,22 @@ function sourceExtras (item: ListItem): Child[] {
   return [indicator, test, message]
 }
 
+/** The built-in index as the first of the search sources: always listed, with a switch instead of Test and Remove. */
+function builtInSource (): HTMLElement {
+  const setting = row(BUILT_IN)
+  const check = status?.checks.find(c => c.id === 'magdex')
+  const indicator = el('span', { className: 'source-status' })
+  if (check) fill(indicator, el('span', { className: `status-dot lvl-${check.level}` }), check.level === 'ok' ? `Working · ${check.value}` : check.value)
+  const problem = check && check.level !== 'ok' && check.message
+  setting.querySelector('.row-text')!.append(...(problem ? [el('p', { className: 'help', textContent: problem })] : []))
+  setting.classList.add('wide')
+  return el('fieldset', { className: 'list-item' },
+    el('div', { className: 'list-head' },
+      el('span', { className: 'list-title' }, setting.querySelector('.row-label')),
+      el('span', { className: 'list-extras' }, indicator, setting.querySelector('.row-control'))),
+    setting)
+}
+
 function row (def: SettingDef): HTMLElement {
   const id = `setting-${def.key.replace(/\./g, '-')}`
   const meta = def.scope === 'server' ? metaOf(def.key) : undefined
@@ -249,7 +267,8 @@ function row (def: SettingDef): HTMLElement {
   if (def.type === 'list' && meta?.locked) ctx.locked = meta.locked
   if (def.key === 'sources' && def.type === 'list') {
     ctx.itemExtras = sourceExtras
-    ctx.startWithOne = true // with no sources, the form to add one is already open
+    ctx.first = builtInSource()
+    ctx.startWithOne = serverValue(BUILT_IN.key) !== true // with nothing to search, the form to add a source is already open
   }
   if (isValueDef(def)) {
     ctx.onChange = def.scope === 'server'
@@ -328,7 +347,7 @@ function cards (defs: SettingDef[]): HTMLElement[] {
   }
   return [...groups].map(([name, list]) => el('div', { className: 'card' },
     name && el('div', { className: 'card-head' }, el('h3', { textContent: name })),
-    ...list.map(row)))
+    ...list.filter(def => def !== BUILT_IN).map(row))) // it is drawn in the list of sources
 }
 
 /**
@@ -428,7 +447,7 @@ async function save (): Promise<void> {
     }
     saved = out as SettingsResponse
     // These rebuild the server's discovery state, including private download-link ids that cached results point at
-    if ('sources' in draft || 'search.timeoutS' in draft) createCache(sessionStore()).invalidate('search:')
+    if ('sources' in draft || 'search.timeoutS' in draft || 'magdex.enabled' in draft) createCache(sessionStore()).invalidate('search:')
     noteSaved(Object.keys(draft))
     draft = {}
     tested.clear()

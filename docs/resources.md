@@ -62,6 +62,8 @@ NODE_OPTIONS=--max-old-space-size=128
 
 In a 384 MiB container that gives a 131 MiB heap ceiling instead of 259 MiB. Setting `NODE_OPTIONS` replaces it, for example on a large host that keeps more in memory. Run outside the images, Node needs the same option in any container of 512 MiB or less. 128 MiB of heap is enough for this server. `--max-semi-space-size` only shrinks the young generation, which is already small here, and does not move the spike below.
 
+**Compile cache.** Node runs the TypeScript directly, and its type stripper takes about 8 MiB of anonymous memory in every thread that loads a `.ts` file. The images set `NODE_COMPILE_CACHE` and start everything once during the build, so the code is already stripped and the stripper isn't loaded. In the core image on arm64 that took an idle server from 46 to 38–41 MiB, and one with the built-in index crawling from 64–67 to 51–54 MiB. An esbuild bundle saved the same, and Node 26 alone about 2 MiB. Node ignores the cache when it is started with other V8 flags, such as `--expose-gc`, or as another user; heap size flags are fine. Then everything still runs, for the old amount of memory. Measure with that in mind: `measure-memory.mjs` passes `--expose-gc`, so its figures don't include this saving.
+
 The rest is memory Node does not count as heap: byte buffers, the codec workers, and freed pages the allocator keeps instead of returning. Measured in the core image in a 384 MiB container on linux/arm64, with one torrent of a 120 s 1080p H.264/AC-3 file (89 MiB) streamed from a local peer ([checkpoint](checkpoints/2026-10-24-memory-caps.md)):
 
 | | Anonymous | Of which array buffers |

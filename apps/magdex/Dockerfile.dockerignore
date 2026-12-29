@@ -1,0 +1,8 @@
+**
+!packages/magdex/package.json
+!packages/magdex/src
+!apps/magdex/package.json
+!apps/magdex/src
+**/*.test.ts
+**/*-test-helpers.ts
+**/src/tools

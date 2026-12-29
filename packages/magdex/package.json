@@ -1,0 +1,14 @@
+{
+  "name": "magdex",
+  "version": "0.0.0",
+  "description": "A torrent index that fills itself from the BitTorrent DHT",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

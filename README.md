@@ -188,6 +188,8 @@ such as "Jackett timed out after 30 s".
 
 Sources can also be added in **Settings**.
 
+magplay can also find torrents by itself: set `MAGDEX_ENABLED=true`, or turn on **Built-in index** in Settings. It crawls the BitTorrent DHT into `magdex/index.db` in the data folder and is searched with the other sources. It uses the network and disk all the time and starts empty, so results appear as it finds them. It runs only while the data folder's disk has `MIN_FREE_GB` free, and continues by itself once space is back. Turning it off keeps the database, which the cache limit never deletes. On a NAS, running [magdex-server](apps/magdex/README.md) in its own container keeps a crawler problem away from playback.
+
 - **BitMagnet**: for example `TORZNAB_URL=http://bitmagnet:3333/torznab/api`.
 - **Jackett**: for example `JACKETT_URL=http://jackett:9117`. magplay reads the feed at `/api/v2.0/indexers/<JACKETT_INDEXER>/results/torznab/api`. The default indexer `all` searches every configured tracker, and a filter such as `tag:video,!type:private` also works. A full feed URL in `JACKETT_URL` is used as is.
 - **Prowlarr**: for example `PROWLARR_URL=http://prowlarr:9696`. magplay calls
@@ -238,6 +240,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `PROWLARR_URL`, `PROWLARR_APIKEY` | — | Prowlarr base URL and key |
 | `PROWLARR_INDEXERS` | `-2` | Comma-separated Prowlarr indexer ids; `-2` is every torrent indexer |
 | `SEARCH_TIMEOUT_S` | `30` | Per-source search timeout (also Explore's) |
+| `MAGDEX_ENABLED` | `false` | Built-in DHT index as one more search source, kept in `<CACHE_DIR>/magdex`. The repository's `compose.yml` turns it on. |
 | `BITMAGNET_URL` | from `TORZNAB_URL` | BitMagnet's address, for Explore (its GraphQL API). Found automatically when a Torznab source is at BitMagnet's path `/torznab/api`; without BitMagnet, Explore says so. |
 | `LOG_LEVEL` | `info` | Structured stdout/Debug capture level: `debug`, `info`, `warn`, `error`, `silent`; restart required |
 | `METRICS_ENABLED` | `false` | Enable the separate private Prometheus listener |

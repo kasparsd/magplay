@@ -1,0 +1,34 @@
+import { test, expect } from './fixtures.js'
+
+// No search source, and a built-in index that can't crawl. An empty MAGDEX_ENABLED leaves the setting to the page
+test.use({ serverEnv: { TORZNAB_URL: '', MAGDEX_ENABLED: '', NODE_OPTIONS: `--import=${new URL('./offline-magdex-hook.js', import.meta.url)}` } })
+
+test('the home page offers the built-in index below what was opened before', async ({ page, app }) => {
+  await page.goto(app.origin)
+  await expect(page.locator('#recent')).toContainText('Recently opened')
+  await expect(page.locator('#builtin-offer').getByRole('button', { name: 'Turn on the built-in index' })).toBeVisible()
+})
+
+test('with no sources, one click turns on the built-in index', async ({ page, app }) => {
+  await page.goto(`${app.origin}/?q=bunny`)
+  await expect(page.locator('#status')).toContainText('No search sources are configured')
+  const button = page.getByRole('button', { name: 'Turn on the built-in index' })
+  await expect(page.locator('#builtin-offer .notice')).toContainText('takes days to fill')
+  await expect(page.locator('#builtin-offer').getByRole('link', { name: 'Add a source' })).toHaveAttribute('href', '/settings#sources')
+  const settings = await (await page.request.get(`${app.origin}/api/settings`)).json()
+  expect(settings.values['magdex.enabled']).toBe(false)
+
+  await button.click()
+  await expect(page.locator('#status')).toHaveText('Nothing found yet. The built-in index is still filling: 0 torrents so far.')
+  await expect(button).toHaveCount(0)
+  const after = await (await page.request.get(`${app.origin}/api/settings`)).json()
+  expect(after.values['magdex.enabled']).toBe(true)
+
+  await page.goto(`${app.origin}/settings#sources`)
+  await expect(page.locator('#setting-magdex-enabled')).toBeChecked()
+  // It is the first of the search sources, and can't be removed
+  const first = page.locator('#setting-sources .list-item').first()
+  await expect(first).toContainText('Built-in index')
+  await expect(first).toContainText('Working · 0 torrents')
+  await expect(first.getByRole('button', { name: /Remove/ })).toHaveCount(0)
+})

@@ -129,15 +129,19 @@ export type SettingType = SettingDef['type']
 
 export const isValueDef = (def: SettingDef): def is ValueDef => def.type !== 'action' && def.type !== 'readout'
 
+/** The built-in DHT index's name as a search source. */
+export const BUILT_IN_INDEX = 'Built-in index'
+
 export const SETTINGS: readonly SettingDef[] = [
   // Sources
+  { key: 'magdex.enabled', section: 'sources', scope: 'server', type: 'toggle', label: BUILT_IN_INDEX, group: 'Search', help: 'Finds torrents by itself on the BitTorrent DHT. It starts empty, takes days to fill, and uses the network and disk all the time.', env: ['MAGDEX_ENABLED'], default: false },
   {
     key: 'sources',
     section: 'sources',
     scope: 'server',
     type: 'list',
     label: 'Search sources',
-    help: 'Add Torznab, Jackett or Prowlarr sources. Each search checks all sources.',
+    help: 'Each search asks all of these. Turn on the built-in index, or add Torznab, Jackett or Prowlarr sources.',
     itemLabel: 'source',
     group: 'Search',
     env: ['TORZNAB_URL', 'JACKETT_URL', 'PROWLARR_URL'],

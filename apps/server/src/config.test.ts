@@ -51,6 +51,16 @@ test('saved settings change current() at once; env-only knobs aren’t settings'
   assert.deepEqual(loadConfig({ CACHE_DIR: tempDir(t), EXTRA_TRACKERS: 'udp://a:1/announce' }).current().extraTrackers, ['udp://a:1/announce'])
 })
 
+test('the built-in index is off unless MAGDEX_ENABLED turns it on', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magplay-config-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  assert.equal(loadConfig({ CACHE_DIR: dir }).current().magdexEnabled, false)
+  const on = loadConfig({ CACHE_DIR: dir, MAGDEX_ENABLED: 'true' })
+  assert.equal(on.current().magdexEnabled, true)
+  assert.deepEqual(on.settings.response().meta['magdex.enabled'], { source: 'env', env: 'MAGDEX_ENABLED' })
+  assert.throws(() => loadConfig({ CACHE_DIR: dir, MAGDEX_ENABLED: 'maybe' }), /MAGDEX_ENABLED must be on or off/)
+})
+
 test('starts without sources when nothing is configured', () => {
   assert.deepEqual(sourcesFromEnv({}), [])
 })

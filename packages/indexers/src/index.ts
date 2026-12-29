@@ -3,6 +3,7 @@
 export { LinkExpired, NoSourcesError, SearchTimeout, SourceError } from './errors.ts'
 export { release } from './release.ts'
 export type { Fetch, RawRelease, Release } from './release.ts'
+export { SOURCE_LIMIT } from './source.ts'
 export type { CheckOptions, SearchOptions, Source } from './source.ts'
 export { createTorznabSource, parseTorznabCaps, parseTorznabFeed } from './torznab.ts'
 export type { TorznabOptions } from './torznab.ts'

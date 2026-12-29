@@ -155,7 +155,8 @@ test('only the settings people tune are on the page, and Sources has a labelled 
   // The page shows exactly the schema's top-level value settings. Source-item fields sit inside the Sources row, not in the top-level set.
   const rowId = def => `row-setting-${def.key.replace(/\./g, '-')}`
   const nonValue = SETTINGS.filter(d => d.type === 'action' || d.type === 'readout').map(rowId)
-  const expected = SETTINGS.filter(d => !d.hidden && d.type !== 'action' && d.type !== 'readout').map(d => d.label)
+  // The built-in index is a card in the list of sources
+  const expected = SETTINGS.filter(d => !d.hidden && d.type !== 'action' && d.type !== 'readout' && d.key !== 'magdex.enabled').map(d => d.label)
   const shown = await page.locator('[id^="row-setting-"]:not([hidden]) > .row-text > .row-label').evaluateAll(
     (labels, skip) => labels.filter(l => !skip.includes(l.closest('.row').id)).map(l => l.firstChild.textContent.trim()), nonValue)
   expect(shown.sort()).toEqual(expected.sort())
@@ -166,7 +167,8 @@ test('only the settings people tune are on the page, and Sources has a labelled 
   // Fields that can be left empty say so next to their label; required ones don't
   await expect(page.locator('#row-setting-explore-bitmagnetUrl .row-label')).toContainText('(optional)')
   await expect(page.locator('#row-setting-search-timeoutS .row-label')).not.toContainText('optional')
-  const item = page.locator('.list-item').first()
+  await expect(page.locator('.list-item').first().getByRole('switch', { name: 'Built-in index' })).toBeVisible()
+  const item = page.locator('.list-item.locked').first()
   await expect(item.locator('.row-label', { hasText: 'API key' })).toContainText('(optional)')
   await expect(item.locator('.row-label', { hasText: 'Indexer filter' })).toHaveCount(0)
   await expect(item.locator('.row-label', { hasText: 'Source URL' })).not.toContainText('(optional)')
@@ -232,7 +234,7 @@ test('source guidance follows its type and preserves fields across type changes 
   await expect(url).toHaveAttribute('placeholder', 'http://jackett:9117')
   await expect(page.getByText('Use the API key from Jackett settings.')).toBeVisible()
   await url.fill('http://127.0.0.1:9')
-  await expect(page.locator('.list-item').nth(1).locator('.list-title strong')).toHaveText('127.0.0.1')
+  await expect(page.locator('.list-item').nth(2).locator('.list-title strong')).toHaveText('127.0.0.1')
   await expect(url).toBeFocused()
   await key.fill('fixture-key')
   await indexer.fill('7')
@@ -297,7 +299,7 @@ test('transcode resolution follows draft changes and discard without losing its 
 test('source headings follow URL edits without losing focus or exposing credentials', async ({ page, app }) => {
   await page.goto(`${app.origin}/settings`)
   await page.getByRole('button', { name: '+ Add source' }).click()
-  const source = page.locator('.list-item').nth(1)
+  const source = page.locator('.list-item').nth(2) // after the built-in index and the environment's source
   const heading = source.locator('.list-title strong')
   const url = source.getByLabel('Source URL, source 2', { exact: true })
   await expect(heading).toHaveText('New source')
@@ -342,14 +344,16 @@ test('an action reports in a snack, keeps its button the same size, and its erro
   await page.goto(`${app.origin}/settings#debug`)
   const button = page.locator('#setting-debug-clearHls')
   await button.scrollIntoViewIfNeeded()
-  const before = await button.boundingBox()
+  // Its size only: the log above it grows as records arrive
+  const size = async () => { const { width, height } = await button.boundingBox(); return { width, height } }
+  const before = await size()
   const run = async () => {
     await button.click()
     await button.click()
   }
   await run()
   await expect(page.locator('.snack')).toHaveText('Conversion cache cleared')
-  expect(await button.boundingBox()).toEqual(before)
+  expect(await size()).toEqual(before)
   await page.clock.runFor(4000)
   await expect(page.locator('.snack')).toHaveCount(0)
   await page.route('**/api/debug/clear-hls', route => route.fulfill({ status: 500, json: { error: 'Disk is busy.' } }))
@@ -387,4 +391,12 @@ test('with ffmpeg on the server, "Convert on this device" is shown but off limit
   const row = page.locator('#row-setting-playback-browserConvert')
   await expect(page.getByRole('switch', { name: 'Convert on this device' })).toBeDisabled()
   await expect(row.locator('.help')).toHaveText('This server has ffmpeg and converts for every device.')
+})
+
+test('on a phone, the sources sit under their heading', async ({ page, app }) => {
+  await page.setViewportSize({ width: 375, height: 700 })
+  await page.goto(`${app.origin}/settings#sources`)
+  const heading = await page.locator('#row-setting-sources > .row-text').boundingBox()
+  const list = await page.locator('#setting-sources').boundingBox()
+  expect(list.y).toBeGreaterThanOrEqual(heading.y + heading.height)
 })
