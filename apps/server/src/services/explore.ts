@@ -1,7 +1,7 @@
 import { noopLogger, noopMetrics, observeJob } from '@magplay/observability'
 import type { Logger, Metrics } from '@magplay/observability'
 // Explore: BitMagnet's browser behind a short cache, with its query parameters checked.
-import { createBitmagnetBrowser, isContentType } from '@magplay/indexers'
+import { NotBitmagnet, SearchTimeout, createBitmagnetBrowser, isContentType } from '@magplay/indexers'
 import type { BitmagnetBrowser, BrowseOptions, ContentType, FacetFilter } from '@magplay/indexers'
 import type { ExploreFacets, ExploreResponse, LatestRelease, TitleResponse } from '@magplay/api-contract'
 import { HttpError } from '../http/errors.ts'
@@ -13,8 +13,8 @@ const CACHE_LIMIT = 200
 export interface ExploreOptions {
   logger?: Logger
   metrics?: Metrics
-  /** BitMagnet's origin, read when the service is (re)built; null turns Explore off. */
-  url: () => string | null
+  /** Where BitMagnet may be, read when the service is (re)built; the first that answers as BitMagnet is used. */
+  urls: () => string[]
   timeoutMs: () => number
   /** Whether adult content may be browsed. */
   showAdult?: () => boolean
@@ -52,15 +52,32 @@ function list<T extends string | number> (value: string | null, parse: (value: s
 
 const unavailable = (): HttpError => new HttpError(404, 'Explore needs BitMagnet. Set its address in Settings → Sources.')
 
-export function createExplore ({ url, timeoutMs, logger = noopLogger, metrics = noopMetrics, showAdult, createBrowser = u => createBitmagnetBrowser({ url: u, showAdult: showAdult ?? (() => false) }) }: ExploreOptions): Explore {
+/** The first address that answers as BitMagnet, or null when none is. Throws when one that may be couldn't be reached. */
+export async function findBitmagnet<T extends Pick<BitmagnetBrowser, 'check'>> (urls: readonly string[], createBrowser: (url: string) => T, signal: AbortSignal): Promise<T | null> {
+  const checks = urls.map(async url => {
+    const browser = createBrowser(url)
+    await browser.check({ signal })
+    return browser
+  })
+  try {
+    return await Promise.any(checks)
+  } catch (err) {
+    const unreachable = ((err as AggregateError).errors as Error[]).find(e => !(e instanceof NotBitmagnet))
+    if (!unreachable) return null
+    throw unreachable
+  }
+}
+
+export function createExplore ({ urls, timeoutMs, logger = noopLogger, metrics = noopMetrics, showAdult, createBrowser = u => createBitmagnetBrowser({ url: u, showAdult: showAdult ?? (() => false) }) }: ExploreOptions): Explore {
   const showAdultFn = showAdult ?? (() => false)
-  let browser: BitmagnetBrowser | null = null
+  let candidates: string[] = []
+  let browser: Promise<BitmagnetBrowser> | null = null
   // Explore answers are cached briefly: browsing goes back and forth over the same filters
   const cache = new Map<string, { at: number, value: Promise<unknown> }>()
 
   function build (): void {
-    const u = url()
-    browser = u ? createBrowser(u) : null
+    candidates = urls()
+    browser = null
     cache.clear()
   }
   build()
@@ -77,20 +94,28 @@ export function createExplore ({ url, timeoutMs, logger = noopLogger, metrics = 
     return value
   }
 
-  const ready = (): BitmagnetBrowser => {
-    if (!browser) throw unavailable()
-    return browser
+  /** BitMagnet, looked for on first use. Only a find is kept, so one that starts later is still found. */
+  function ready (): Promise<BitmagnetBrowser> {
+    if (browser) return browser
+    const search = findBitmagnet(candidates, createBrowser, AbortSignal.timeout(timeoutMs())).then(found => {
+      if (!found) throw unavailable()
+      return found
+    }, (err: unknown) => {
+      throw err instanceof Error && err.name === 'TimeoutError' ? new SearchTimeout('BitMagnet took too long to answer. Try again in a moment.', { cause: err }) : err
+    })
+    browser = search
+    search.catch(() => { if (browser === search) browser = null })
+    return search
   }
   const signal = (ms = timeoutMs()): { signal: AbortSignal } => ({ signal: AbortSignal.timeout(ms) })
 
   function loadFacets ({ type, genre, year, resolution }: FacetFilter & { type: ContentType }): Promise<ExploreFacets> {
-    const b = ready()
     const filter = { type, genre, year, resolution }
-    return cached(`facets:${JSON.stringify(filter)}`, () => b.facets(filter, signal(FACETS_TIMEOUT_MS)), FACETS_TTL)
+    return cached(`facets:${JSON.stringify(filter)}`, async () => await (await ready()).facets(filter, signal(FACETS_TIMEOUT_MS)), FACETS_TTL)
   }
 
   function warm (): void {
-    if (!browser) return
+    if (!candidates.length) return
     for (const type of ['movie', 'tv_show'] as const) {
       loadFacets({ type }).catch(() => {})
     }
@@ -98,7 +123,7 @@ export function createExplore ({ url, timeoutMs, logger = noopLogger, metrics = 
 
   return {
     params (query) {
-      ready()
+      if (!candidates.length) throw unavailable()
       const type = query.get('type') || 'movie'
       if (!isContentType(type)) throw new HttpError(400, 'type must be a known content type')
       if (type === 'xxx' && !showAdultFn()) throw new HttpError(403, 'Adult content is disabled in Settings')
@@ -108,20 +133,17 @@ export function createExplore ({ url, timeoutMs, logger = noopLogger, metrics = 
       return { type, genre, year, resolution, sort: query.get('sort') === 'added' ? 'added' : 'seeders', page: Math.max(1, Number(query.get('page')) || 1) }
     },
     browse (p) {
-      const b = ready()
-      return cached(JSON.stringify(p), () => b.browse(p, signal()))
+      return cached(JSON.stringify(p), async () => await (await ready()).browse(p, signal()))
     },
     facets: p => loadFacets(p),
     latest ({ type }) {
-      const b = ready()
-      return cached(`latest:${type}`, () => b.latest({ type }, signal()))
+      return cached(`latest:${type}`, async () => await (await ready()).latest({ type }, signal()))
     },
     async title (type, source, id, query) {
-      const b = ready()
       if (!isContentType(type)) throw new HttpError(400, 'type must be a known content type')
       if (type === 'xxx' && !showAdultFn()) throw new HttpError(403, 'Adult content is disabled in Settings')
-      const t = await cached(`title:${type}:${source}:${id}`, () =>
-        b.title({ type, source, id, title: query.get('title'), year: query.get('year') }, signal()))
+      const t = await cached(`title:${type}:${source}:${id}`, async () =>
+        await (await ready()).title({ type, source, id, title: query.get('title'), year: query.get('year') }, signal()))
       if (!t) throw new HttpError(404, 'No releases of this title found any more.')
       return t
     },

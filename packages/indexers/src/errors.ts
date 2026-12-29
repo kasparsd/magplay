@@ -5,6 +5,9 @@ export class SourceError extends Error {
   override name = 'SourceError'
 }
 
+/** The server answered, but it isn't BitMagnet. */
+export class NotBitmagnet extends SourceError {}
+
 /** No source is configured, so there is nothing to search. */
 export class NoSourcesError extends Error {
   override name = 'NoSourcesError'

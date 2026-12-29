@@ -9,6 +9,7 @@ import type { DebugInfo, DebugResource, StatusAction } from '@magplay/api-contra
 import { hostName } from '../config.ts'
 import type { Config } from '../config.ts'
 import type { LogRecord, LogLevel } from '@magplay/api-contract'
+import { findBitmagnet } from './explore.ts'
 import type { MagdexService } from './magdex.ts'
 import type { CheckResult, StatusRegistry } from './status.ts'
 
@@ -83,9 +84,9 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     label: 'Explore',
     ttl: 60_000,
     async run (signal) {
-      const { bitmagnetUrl } = config()
-      if (!bitmagnetUrl) return { level: 'warn', message: 'Explore needs BitMagnet’s address.', action: { label: 'Set it', href: '/settings#sources' } }
-      await createBitmagnetBrowser({ url: bitmagnetUrl }).check({ signal })
+      const { bitmagnetUrls } = config()
+      const found = await findBitmagnet(bitmagnetUrls, url => createBitmagnetBrowser({ url }), signal)
+      if (!found) return { level: 'warn', message: 'Explore needs BitMagnet’s address.', action: { label: 'Set it', href: '/settings#sources' } }
       return { level: 'ok', value: 'BitMagnet GraphQL' }
     },
   })
@@ -167,7 +168,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
     diskSnapshot: () => latestDisk,
     settingsChanged (changed) {
       if (changed.includes('sources') || changed.includes('magdex.enabled')) registerSourceChecks()
-      if (changed.includes('explore.bitmagnetUrl')) status.invalidate('explore')
+      if (changed.includes('explore.bitmagnetUrl') || changed.includes('sources')) status.invalidate('explore')
       if (changed.some(key => key.startsWith('cache.'))) status.invalidate('disk')
       if (changed.includes('ffmpegPath')) status.invalidate('ffmpeg')
     },

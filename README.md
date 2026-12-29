@@ -241,7 +241,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `PROWLARR_INDEXERS` | `-2` | Comma-separated Prowlarr indexer ids; `-2` is every torrent indexer |
 | `SEARCH_TIMEOUT_S` | `30` | Per-source search timeout (also Explore's) |
 | `MAGDEX_ENABLED` | `false` | Built-in DHT index as one more search source, kept in `<CACHE_DIR>/magdex`. The repository's `compose.yml` turns it on. |
-| `BITMAGNET_URL` | from `TORZNAB_URL` | BitMagnet's address, for Explore (its GraphQL API). Found automatically when a Torznab source is at BitMagnet's path `/torznab/api`; without BitMagnet, Explore says so. |
+| `BITMAGNET_URL` | from `TORZNAB_URL` | BitMagnet's address, for Explore (its GraphQL API). Found automatically among the Torznab sources at `/torznab/api` by asking each one, so magdex isn't mistaken for it; without BitMagnet, Explore says so. |
 | `LOG_LEVEL` | `info` | Structured stdout/Debug capture level: `debug`, `info`, `warn`, `error`, `silent`; restart required |
 | `METRICS_ENABLED` | `false` | Enable the separate private Prometheus listener |
 | `METRICS_HOST`, `METRICS_PORT` | `127.0.0.1`, `9091` | Management bind address/port; explicit internal-network bind needed for a container scraper |

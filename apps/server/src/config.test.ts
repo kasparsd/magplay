@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { bitmagnetUrl, loadConfig, sourceConfigs, sourcesFromEnv, trackersFromEnv } from './config.ts'
+import { bitmagnetUrls, loadConfig, sourceConfigs, sourcesFromEnv, trackersFromEnv } from './config.ts'
 
 const tempDir = (t: { after: (fn: () => void) => void }): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magplay-config-'))
@@ -103,9 +103,10 @@ test('unknown source types and bad URLs fail at startup', () => {
 })
 
 test('finds BitMagnet for Explore', () => {
-  assert.equal(bitmagnetUrl('', sourcesFromEnv({})), null)
-  assert.equal(bitmagnetUrl('http://10.0.0.5:3333/torznab/api', []), 'http://10.0.0.5:3333')
-  assert.equal(bitmagnetUrl('', sourcesFromEnv({ TORZNAB_URL: 'http://bitmagnet:3333/torznab/api' })), 'http://bitmagnet:3333')
+  assert.deepEqual(bitmagnetUrls('', sourcesFromEnv({})), [])
+  assert.deepEqual(bitmagnetUrls('http://10.0.0.5:3333/torznab/api', sourcesFromEnv({ TORZNAB_URL: 'http://magdex:3333/torznab/api' })), ['http://10.0.0.5:3333'])
+  const both = sourcesFromEnv({ TORZNAB_URL: 'http://magdex:3333/torznab/api', TORZNAB_URL_2: 'http://bitmagnet:3333/torznab/api' })
+  assert.deepEqual(bitmagnetUrls('', both), ['http://magdex:3333', 'http://bitmagnet:3333'])
   // Jackett's feed also ends in /torznab/api, but not at the root
-  assert.equal(bitmagnetUrl('', sourcesFromEnv({ JACKETT_URL: 'http://jackett:9117', TORZNAB_URL: 'http://hydra:5076/api' })), null)
+  assert.deepEqual(bitmagnetUrls('', sourcesFromEnv({ JACKETT_URL: 'http://jackett:9117', TORZNAB_URL: 'http://hydra:5076/api' })), [])
 })
