@@ -30,3 +30,9 @@ Results with the new tests on an Apple Silicon Mac:
 | WebKit, four at a time with every core busy, final version | 60 of 60 |
 
 One of the two failures was the late `buffered` again: the player took the buffer for nearly empty and replaced the stream at once, some 9 s early. That interrupts playback sooner than needed but loses nothing, and the test now waits for `buffered` to catch up before it stops the server. The other is unexplained: playback did not visibly move within 15 s, before the server was stopped. It did not come back in 380 more openings under load, half of them with segments held back. The assertion now says whether the clock or the picture stood still.
+
+### The new test then found a fault in the player
+
+Its first CI run failed ([run 52618769573](https://github.com/kasparsd/magplay/actions/runs/52618769573)): the playhead stood at 311.998 s for the last 18 s with the server gone, and the player never said so. WebKit had fired `waiting`, then `playing` again, and then stopped without another event, so the player still believed it was playing. After a network drop that leaves the session alive, it would not have replaced the stream either.
+
+The player now also watches the playhead: a second without movement while it should play is a wait, and movement ends it. The fault did not appear locally before the fix, so the evidence is the CI trace and a unit test with the same events. After the fix, the WebKit reconnect tests passed 12 of 12 and the whole Chromium suite 133 of 133 on the Mac.
