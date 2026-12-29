@@ -154,7 +154,8 @@ export function createMagdexService ({
       const before = Date.now() / 1000 - STALE_S
       const stale = items.filter(t => t.checked < before).map(t => t.hash)
       if (stale.length) index.refresh(stale)
-      return items.flatMap(t => release({ title: t.name, infoHash: t.hash, size: t.size, seeders: t.swarm?.seeders }, BUILT_IN_INDEX) ?? [])
+      // The torrent engine can't play v2-only torrents
+      return items.filter(t => !t.hashV2).flatMap(t => release({ title: t.name, infoHash: t.hash, size: t.size, seeders: t.swarm?.seeders }, BUILT_IN_INDEX) ?? [])
     },
     check: () => new Promise(resolve => { ready(); resolve() }),
   }

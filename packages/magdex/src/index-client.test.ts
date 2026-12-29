@@ -26,7 +26,7 @@ afterEach(async () => { for (const index of opened.splice(0)) await index.close(
 after(() => rmSync(dir, { recursive: true, force: true }))
 
 const torrent = (n: number): Torrent => ({
-  hash: n.toString(16).padStart(40, '0'), name: `film ${n}`, size: 1, files: 1, category: 2000, swarm: null, added: n, checked: 0,
+  hash: n.toString(16).padStart(40, '0'), name: `film ${n}`, size: 1, files: 1, category: 2000, swarm: null, added: n, checked: 0, contents: null, hashV2: null,
 })
 const all: SearchQuery = { text: 'film', categories: [], sort: 'added', limit: 100, offset: 0 }
 
@@ -56,9 +56,9 @@ test('opening errors reject', async () => {
   await assert.rejects(openIndex(path.join(dir, 'missing', 'db'), 16), /unable to open/)
   const file = fresh()
   const db = new DatabaseSync(file)
-  db.exec('PRAGMA user_version = 2')
+  db.exec('PRAGMA user_version = 99')
   db.close()
-  await assert.rejects(openIndex(file, 16), /unsupported schema version 2/)
+  await assert.rejects(openIndex(file, 16), /newer version of magdex/)
 })
 
 test('a dead worker rejects pending and later calls', async () => {

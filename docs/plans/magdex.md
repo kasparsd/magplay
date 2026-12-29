@@ -26,13 +26,31 @@ Broad searches are slow because every match is fetched and sorted by seeders bef
 - **Filters are search tokens.** Each torrent's full-text entry holds its name plus one private-use character for its category and one for its seeder tier (the bit length of the seeder count, 0–12). A search asks for the highest tier first, newest first, and stops when it has enough. A broad search therefore reads a few hundred rows whatever the size of the index. The order within a page is by seeders; between pages it is exact to a factor of two.
 - **Rare searches are exact.** A plain query limited to 500 matches runs first. When it returns everything there is, those rows are sorted by seeders and no tiers are used.
 - **The full-text index stores no text** (`content=''`, `contentless_delete=1`, `detail=none`): it answers "which rows contain all these words", which is all that is asked of it.
-- **No file lists.** They are read once, to classify a new torrent, and dropped. Only the file count is kept. Consequence: a search doesn't match file names inside a torrent, which loses up to half of BitMagnet's results for some searches.
+- **File names have an index of their own** (decided 2026-12-29), read only when names don't fill the page. It has one entry per file, holding the words of its path, the torrent's name and its category, so all words of a search must be in one file or in that file and the name together. One entry per torrent would be a little smaller but matches words scattered over unrelated tracks: of BitMagnet's extra results in 8 searches, 82 were such noise and 75 were real. It is apart from the name index because names are indexed again whenever their seeder tier changes. Left out: files that add no word to the name, samples, generated names, anything but media, and common words such as "the", whose lists would be most of what a search reads. It adds 0.65 GB to 6.4M torrents ([measured](../checkpoints/2026-12-29-magdex-file-names.md)).
+- **File lists are not kept.** Compressed they would take about 900 MB. What is kept of a list are its words and a few facts (videos, largest video, subtitles, programs). Consequence: a change to how files are indexed only reaches torrents found later, or needs the lists from the network again.
+- **Names are found by more than their own words:** seasons and episodes in one spelling (`S01E02` is also `s01`, `1x02` is `s01e02`, a range is each of its members), and the parts of joined words. These are made from the stored name, so they can change (see Upgrades).
+- **BitTorrent v2:** the DHT knows a v2 torrent by the first 20 bytes of its SHA-256. A hybrid found that way is stored under its v1 hash; a v2-only one keeps its full hash for the magnet. magplay's engine can't play those, so it leaves them out.
 - **Read-only DHT node (BEP 43).** It asks and never answers, so it needs no open port, routing table or announce handling, and works behind NAT and a VPN. Hashes come from `sample_infohashes` (BEP 51), names from peers (BEP 9), seeder counts from DHT scrapes (BEP 33).
 - **Counts are refreshed on demand.** Results that were returned to someone and have old counts are scraped again in the background; the rest of the index is left alone. Refreshes have their own few lookups, so they can't hold up discovery.
 
+## Upgrades
+
+`PRAGMA user_version` holds the schema's version. `SCHEMA` in `store.ts` is the baseline; `MIGRATIONS` lists one SQL step per later version. A new database runs all of them, an older one those it lacks, in one transaction before the first search. A released step is never edited. A database from a newer version, or from before the baseline, is refused with a message. While the project has no users, change the baseline and raise `BASELINE` instead of adding a step.
+
+What a step may do depends on what it has to read:
+
+| Change | How |
+| --- | --- |
+| New column or table | A step. Adding a column takes under 1 ms on 6.4M torrents, because SQLite doesn't rewrite the rows. |
+| A new way to index names, or a value that follows from stored columns | A step that creates a `reindex (done, last)` table, and a background job in the worker: a few hundred torrents per transaction, saving its position in the same transaction, resting between batches so that searches go first. Until it is done those torrents are found by the old rules. Tried on 6.4M torrents: about 45 s per million on a Mac without rests. Not in the code until something needs it. |
+| A new way to index files | Not possible from what is stored. New torrents get it; older ones keep what they have. If this is wanted often, keep the compressed lists. |
+| Removing or changing the type of a column | Avoid: it rewrites the table. Leave the column unused, and tidy up when the baseline moves. |
+
+Nothing is backed up before an upgrade. A failed step rolls back; going back to an older version needs a copy of `index.db` from before.
+
 ## Not included
 
-TMDB matching (titles, posters, genres, ratings), GraphQL, tags, a web UI, file lists, a queue. madplay's Explore page uses BitMagnet's GraphQL for titles and genres, so it keeps needing BitMagnet until that is decided (see Open).
+TMDB matching (titles, posters, genres, ratings), GraphQL, tags, a web UI, a queue. madplay's Explore page uses BitMagnet's GraphQL for titles and genres, so it keeps needing BitMagnet until that is decided (see Open).
 
 ## API
 
@@ -60,6 +78,15 @@ The REST API is read-only and sends `Access-Control-Allow-Origin: *`, so a UI ca
 - [x] Library in `packages/magdex`; the image is built from the repository root
 - [x] Measured again on the 6.37M torrents
 
+## File names and upgrades
+
+- [x] Compared layouts on a 1.5M-file sample, and what other indexers store ([research](../research/2026-12-29-torrent-index-data.md))
+- [x] File index, season and joined words, contents, v2-only and private torrents
+- [x] Import of BitMagnet's file names
+- [x] Numbered migrations for later schema changes
+- [x] Measured on 6.37M torrents on a Mac
+- [ ] On the NAS: a new index (the old schema can't be upgraded), both imports, then search times with cold disks
+
 ## Inside magplay
 
 Decided 2026-12-29: magplay can run magdex in its own process as one more search source, **off by default**, after the port has been measured. On a NAS a separate container stays the better choice, because a crawler problem can then not interrupt playback and other programs can use the index.
@@ -77,6 +104,6 @@ Decided 2026-12-29: magplay can run magdex in its own process as one more search
 
 ## Open
 
-- File names: index the words of a torrent's largest few files as well, if the lost results matter. The crawler already sees them; existing torrents would need them from BitMagnet's `torrent_files`.
+- File names of the 6.4M torrents already on the NAS: import them from BitMagnet's `torrent_files` before BitMagnet goes. Its lists stop at 50 files, which leaves out about 9% of the torrents with several files.
 - Explore: drop it without BitMagnet, or browse by parsed title, year and resolution without TMDB, or add optional TMDB lookups.
 - Running it on the NAS, and when to stop BitMagnet.

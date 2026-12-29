@@ -15,7 +15,7 @@ const now = (): number => Math.floor(Date.now() / 1000)
 const hashOf = (n: number): Hash => `0${n}`.repeat(20)
 
 const torrent = (n: number, name: string, swarm: Swarm | null, checked: number): Torrent =>
-  ({ hash: hashOf(n), name, size: 1234, files: 2, category: 5040, swarm, added: 951_782_400, checked })
+  ({ hash: hashOf(n), name, size: 1234, files: 2, category: 5040, swarm, added: 951_782_400, checked, contents: null, hashV2: null })
 
 function fake () {
   const swarm = { seeders: 7, leechers: 3 }

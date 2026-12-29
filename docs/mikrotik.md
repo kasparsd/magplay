@@ -86,7 +86,7 @@ The app needs a disk: `/app/setup` picks it, and RouterOS puts the image, magpla
 | --- | --- |
 | Image and swap file | about 1.2 GiB |
 | Torrent cache | up to `CACHE_MAX_GB`, 50 by default |
-| Built-in index, if you turn it on, in `/data/magdex` | starts empty; 1.14 GB held 6.4 million torrents, and at 30,000 new ones a day it grows by about 2 GB a year |
+| Built-in index, if you turn it on, in `/data/magdex` | starts empty; 1.8 GB held 6.4 million torrents, and at 30,000 new ones a day it grows by about 3 GB a year |
 
 A smaller disk works: magplay deletes the least recently used torrents to keep `MIN_FREE_GB` (1 by default) free, whatever `CACHE_MAX_GB` says. The index is never deleted to make room. It stops while less than `MIN_FREE_GB` is free and continues once there is space again.
 

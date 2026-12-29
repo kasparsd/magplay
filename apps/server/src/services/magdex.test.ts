@@ -11,7 +11,7 @@ type Torrent = Awaited<ReturnType<Magdex['search']>>['items'][number]
 type Query = Parameters<Magdex['search']>[0]
 
 const hashOf = (c: string): string => c.repeat(40)
-const torrent = (c: string, checked: number): Torrent => ({ hash: hashOf(c), name: `Example.${c}.1080p.x264`, size: 1000, files: 1, category: 5040, swarm: { seeders: 7, leechers: 1 }, added: 1, checked })
+const torrent = (c: string, checked: number): Torrent => ({ hash: hashOf(c), name: `Example.${c}.1080p.x264`, size: 1000, files: 1, category: 5040, swarm: { seeders: 7, leechers: 1 }, added: 1, checked, contents: null, hashV2: null })
 
 /** A stand-in for the package that records what was opened and closed, and can be made to hang or fail. */
 function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Error, hold?: boolean, items?: Torrent[] } = {}) {

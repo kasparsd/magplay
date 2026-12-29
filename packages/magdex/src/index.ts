@@ -4,14 +4,15 @@ import path from 'node:path'
 import { banned, classify, refine } from './classify.ts'
 import { startCrawler } from './crawler.ts'
 import type { CrawlerStats } from './crawler.ts'
-import { importTsv } from './import.ts'
+import { importFiles, importTsv } from './import.ts'
 import { openIndex } from './index-client.ts'
 import { Store } from './store.ts'
 import { now } from './types.ts'
-import type { Found, Hash, SearchPage, SearchQuery, Torrent } from './types.ts'
+import { contentsOf, searchable } from './text.ts'
+import type { Found, Hash, NewTorrent, SearchPage, SearchQuery, Torrent } from './types.ts'
 import { createWriter } from './writer.ts'
 
-export type { Hash, SearchPage, SearchQuery, Swarm, Torrent } from './types.ts'
+export type { Contents, Hash, SearchPage, SearchQuery, Swarm, Torrent } from './types.ts'
 
 export interface MagdexOptions {
   /** Created when missing; holds index.db. */
@@ -41,7 +42,7 @@ export interface Magdex {
   close: () => Promise<void>
 }
 
-const toTorrent = (item: Extract<Found, { type: 'torrent' }>): Torrent => ({
+const toTorrent = (item: Extract<Found, { type: 'torrent' }>): NewTorrent => ({
   hash: item.hash,
   name: item.name,
   size: item.files.reduce((sum, file) => sum + file.size, 0),
@@ -50,6 +51,9 @@ const toTorrent = (item: Extract<Found, { type: 'torrent' }>): Torrent => ({
   swarm: item.swarm,
   added: now(),
   checked: item.swarm ? now() : 0,
+  contents: contentsOf(item.files),
+  hashV2: item.hashV2,
+  paths: searchable(item.files),
 })
 
 const indexFile = (dataDir: string): string => {
@@ -62,6 +66,16 @@ export async function importBitmagnet ({ dataDir, cacheMb = 16 }: Pick<MagdexOpt
   const store = new Store(indexFile(dataDir), cacheMb)
   try {
     return await importTsv(store, input, refine)
+  } finally {
+    store.close()
+  }
+}
+
+/** Adds the file names of torrents already in the index, from BitMagnet's `torrent_files` (import.ts describes it). Blocks. */
+export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<MagdexOptions, 'dataDir' | 'cacheMb'>, input: AsyncIterable<Buffer>): Promise<{ read: number, torrents: number, malformed: number }> {
+  const store = new Store(indexFile(dataDir), cacheMb)
+  try {
+    return await importFiles(store, input, banned)
   } finally {
     store.close()
   }

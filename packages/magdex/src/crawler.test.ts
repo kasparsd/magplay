@@ -7,6 +7,7 @@ import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { bytes, get, int, parse } from './bencode.ts'
 import { addressOf, encodeQuery, estimate, isPublic, isUsable, Recent, startCrawler } from './crawler.ts'
 import type { CrawlerOptions } from './crawler.ts'
+import { encode } from './bencode.ts'
 import { bloomInsert, fakeNode, fakePeer, sampleInfo, sha1 } from './crawler-test-helpers.ts'
 import type { Behaviour, NodeOptions } from './crawler-test-helpers.ts'
 import type { Found, Hash } from './types.ts'
@@ -23,8 +24,8 @@ async function until (condition: () => boolean, message: string): Promise<void> 
 }
 
 /** A crawler against a fake node, which lists the sample torrent and knows one peer that has it. */
-async function crawl (t: TestContext, options: Partial<CrawlerOptions> = {}, behaviour: Behaviour = 'good', node: NodeOptions = {}) {
-  const peer = await fakePeer(t, behaviour)
+async function crawl (t: TestContext, options: Partial<CrawlerOptions> = {}, behaviour: Behaviour = 'good', node: NodeOptions = {}, info = sampleInfo()) {
+  const peer = await fakePeer(t, behaviour, [info])
   const dht = await fakeNode(t, { samples: [HASH], peerPort: peer.port, ...node })
   const found: Found[] = []
   const crawler = startCrawler({
@@ -83,12 +84,21 @@ test('crawls to a torrent', async t => {
   assert.deepEqual(found, [{
     type: 'torrent',
     hash: HASH.toString('hex'),
+    hashV2: null,
     name: 'Sample',
     files: [{ path: 'dir/a.mkv', size: 5 }, { path: 'b.srt', size: 7 }],
     swarm: { seeders: 2, leechers: 0 },
   }])
   assert.equal(crawler.stats.fetched, 1)
   assert.ok(dht.readOnly)
+})
+
+test('a private torrent is left out, and not asked of more peers', async t => {
+  const info = encode({ length: 5, name: 'Members only', private: 1 })
+  const { crawler, found, peer } = await crawl(t, {}, 'good', { samples: [sha1(info)] }, info)
+  await until(() => crawler.stats.fetched > 0, 'not fetched')
+  await sleep(100)
+  assert.deepEqual([found, peer.accepted], [[], 1])
 })
 
 test('a refresh only counts', async t => {

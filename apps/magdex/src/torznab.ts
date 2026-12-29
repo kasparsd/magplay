@@ -85,10 +85,11 @@ function item (t: Torrent): string {
   // Clients drop untitled items.
   if (/^\p{White_Space}*$/u.test(title)) title = t.hash
   const group = groupOf(t.category)
-  return `<item><title>${title}</title><guid isPermaLink="false">${t.hash}</guid>` +
+  return `<item><title>${title}</title><guid isPermaLink="false">${t.hashV2 ?? t.hash}</guid>` +
     `<pubDate>${rfc2822(t.added)}</pubDate><size>${t.size}</size>` +
     `<enclosure url="${link}" length="${t.size}" type="application/x-bittorrent;x-scheme-handler/magnet"/>` +
-    attr('infohash', t.hash) +
+    // Clients take this for a v1 hash.
+    (t.hashV2 ? '' : attr('infohash', t.hash)) +
     attr('magneturl', magnet(t)) +
     attr('category', t.category) +
     (group === t.category ? '' : attr('category', group)) +
@@ -103,7 +104,9 @@ export function magnet (t: Torrent): string {
   // encodeURIComponent throws on a lone surrogate and leaves !'()* as they are.
   const name = encodeURIComponent(t.name.replace(/\p{Surrogate}/gu, '\ufffd'))
     .replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
-  return `magnet:?xt=urn:btih:${t.hash}&dn=${name}&xl=${t.size}`
+  // A v2 hash is a multihash: 12 is SHA-256, 20 its length.
+  const topic = t.hashV2 ? `btmh:1220${t.hashV2}` : `btih:${t.hash}`
+  return `magnet:?xt=urn:${topic}&dn=${name}&xl=${t.size}`
 }
 
 export const rfc2822 = (unix: number): string => new Date(unix * 1000).toUTCString().replace('GMT', '+0000')

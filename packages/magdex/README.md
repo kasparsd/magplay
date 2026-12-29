@@ -12,8 +12,11 @@ await magdex.close()
 
 - `openMagdex({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150 })` starts crawling at once. Only one process may have a `dataDir` open.
 - `search`, `get`, `status`: categories are Newznab ids, and a multiple of 1000 matches its whole group.
+- A search finds words in a torrent's name first, then in the names of its files. `S01` also finds `S01E02` and `1x02`, and `big buck bunny` finds `BigBuckBunny`.
+- `contents` says what the file list held: videos, the largest one's size, subtitles, programs. The list itself is not kept.
+- `hashV2` is set for torrents that only exist in BitTorrent v2. They need a `btmh` magnet and a client that supports v2.
 - `refresh(hashes)` counts seeders again in the background. Call it for results you show whose `checked` is old; nothing else keeps counts fresh.
 - `failed` rejects when the index or the crawler stops working. Call `close()` then.
-- `importBitmagnet({ dataDir }, stream)` reads a BitMagnet export and blocks while it runs.
+- `importBitmagnet({ dataDir }, stream)` and `importBitmagnetFiles({ dataDir }, stream)` read BitMagnet exports and block while they run.
 
 SQLite runs in a worker thread. The crawler runs on the calling thread and uses a few percent of a core.

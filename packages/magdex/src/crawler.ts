@@ -100,7 +100,6 @@ export interface Testing extends Timeouts {
 const latin1 = (data: Buffer): string => data.toString('latin1')
 /** 32 bits stand for a hash that was tried: a fraction of the memory of the string, and a false match is one in 40,000 at worst. */
 const triedKey = (hash: string): number => parseInt(hash.slice(0, 8), 16) | 0
-const toHex = (hash: string): Hash => Buffer.from(hash, 'latin1').toString('hex')
 const host = (address: number): string => {
   const ip = Math.floor(address / 65536)
   return `${ip >>> 24}.${(ip >>> 16) & 255}.${(ip >>> 8) & 255}.${ip & 255}`
@@ -559,7 +558,8 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
           return
         }
         stats.fetched++
-        await found({ type: 'torrent', hash: toHex(hash), name: info.name, files: info.files, swarm: swarmOf(result) })
+        if (info.private) return
+        await found({ type: 'torrent', hash: info.hash, hashV2: info.hashV2, name: info.name, files: info.files, swarm: swarmOf(result) })
       } finally {
         connectionSlots.release()
       }

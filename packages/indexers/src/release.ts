@@ -49,7 +49,8 @@ const text = (v: unknown): string => typeof v === 'string' || typeof v === 'numb
 export function release ({ title: rawTitle, infoHash: rawHash, magnet: rawMagnet, link: rawLink, size, seeders }: RawRelease, source: string): Release | null {
   const title = text(rawTitle).trim()
   if (!title) return null
-  let magnet = typeof rawMagnet === 'string' && rawMagnet.startsWith('magnet:') ? rawMagnet : null
+  // A magnet with only a BitTorrent v2 hash (btmh) can't be played.
+  let magnet = typeof rawMagnet === 'string' && /^magnet:.*btih:/is.test(rawMagnet) ? rawMagnet : null
   let infoHash: string | null = (text(rawHash) || /btih:([a-f0-9]{40})/i.exec(magnet ?? '')?.[1] || '').toLowerCase()
   if (!/^[a-f0-9]{40}$/.test(infoHash)) infoHash = null
   if (!magnet && infoHash) magnet = `magnet:?xt=urn:btih:${infoHash}&dn=${encodeURIComponent(title)}`

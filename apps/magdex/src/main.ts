@@ -1,6 +1,6 @@
-// The standalone server. `node src/main.ts import` reads an export from stdin instead (see the README).
+// The standalone server. `node src/main.ts import` and `import-files` read an export from stdin instead (see the README).
 import { readFileSync } from 'node:fs'
-import { importBitmagnet, openMagdex } from 'magdex'
+import { importBitmagnet, importBitmagnetFiles, openMagdex } from 'magdex'
 import { createServer } from './http.ts'
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
@@ -45,7 +45,13 @@ async function importStdin (): Promise<void> {
   console.log(`read ${read}, added ${added}, skipped ${malformed} malformed`)
 }
 
+async function importFilesStdin (): Promise<void> {
+  const { read, torrents, malformed } = await importBitmagnetFiles({ dataDir, cacheMb }, process.stdin)
+  console.log(`read ${read} files, added them to ${torrents} torrents, skipped ${malformed} malformed`)
+}
+
 const command = process.argv[2]
 if (command === undefined) await serve()
 else if (command === 'import') await importStdin()
-else throw new Error(`unknown command ${command}; use no command to serve, or import`)
+else if (command === 'import-files') await importFilesStdin()
+else throw new Error(`unknown command ${command}; use no command to serve, import or import-files`)
