@@ -19,8 +19,8 @@ export async function expectNativePlayback (page, from = 0) {
   const before = await look()
   await expect.poll(async () => {
     const now = await look()
-    return now.at > before.at + 0.5 && now.picture !== before.picture
-  }).toBe(true)
+    return { clockMoves: now.at > before.at + 0.5, pictureChanges: now.picture !== before.picture }
+  }).toEqual({ clockMoves: true, pictureChanges: true })
 }
 
 export async function open (page, app, file) {

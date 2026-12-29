@@ -54,6 +54,37 @@ export async function seek (page, seconds) {
   }))
 }
 
+/**
+ * Lets the browser have HLS segments only up to `end` seconds (a multiple of 4, the segment length), as if the rest were
+ * still being converted, so a test knows where the buffer ends. `video.buffered` can't tell: WebKit counts segments it
+ * has downloaded up to two seconds late, by as much as two minutes of video.
+ * Call before opening the player. `reached` resolves once the browser asks for more, so has everything before `end`;
+ * `release()` ends the limit and lets the held requests go.
+ */
+export async function limitBuffer (page, end) {
+  let held = []
+  const reached = Promise.withResolvers()
+  await page.route(/\/hls\/\w+\/seg_\d+\./, route => {
+    const segment = Number(/seg_(\d+)/.exec(route.request().url())[1])
+    if (!held || segment * 4 < end) return route.fallback()
+    held.push(route)
+    if (segment * 4 === end) reached.resolve()
+  })
+  return {
+    reached: reached.promise,
+    release: async () => {
+      const routes = held
+      held = null
+      // The browser may have cancelled some of them
+      await Promise.all(routes.map(route => route.fallback().catch(() => {})))
+    },
+  }
+}
+
+/** Waits until the player has run out of video and says it is waiting for the server. */
+export const expectOffline = page =>
+  expect(page.locator('#playback-status')).toHaveAttribute('data-reason', 'offline', { timeout: 30_000 })
+
 /** Moves the pointer over the video, which shows the chrome for 2.5 s if it had faded out. */
 export async function showChrome (page) {
   await page.locator('#stage').hover({ position: { x: 20, y: 20 } })

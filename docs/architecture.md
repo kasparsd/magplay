@@ -63,6 +63,15 @@ The player's pure `lib/playback-status.ts` diagnoses the current wait: the verdi
 
 The torrent page is `apps/client/src/torrent.ts`, typed against the shared torrent/status contracts. It checks owned markup through `requireElement(selector, ctor)` and narrows browser history records before using them. Download-only primary actions use the existing `/raw?...download=1` or `/tar` routes; no eager torrent activation, new download job or second byte source is introduced.
 
+### Films and series for Explore
+
+Explore uses the built-in index when it is on with IMDb's titles, otherwise BitMagnet. It never mixes the two: they identify titles differently (IMDb and TMDB), so counts and pages would not add up.
+
+- **IMDb's data files are the source.** They need no key and hold names, translated names, year, runtime, genres, rating and votes, but no descriptions. They are for personal, non-commercial use and may not be redistributed, so each installation fetches its own (about 770 MB, weekly to every three months), and they are never part of the image, the repository or a list made in CI. No TMDB: no key and no lookups. Wikidata's list could be shipped but is clearly weaker for new and little-known titles.
+- **The browser loads nothing from other sites**, which is why Explore has no posters.
+- **Matching is local and a package of its own**, [`title-matcher`](../packages/title-matcher/README.md), which knows nothing of torrents, SQLite or magplay. Every run of words in a name that is a known title is a candidate, and a small network picks one or none; an IMDb id in the name wins over it. It learned how names are built, not which films exist, so it needs no regular training. Its weights were trained with BitMagnet's TMDB-based matches and IMDb's files; nobody has checked what those terms mean for weights. Weights trained on Wikidata's titles did about as well, with more false matches ([results](checkpoints/2026-12-29-explore-from-magdex.md#picking-a-match-rules-or-a-small-model)).
+- **Titles are a table of their own** in magdex, one row per film or series with its number of releases, most seeders and newest torrent, and genres and resolutions as bit masks, so pages and counts read one small index. Links go both ways: `torrents.title`, and `title_torrents` for a title's releases. An index on a column of `torrents` would read the whole table when an upgrade opens it.
+
 ### Upstream requests and secrets
 
 - Indexer adapters fetch through `request()` in `packages/indexers/src/release.ts`. It follows redirects itself, only on the same server (an http → https upgrade included) and at most three times, so an `X-Api-Key` header or `apikey=` query never reaches another host. A redirect elsewhere is a `SourceError` asking for the new address. Bodies go through `readBytes`/`readText`/`readJson`, capped at 16 MiB by `Content-Length` and while streaming.
