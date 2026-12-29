@@ -30,7 +30,7 @@ export default defineConfig(
   { files: ['packages/api-contract/**', 'packages/release-info/**'], ignores: ['**/*.test.*'], rules: restrictImports(deepImports, nodeBuiltins, serverOnly) },
   { files: ['apps/client/**'], ignores: ['**/*.test.*'], rules: restrictImports(deepImports, nodeBuiltins, serverOnly) },
   // magdex stands alone, so it can move to its own repository
-  { files: ['packages/magdex/**'], rules: restrictImports(deepImports, { group: ['@magplay/*'], message: 'magdex must not depend on magplay.' }) },
+  { files: ['packages/magdex/**', 'packages/title-matcher/**'], rules: restrictImports(deepImports, { group: ['@magplay/*'], message: 'magdex and title-matcher must not depend on magplay.' }) },
   { files: ['apps/client/**/*.test.{js,ts}'], rules: restrictImports(deepImports, serverOnly) },
   {
     files: ['**/*.ts'],

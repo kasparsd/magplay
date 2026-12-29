@@ -22,6 +22,8 @@ export interface Config {
   bitmagnetUrls: string[]
   searchTimeoutMs: number
   magdexEnabled: boolean
+  /** Days between downloads of IMDb's lists for Explore; 0 when they aren't wanted. */
+  magdexTitlesEveryDays: number
   showAdult: boolean
   cacheDir: string
   ffmpegPath: string
@@ -204,6 +206,7 @@ export function deriveSettings (v: Values): Omit<Config, keyof EnvOnlyConfig> {
     bitmagnetUrls: bitmagnetUrls(str(v, 'explore.bitmagnetUrl'), sources),
     searchTimeoutMs: num(v, 'search.timeoutS') * 1000,
     magdexEnabled: bool(v, 'magdex.enabled'),
+    magdexTitlesEveryDays: bool(v, 'magdex.titles') ? num(v, 'magdex.titlesEveryDays') : 0,
     showAdult: bool(v, 'content.showAdult'),
     cacheMaxBytes: num(v, 'cache.maxGb') * GB,
     seedingEnabled: bool(v, 'seeding.enabled'),

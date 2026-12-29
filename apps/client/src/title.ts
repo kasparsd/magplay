@@ -1,5 +1,5 @@
 // A title from Explore, /title/<type>/<source>/<id>?title=&year=&play=&res=&size=&sort=: what it is, and its
-// releases in BitMagnet.
+// releases.
 import './lib/topbar.ts'
 import type { ExploreRelease, TitleResponse } from '@magplay/api-contract'
 import { api } from './lib/api.ts'
@@ -123,9 +123,9 @@ async function load (): Promise<void> {
   loaded = t
   requireElement('#releases h2', HTMLHeadingElement).textContent = count(t.releases.length, 'release')
   showReleases()
-  // BitMagnet's search for the name returned more hits than were read, so this list may be incomplete
+  // There were more than the server reads, so this list may be incomplete
   fill(requireElement('#releases .truncated', HTMLParagraphElement), ...(t.truncated
-    ? ['These are the releases among the 100 most-seeded matches for its name; BitMagnet has more. ', el('a', { href: urls.search([t.title, t.year].filter(Boolean).join(' ')), textContent: 'Search all sources' }), ' for the rest.']
+    ? ['These are only its most seeded releases. ', el('a', { href: urls.search([t.title, t.year].filter(Boolean).join(' ')), textContent: 'Search all sources' }), ' for the rest.']
     : []))
   requireElement('#releases', HTMLElement).hidden = false
 }

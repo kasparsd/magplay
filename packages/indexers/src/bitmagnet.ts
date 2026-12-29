@@ -222,13 +222,16 @@ export function groupTitles (items: BitmagnetItem[], showAdult = false): Explore
     if (!group) groups.set(key, group = { title: toTitle(item.content), releases: [] })
     group.releases.push(toRelease(item))
   }
-  return [...groups.values()].map(({ title, releases }) => {
-    const bySeeders = [...releases].sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0))
-    const top = bySeeders[0]!
-    const best = [...releases].sort((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || (b.seeders ?? 0) - (a.seeders ?? 0))[0] ?? top
-    // Only this page's releases are grouped here, so there's no release count: the title page has the full list
-    return { ...title, seeders: top.seeders, playable: releases.some(r => r.playbackEffort === 'direct' || r.playbackEffort === 'remux'), best: best.infoHash }
-  })
+  return [...groups.values()].flatMap(({ title, releases }) => toTile(title, releases) ?? [])
+}
+
+/** A title as Explore's list shows it, from the releases at hand; null without any. */
+export function toTile (title: ExploreTitleInfo, releases: ExploreRelease[]): ExploreTitle | null {
+  const seeders = (r: ExploreRelease): number => r.seeders ?? 0
+  const [top] = [...releases].sort((a, b) => seeders(b) - seeders(a))
+  const [best] = [...releases].sort((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || seeders(b) - seeders(a))
+  // These may not be all of its releases, so there's no release count: the title page has the full list
+  return top && best ? { ...title, seeders: top.seeders, playable: releases.some(r => r.playbackEffort === 'direct' || r.playbackEffort === 'remux'), best: best.infoHash } : null
 }
 
 /** Values within one list widen the result: any of those genres, years or resolutions. */
@@ -265,24 +268,25 @@ function filterFacets ({ type = 'movie', genre, year, resolution }: FacetFilter)
   }
 }
 
-export interface BitmagnetBrowser {
-  /** A cheap request for the status menu: GraphQL answers at all. */
+/** What Explore needs of an index. */
+export interface TitleBrowser {
+  /** A cheap request for the status menu: whether it can be browsed. */
   check: (options?: CheckOptions) => Promise<void>
-  /** A page of titles. Filters: genres (e.g. tmdb:35), years, resolutions (e.g. V1080p); sort 'seeders' or 'added'. */
+  /** A page of titles. Filters: genres (values of `facets`), years, resolutions (e.g. V1080p); sort 'seeders' or 'added'. */
   browse: (options?: BrowseOptions, request?: CheckOptions) => Promise<{ titles: ExploreTitle[], hasMore: boolean }>
   /** How many releases each genre, year and resolution has under the current filters. Slow; cache it. */
   facets: (filter?: FacetFilter, request?: CheckOptions) => Promise<Facets>
   /** The newest releases, matched or not (adult ones hidden). */
   latest: (options?: { type?: ContentType, limit?: number }, request?: CheckOptions) => Promise<LatestRelease[]>
   /**
-   * A title with its releases, found by searching its name and keeping exact matches.
-   * Only the TITLE_SEARCH_LIMIT most-seeded search hits are read; `truncated` says there were more.
+   * A title with its releases, the most seeded first; `truncated` says there were more.
+   * BitMagnet's are found by searching its name and keeping exact matches among the TITLE_SEARCH_LIMIT most seeded.
    */
   title: (query: TitleQuery, request?: CheckOptions) => Promise<TitleReleases | null>
 }
 
 /** `url` is BitMagnet's address, e.g. http://bitmagnet:3333. */
-export function createBitmagnetBrowser ({ url, showAdult }: { url: string, showAdult?: () => boolean }, { fetch: fetchImpl = globalThis.fetch }: { fetch?: Fetch } = {}): BitmagnetBrowser {
+export function createBitmagnetBrowser ({ url, showAdult }: { url: string, showAdult?: () => boolean }, { fetch: fetchImpl = globalThis.fetch }: { fetch?: Fetch } = {}): TitleBrowser {
   const showAdultFn = showAdult ?? (() => false)
   const endpoint = new URL('/graphql', url).href
   const post = (body: unknown, signal: AbortSignal | undefined, options?: { acceptErrors: boolean }): Promise<Response> => request(fetchImpl, endpoint, {

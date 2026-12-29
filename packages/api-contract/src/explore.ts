@@ -1,5 +1,5 @@
 import type { PlaybackEffort, ReleaseFormat } from './search.ts'
-// Explore: GET /api/explore, /api/explore/facets, /api/explore/latest and /api/title/:type/:source/:id (BitMagnet).
+// Explore: GET /api/explore, /api/explore/facets, /api/explore/latest and /api/title/:type/:source/:id (the built-in index, or BitMagnet).
 
 export type ExploreType = 'movie' | 'tv_show' | 'music' | 'audiobook' | 'ebook' | 'comic' | 'game' | 'software' | 'xxx' | 'unknown'
 
@@ -8,7 +8,7 @@ export interface ExploreRelease {
   name: string
   size: number | null
   seeders: number | null
-  /** BitMagnet's episode label, e.g. "S01E02". */
+  /** Episode label, e.g. "S01E02". */
   episode: string | null
   publishedAt: string | null
   badges: string[]
@@ -20,7 +20,7 @@ export interface ExploreRelease {
 
 export interface TitleInfo {
   type: string
-  /** Metadata source and id, e.g. tmdb / 900001. */
+  /** Metadata source and id, e.g. imdb / tt0133093. */
   source: string
   id: string
   title: string

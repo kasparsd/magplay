@@ -7,8 +7,11 @@
 // tier and two for its category (group and exact), so filtering and ranking are doclist intersections.
 import { DatabaseSync } from 'node:sqlite'
 import type { StatementSync } from 'node:sqlite'
+import type { ImdbTitle } from 'title-matcher'
 import { MAX_ENTRIES, canonical, contentsOf, fileTexts, fileWords, searchText, searchable } from './text.ts'
-import type { Hash, NewTorrent, SearchPage, SearchQuery, Swarm, Torrent, TorrentFile } from './types.ts'
+import { TITLE_SCHEMA, TitleStore } from './title-store.ts'
+import type { TitleState } from './title-store.ts'
+import type { BrowseQuery, Hash, NewTorrent, SearchPage, SearchQuery, Swarm, Title, TitleCounts, TitleFilter, TitlePage, Torrent, TorrentFile } from './types.ts'
 import { now } from './types.ts'
 
 /** A query with at most this many matches is sorted by seeders exactly. That reads every matching row, and each may be
@@ -20,6 +23,9 @@ const MAX_TIER = 12
 const MAX_LIMIT = 100
 const MAX_OFFSET = 10_000
 const MAX_WORDS = 32
+/** Releases sent with each title of a page: enough to tell whether one plays in a browser. Each costs a read. */
+const TOP_RELEASES = 3
+const MAX_RELEASES = 500
 const MAX_TEXT_CHARS = 1000
 const MAX_CATEGORIES = 32
 const MAX_U32 = 0xFFFF_FFFF
@@ -124,7 +130,7 @@ const SCHEMA = `
  * end in the same place, and a released step is never edited. They run before the first search, so they may only do what is quick on a
  * large index: create a table, or add a column that is NULL or a constant. docs/plans/magdex.md says how to handle the rest.
  */
-const MIGRATIONS: readonly string[] = []
+const MIGRATIONS: readonly string[] = [TITLE_SCHEMA]
 
 /** Brings a database to the newest version in one transaction. */
 export function migrate (db: DatabaseSync, steps = MIGRATIONS): void {
@@ -189,7 +195,7 @@ function prepare (db: DatabaseSync) {
     findFiles: db.prepare('SELECT id, name, category, videos, largest_video AS largest, flags, entries FROM torrents WHERE hash = ?'),
     setFiles: write('UPDATE torrents SET videos = ?, largest_video = ?, flags = ?, entries = ? WHERE id = ?'),
     matchingFiles: db.prepare('SELECT rowid AS id FROM file_fts WHERE file_fts MATCH ? ORDER BY rowid DESC'),
-    find: db.prepare('SELECT id, seeders, category, name FROM torrents WHERE hash = ?'),
+    find: db.prepare('SELECT id, seeders, category, name, title FROM torrents WHERE hash = ?'),
     update: write('UPDATE torrents SET seeders = ?, leechers = ?, checked = ? WHERE id = ?'),
     known: db.prepare('SELECT 1 FROM torrents WHERE hash = ?'),
     byHash: db.prepare(`SELECT ${COLUMNS} FROM torrents WHERE hash = ?`),
@@ -206,12 +212,14 @@ function prepare (db: DatabaseSync) {
 export class Store {
   #db: DatabaseSync
   #sql: ReturnType<typeof prepare>
+  #titles: TitleStore
   /** Rows are never deleted, so this is also the highest id. */
   #count: number
 
   constructor (path: string, cacheMb: number) {
     this.#db = connect(path, cacheMb)
     this.#sql = prepare(this.#db)
+    this.#titles = new TitleStore(this.#db)
     this.#count = (this.#db.prepare('SELECT coalesce(max(id), 0) AS id FROM torrents').get() as { id: number }).id
   }
 
@@ -288,6 +296,7 @@ export class Store {
         if (changes) {
           this.#sql.index.run(lastInsertRowid, indexText(name, seeders, category))
           this.#indexFiles(Number(lastInsertRowid), 0, texts, category)
+          this.#titles.assign(Number(lastInsertRowid), name, clamp(t.size), category, seeders)
           added++
         }
       }
@@ -302,10 +311,11 @@ export class Store {
     const checked = now()
     this.#transaction('BEGIN IMMEDIATE', () => {
       for (const { hash, swarm } of batch) {
-        const found = this.#sql.find.get(blob(hash)) as Pick<Row, 'seeders' | 'category' | 'name'> & { id: number } | undefined
+        const found = this.#sql.find.get(blob(hash)) as Pick<Row, 'seeders' | 'category' | 'name'> & { id: number, title: number | null } | undefined
         if (!found) continue
         const seeders = clamp(swarm.seeders, MAX_U32)
         this.#sql.update.run(seeders, clamp(swarm.leechers, MAX_U32), checked, found.id)
+        if (found.title !== null) this.#titles.counted(found.id, found.title, found.seeders, seeders)
         if (tier(found.seeders) !== tier(seeders)) {
           this.#sql.unindex.run(found.id)
           this.#sql.index.run(found.id, indexText(found.name, seeders, found.category))
@@ -342,6 +352,62 @@ export class Store {
       }
       return added
     })
+  }
+
+  /** Whether there are titles to browse. */
+  hasTitles (): boolean {
+    return this.#titles.any()
+  }
+
+  browse (q: BrowseQuery): TitlePage {
+    const limit = clamp(q.limit, MAX_LIMIT, 1)
+    const offset = clamp(q.offset, MAX_OFFSET)
+    return this.#transaction('BEGIN', () => {
+      const found = this.#titles.browse({ ...q, limit: limit + 1, offset }, TOP_RELEASES)
+      return {
+        items: found.slice(0, limit).map(({ title, releases }) => ({ title, top: this.#rows(releases) })),
+        hasMore: found.length > limit && offset + limit <= MAX_OFFSET,
+      }
+    })
+  }
+
+  titleCounts (filter: TitleFilter): TitleCounts {
+    return this.#titles.counts(filter)
+  }
+
+  /** A title and its most seeded releases. */
+  title (imdb: string, limit: number): { title: Title, releases: Torrent[] } | null {
+    return this.#transaction('BEGIN', () => {
+      const found = this.#titles.title(imdb, clamp(limit, MAX_RELEASES, 1))
+      return found && { title: found.title, releases: this.#rows(found.releases) }
+    })
+  }
+
+  /** The newest torrents of a category, with their titles. */
+  latest (category: number, limit: number): Array<{ torrent: Torrent, title: Title | null }> {
+    return this.#transaction('BEGIN', () => {
+      const ids = this.#ids(matchExpr([], [category]), clamp(limit, MAX_LIMIT, 1), 0)
+      const torrents = this.#rows(ids)
+      return torrents.map((torrent, i) => ({ torrent, title: this.#titles.ofTorrent(ids[i]!) }))
+    })
+  }
+
+  titleState (): TitleState | null {
+    return this.#titles.state()
+  }
+
+  addTitles (titles: ImdbTitle[]): void {
+    this.#transaction('BEGIN IMMEDIATE', () => { this.#titles.add(titles) })
+  }
+
+  /** Call after the last `addTitles`, with the time; `linkTitles` then has work. */
+  titlesFetched (at: number): void {
+    this.#titles.fetched(at)
+  }
+
+  /** Matches torrents to titles for about `ms`. */
+  linkTitles (ms: number): TitleState | null {
+    return this.#transaction('BEGIN IMMEDIATE', () => this.#titles.link(ms))
   }
 
   count (): number {

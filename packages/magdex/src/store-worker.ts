@@ -2,7 +2,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Store } from './store.ts'
 
-export type Method = 'search' | 'get' | 'unknown' | 'insert' | 'updateCounts' | 'count' | 'close'
+export type Method = 'search' | 'get' | 'unknown' | 'insert' | 'updateCounts' | 'count' | 'hasTitles' | 'browse' | 'titleCounts' | 'title' | 'latest' | 'titleState' | 'addTitles' | 'titlesFetched' | 'linkTitles' | 'close'
 export interface Request { id: number, method: Method, args: unknown[] }
 export type Response = { ready: true } | { id: number, result: unknown } | { id: number, error: string }
 

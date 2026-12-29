@@ -1,4 +1,4 @@
-// The explore page, /explore?type=&genre=&year=&res=&sort=: titles from BitMagnet, one tile each.
+// The explore page, /explore?type=&genre=&year=&res=&sort=: titles from the built-in index or BitMagnet, one tile each.
 // Genre, year and quality take comma-separated lists: any of them matches.
 import './lib/topbar.ts'
 import type { ExploreFacets, ExploreResponse, ExploreTitle, FacetCount, LatestRelease } from '@magplay/api-contract'

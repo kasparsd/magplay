@@ -59,7 +59,7 @@ test('recently opened items can be removed on every device, and the empty home p
   await page.goto(app.origin)
   await page.getByRole('button', { name: 'Remove Playback fixtures from this list' }).click()
   await expect(page.locator('#recent')).toContainText('Search every configured source')
-  await expect(page.getByRole('link', { name: 'explore what BitMagnet has found' })).toHaveAttribute('href', '/explore')
+  await expect(page.getByRole('link', { name: 'explore films and series' })).toHaveAttribute('href', '/explore')
   const other = await browser.newPage()
   await other.goto(app.origin)
   await expect(other.locator('#recent')).toContainText('Search every configured source')

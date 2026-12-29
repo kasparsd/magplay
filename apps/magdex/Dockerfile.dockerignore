@@ -1,6 +1,8 @@
 **
 !packages/magdex/package.json
 !packages/magdex/src
+!packages/title-matcher/package.json
+!packages/title-matcher/src
 !apps/magdex/package.json
 !apps/magdex/src
 **/*.test.ts

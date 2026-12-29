@@ -160,7 +160,7 @@ let canSearch = true
 
 /** What to do on a home page with nothing opened yet. */
 function homeHelp (): HTMLParagraphElement {
-  const explore = el('a', { href: urls.explore(), textContent: 'explore what BitMagnet has found' })
+  const explore = el('a', { href: urls.explore(), textContent: 'explore films and series' })
   const start = canSearch
     ? ['Search every configured source, paste a magnet link or info hash, or ', explore]
     : ['Paste a magnet link or info hash, ', el('a', { href: '/settings#sources', textContent: 'add a source' }), ' to search by keyword, or ', explore]
