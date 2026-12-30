@@ -27,6 +27,9 @@ export const urls = {
     return `/t${infoHash ? `/${infoHash}` : ''}${q.size ? `?${q}` : ''}`
   },
   player: (ih: string, idx: Id): string => `/play/${ih}/${idx}`,
+  listen: (ih: string, idx: Id): string => `/listen/${ih}/${idx}`,
+  /** The page that plays `file`. */
+  play: (ih: string, file: { idx: Id, isAudio: boolean }): string => file.isAudio ? urls.listen(ih, file.idx) : urls.player(ih, file.idx),
   raw: (ih: string, idx: Id, name: string): string => `/raw/${ih}/${idx}/${enc(baseName(name))}`,
   download: (ih: string, idx: Id, name: string): string => `/raw/${ih}/${idx}/${enc(baseName(name))}?download=1`,
   tar: (ih: string, name: string): string => `/tar/${ih}/${enc(name)}.tar`,
@@ -44,6 +47,8 @@ export const urls = {
 /** A menu entry: [label, href, title?]. */
 export type PlayerApp = [label: string, href: string, title?: string]
 
+const AUDIO_EXT = /\.(?:mp3|m4a|m4b|aac|flac|ogg|oga|opus|wav)$/i
+
 /** External players for this device, as [label, href, title?], ready for a menu. They all open the same stream URL. */
 export function playerApps (ih: string, idx: Id, name: string): PlayerApp[] {
   const stream = streamUrl(ih, idx, name)
@@ -51,12 +56,13 @@ export function playerApps (ih: string, idx: Id, name: string): PlayerApp[] {
   const ios = /iPhone|iPad/.test(ua) || (ua.includes('Mac') && navigator.maxTouchPoints > 1)
   const mac = ua.includes('Mac') && !ios
   const android = ua.includes('Android')
+  const kind = AUDIO_EXT.test(name) ? 'audio' : 'video'
   const apps: Array<PlayerApp | false> = [
     mac && ['Open in IINA', `iina://weblink?url=${enc(stream)}`],
     (mac || ios) && ['Open in Infuse', `infuse://x-callback-url/play?url=${enc(stream)}`],
     (ios || android) && ['Open in VLC', `vlc://${stream}`],
-    android && ['Open with another app', `intent://${stream.replace(/^https?:\/\//, '')}#Intent;scheme=${location.protocol.slice(0, -1)};type=video/*;end`],
-    ['Playlist for any player (.m3u)', urls.m3u(ih, idx), 'Download a playlist your default video player opens'],
+    android && ['Open with another app', `intent://${stream.replace(/^https?:\/\//, '')}#Intent;scheme=${location.protocol.slice(0, -1)};type=${kind}/*;end`],
+    ['Playlist for any player (.m3u)', urls.m3u(ih, idx), `Download a playlist your default ${kind} player opens`],
   ]
   return apps.filter(app => app !== false)
 }

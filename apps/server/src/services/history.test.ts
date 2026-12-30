@@ -86,10 +86,27 @@ test('releases of a film share watched and favorite; the later of a play and a m
 
 test('removing from the home page lasts until the torrent is used again', t => {
   const { history, one, two } = setup(t)
-  const cached = [{ infoHash: a, lastUsed: 500, videos: [{ idx: 0, name: 'film.mp4', season: null, episode: null }] }] as unknown as CachedTorrent[]
+  const cached = [{ infoHash: a, lastUsed: 500, playable: [{ idx: 0, name: 'film.mp4', season: null, episode: null, isAudio: false }] }] as unknown as CachedTorrent[]
   const listed = (user: string) => history.lists(user, cached).recent.length
   const id = history.remove(one, cached, { infoHash: a })
   assert.deepEqual([listed(one), listed(two)], [0, 1])
   history.undo(one, id)
   assert.equal(listed(one), 1)
+})
+
+test('a soundtrack played from a film\'s torrent says nothing about the film', t => {
+  const { history, one } = setup(t)
+  const releases = [{ id: 'r', label: 'Big Buck Bunny 2008', size: null, infoHash: a, magnet: null, linkId: null }]
+  history.see(film(a))
+  history.save(one, a, 0, at(30))
+  history.seeOther(a, 1)
+  t.mock.timers.tick(1000)
+  history.save(one, a, 1, at(90, true))
+  const { watched, playCount, position } = history.state(one, work, releases)
+  assert.deepEqual({ watched, playCount, position }, { watched: false, playCount: 0, position: 30 })
+  t.mock.timers.tick(1000)
+  history.save(one, a, 1, at(20))
+  assert.equal(history.state(one, work, releases).position, 30)
+  assert.deepEqual(history.resume(one).map(w => w.work), [work])
+  assert.equal(history.progress(one, a)[1]?.position, 20, 'the track keeps its own position')
 })

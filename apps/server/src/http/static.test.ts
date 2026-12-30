@@ -52,3 +52,21 @@ test('assets: serves the compressed copy the client accepts, with its own valida
     assert.equal(tags.size, 3, 'each encoding has its own ETag')
   }
 })
+
+test('/listen/:ih/:idx is the audio page', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-listen-'))
+  await fs.writeFile(path.join(dir, 'audio.html'), '<!DOCTYPE html>audio')
+  const match = createRouter(staticRoutes({ pagesDir: dir, distDir: dir }))
+  const server = http.createServer((req, res) => {
+    const found = match('GET', req.url!)!
+    Promise.resolve(found.handler({ req, res, params: found.params, query: new URLSearchParams() })).catch(() => res.destroy())
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve))
+    await fs.rm(dir, { recursive: true, force: true })
+  })
+  const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/listen/${'a'.repeat(40)}/3`)
+  assert.equal(await res.text(), '<!DOCTYPE html>audio')
+})

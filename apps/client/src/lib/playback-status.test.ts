@@ -278,3 +278,10 @@ test('an error names the step that failed, and a failed conversion outranks the 
   assert.equal(server.key, 'conversion-error')
   assert.equal(server.wait, 'convert')
 })
+
+test('a wait for an audio file’s probe doesn’t speak of video', () => {
+  const probing = signals({ decision: null, status: status({ preparation: 'probing', session: null }), waitingMs: 2000 })
+  assert.equal(explainPlayback(probing)!.title, 'Checking the video format')
+  const audio = explainPlayback({ ...probing, audio: true })!
+  assert.deepEqual([audio.title, audio.evidence], ['Checking the audio format', 'Reading the audio track'])
+})

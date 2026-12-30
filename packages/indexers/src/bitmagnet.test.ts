@@ -36,6 +36,11 @@ test('groups releases into titles, skipping unmatched and adult ones', () => {
   const ranked = groupTitles([remuxLow, direct, remuxHigh])
   assert.equal(ranked[0]?.best, 'direct')
   assert.equal(groupTitles([remuxLow, remuxHigh])[0]?.best, 'remux-high')
+  // An audio release is never the best release while there is a video
+  const soundtrack = { ...direct, infoHash: 'soundtrack', seeders: 90, torrent: { name: 'Film Soundtrack [FLAC]', size: 1 } }
+  const [withAudio] = groupTitles([soundtrack, remuxLow])
+  assert.deepEqual([withAudio?.best, withAudio?.playable, withAudio?.seeders], ['remux-low', true, 90])
+  assert.equal(groupTitles([soundtrack])[0]?.playable, false)
   const releases = rawItems.filter(i => i.content?.title === 'Big Buck Bunny')
   assert.equal(bunny.seeders, Math.max(...releases.map(r => r.seeders)))
 })

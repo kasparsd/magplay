@@ -1,10 +1,12 @@
 import { test } from 'node:test'
+import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
-import { codecDetails, probe } from './probe.ts'
+import { codecDetails, picture, probe } from './probe.ts'
 import { matroskaSubtitles } from './matroska-tracks.ts'
 import { MediaToolError } from './errors.ts'
 
@@ -101,4 +103,66 @@ test('Matroska subtitle scan follows the SeekHead and tolerates junk', async () 
   assert.deepEqual(await matroskaSubtitles(read), [{ index: 0, codec: 'subrip', language: 'eng', title: 'English', text: true }])
   assert.deepEqual(await matroskaSubtitles(() => Promise.resolve(new Uint8Array(16))), [])
   assert.deepEqual(await matroskaSubtitles(() => Promise.resolve(new Uint8Array(0))), [])
+})
+
+/** An MP3 with an ID3v2.3 tag holding these pictures, as [picture type, data]; 3 is the front cover. */
+async function withPictures (t: TestContext, ...pictures: Array<[number, Buffer]>): Promise<string> {
+  const frames = pictures.map(([kind, data], i) => {
+    // encoding, MIME type, picture type, description, data. The stated type is a lie on purpose.
+    const body = Buffer.concat([Buffer.from([0]), Buffer.from('image/png\0'), Buffer.from([kind]), Buffer.from(`${i}\0`), data])
+    const header = Buffer.alloc(10)
+    header.write('APIC')
+    header.writeUInt32BE(body.length, 4)
+    return Buffer.concat([header, body])
+  })
+  const size = frames.reduce((n, f) => n + f.length, 0)
+  const header = Buffer.from([...Buffer.from('ID3'), 3, 0, 0, size >> 21 & 127, size >> 14 & 127, size >> 7 & 127, size & 127])
+  const mp3 = await fs.readFile(fixture('tagged.mp3'))
+  // Past the fixture's own tag, so only the pictures above are there
+  const own = 10 + ((mp3[6]! << 21) | (mp3[7]! << 14) | (mp3[8]! << 7) | mp3[9]!)
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-art-'))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'x.mp3')
+  await fs.writeFile(file, Buffer.concat([header, ...frames, mp3.subarray(own)]))
+  return file
+}
+
+test('audio tags: trimmed, with whether there is a picture and never its bytes', async () => {
+  const mp3 = await probe(fixture('tagged.mp3'), 'tagged.mp3')
+  assert.equal(mp3.container, 'mp3')
+  assert.equal(mp3.video, undefined)
+  assert.equal(mp3.audio[0]?.codec, 'mp3')
+  assert.deepEqual(mp3.tags, { title: 'Opening', artist: 'Test Artist', album: 'Test Album', albumArtist: 'Various', track: 3, picture: true })
+  const opus = await probe(fixture('tone.opus'), 'tone.opus')
+  assert.equal(opus.container, 'ogg')
+  assert.deepEqual(opus.tags, { title: 'Ogg Song', artist: null, album: null, albumArtist: null, track: null, picture: false })
+  const alac = await probe(fixture('tone-alac.m4a'), 'tone-alac.m4a')
+  assert.equal(alac.container, 'mp4')
+  assert.equal(alac.audio[0]?.codec, 'alac')
+  assert.equal(alac.tags, undefined)
+  assert.equal((await probe(fixture('h264-aac.mp4'), 'x.mp4')).tags, undefined)
+})
+
+test('the embedded picture: front cover first, typed from its bytes, nothing that is not an image', async t => {
+  const embedded = await picture(fixture('tagged.mp3'))
+  assert.equal(embedded?.type, 'image/png')
+  assert.equal(Buffer.from(embedded.data).subarray(1, 4).toString(), 'PNG')
+  assert.equal(await picture(fixture('tone.opus')), null)
+  await assert.rejects(picture(fixture('missing.mp3')), MediaToolError)
+
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1])
+  const gif = Buffer.from('GIF89a-back')
+  const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 ')
+  assert.equal((await picture(await withPictures(t, [4, gif], [3, jpeg])))?.type, 'image/jpeg')
+  assert.equal((await picture(await withPictures(t, [4, gif], [0, jpeg])))?.type, 'image/gif')
+  assert.equal((await picture(await withPictures(t, [3, webp])))?.type, 'image/webp')
+
+  for (const text of ['<!DOCTYPE html><script>alert(1)</script>', '<svg xmlns="http://www.w3.org/2000/svg"/>']) {
+    const file = await withPictures(t, [3, Buffer.from(text)])
+    assert.equal(await picture(file), null, text)
+    assert.equal((await probe(file, 'x.mp3')).tags, undefined)
+    assert.equal((await picture(await withPictures(t, [3, Buffer.from(text)], [0, jpeg])))?.type, 'image/jpeg')
+  }
+  const huge = Buffer.concat([jpeg, Buffer.alloc(10 * 1024 ** 2)])
+  assert.equal(await picture(await withPictures(t, [3, huge])), null)
 })

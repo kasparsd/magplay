@@ -6,10 +6,12 @@ import { test } from 'node:test'
 import parseTorrent, { toTorrentFile } from 'parse-torrent'
 import { dirBytes, evict, listCached } from './store.ts'
 
-/** A cache folder holding the metadata of a one-file torrent called `name`. */
-async function cache (name: string): Promise<string> {
+/** A cache folder holding the metadata of a torrent called `name`: one file, or the named files. */
+async function cache (name: string, files?: string[]): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-store-'))
-  const meta = toTorrentFile({ info: { name, length: 200 * 1024 ** 2, 'piece length': 16384, pieces: Buffer.alloc(20 * 12800) } })
+  const size = 200 * 1024 ** 2
+  const content = files ? { files: files.map(file => ({ length: size, path: file.split('/') })) } : { length: size }
+  const meta = toTorrentFile({ info: { name, ...content, 'piece length': 16384, pieces: Buffer.alloc(20 * 12800 * (files?.length ?? 1)) } })
   const { infoHash } = await parseTorrent(meta)
   await fs.mkdir(path.join(dir, infoHash))
   await fs.writeFile(path.join(dir, infoHash, 'meta.torrent'), meta)
@@ -25,12 +27,25 @@ test('recent torrents carry the same playability labels as search results', asyn
   await fs.rm(dir, { recursive: true })
 })
 
-test('a saved file list without video overrides the title estimate', async () => {
+test('a saved file list without video or audio overrides the title estimate', async () => {
   const dir = await cache('Movie.2020.1080p.x264.AAC.txt')
   const [item] = await listCached(dir, 10, () => 0)
-  assert.equal(item?.warning, 'Download only · no video files')
+  assert.equal(item?.warning, 'Download only · no video or audio files')
   assert.equal(item?.playbackEffort, null)
   await fs.rm(dir, { recursive: true })
+})
+
+test('a torrent lists its videos to play, or its audio when it has none', async () => {
+  for (const [files, expected] of [
+    [['02.mp3', '01.mp3', 'cover.jpg'], [['01.mp3', true], ['02.mp3', true]]],
+    [['theme.mp3', 'film.mkv'], [['film.mkv', false]]],
+  ] as const) {
+    const dir = await cache('Torrent', [...files])
+    const [item] = await listCached(dir, 10, () => 0)
+    assert.deepEqual(item?.playable.map(f => [f.name, f.isAudio]), expected)
+    assert.equal(item?.warning, null)
+    await fs.rm(dir, { recursive: true })
+  }
 })
 
 test('a torrent larger than the cache limit is kept while it is the newest, without taking from the others', async t => {

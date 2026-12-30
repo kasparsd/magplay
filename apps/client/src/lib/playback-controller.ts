@@ -1,7 +1,10 @@
-// The Player's playback engine, with no rendering: asks the server how to play a file and drives the video element
+// The playback engine of the video and audio pages, with no rendering: asks the server how to play a file and drives the media element
 // directly from /raw, through hls.js, or through an in-page browser remux. It owns sessions and tab fencing, subtitles,
 // status polling, progress saves, remembered preferences and the next-episode countdown. A view subscribes and draws
 // getSnapshot(); commands are its methods. In every mode video.currentTime is the position in the file.
+//
+// With `audio`, the element is one <audio> shared by a playlist: each track gets its own controller, made after the
+// previous one is disposed. Teardown's load() drops the old source's queued events, so none reach the next one.
 //
 // Lifetimes (docs/lifecycle.md): one AbortController per activation (activate() to suspend()), per playback attempt
 // (the first start, an audio switch or a retry; teardown aborts it) and per subtitle selection. Async work checks
@@ -12,7 +15,7 @@ import type { BrowserCapabilities, PlaybackDecision, ProbeResult, ProgressEntry,
 import { api, ApiError } from './api.ts'
 import type { BrowserRemux, BrowserRemuxOptions, BrowserRemuxStats } from './browser-remux.ts'
 import { browserCanRemux, measureCaps } from './capabilities.ts'
-import { pickByLanguage } from './naming.ts'
+import { pickByLanguage, trackName } from './naming.ts'
 import { getPreference, PREFERENCE, setPreference } from './preferences.ts'
 import { record } from './perf-samples.ts'
 import type { PerfSample } from './perf-samples.ts'
@@ -80,8 +83,12 @@ export interface PlayerSnapshot {
   torrent: TorrentInfo | null
   /** This file's entry in the torrent's file list. */
   file: TorrentFileInfo | null
-  /** The next video in the torrent, if any. */
+  /** The next video or, for audio, track in the torrent, if any. */
   next: TorrentFileInfo | null
+  /** The track before this one; null for video. */
+  previous: TorrentFileInfo | null
+  /** Made with the `audio` option. */
+  isAudio: boolean
   audio: number
   subtitleOptions: readonly SubtitleOption[]
   /** '' (off), 'embedded:<n>' or 'file:<idx>'. */
@@ -118,7 +125,16 @@ export interface PlaybackDeps {
 export interface PlaybackOptions {
   ih: string
   idx: number
-  video: HTMLVideoElement
+  /** The element that plays; a <video>, or for audio an <audio> that outlives the controller. */
+  video: HTMLMediaElement
+  /** A track of a playlist: tracks follow each other at once, and video-only behaviour is left out. */
+  audio?: boolean
+  /** Already loaded, so the title and neighbours are known without another request. */
+  torrent?: TorrentInfo
+  /** Chosen by the listener, or following the previous track: starts from the beginning. */
+  fresh?: boolean
+  /** Changes to another audio track in place, instead of navigating. */
+  onTrack?: ((file: TorrentFileInfo) => void) | undefined
   /** Leaves for another file's page (the next episode). */
   navigate?: (url: string) => void
   deps?: Partial<PlaybackDeps>
@@ -128,9 +144,10 @@ export interface PlaybackOptions {
 //   player:volume            0–1
 //   player:muted             true | false
 //   player:speed             playback rate, 1 = normal
+//   player:audioSpeed        the same for audio
 //   player:audioLanguage     language code of the last chosen audio track ("eng"), or null
 //   player:subtitleLanguage  language code of the last chosen subtitles, "off", or "any" for a track without a language
-const PREF = { volume: 'player:volume', muted: 'player:muted', speed: 'player:speed', audio: 'player:audioLanguage', subtitles: 'player:subtitleLanguage' }
+const PREF = { volume: 'player:volume', muted: 'player:muted', speed: 'player:speed', audioSpeed: 'player:audioSpeed', audio: 'player:audioLanguage', subtitles: 'player:subtitleLanguage' }
 
 const newTab = (): string => Math.random().toString(36).slice(2)
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err)
@@ -148,7 +165,8 @@ export const nothingToPlay = (s: PlayerSnapshot): boolean => ['error', 'idle'].i
 /** Playback is running or being prepared, so the play control stops it. */
 export const playRequested = (s: Pick<PlayerSnapshot, 'phase' | 'media'>): boolean => ['loading', 'starting', 'playlist', 'buffering'].includes(s.phase) || !s.media.paused
 
-const durationOf = (s: Pick<PlayerSnapshot, 'decision' | 'info'>): number | null => s.decision?.duration || s.info?.duration || null
+/** For audio, `media.duration` prefers the browser's own: the probe's can be far off (VBR MP3 without a Xing header). */
+const durationOf = (s: PlayerSnapshot): number | null => (s.isAudio ? s.media.duration : s.decision?.duration || s.info?.duration) || null
 const median = (values: number[]): number => {
   const sorted = values.toSorted((a, b) => a - b)
   const mid = sorted.length >> 1
@@ -156,6 +174,10 @@ const median = (values: number[]): number => {
 }
 /** Download speed readings kept for their median: about 12 s of polls, so one quiet sample isn't a verdict. */
 const RATE_SAMPLES = 6
+/** Previous restarts the track when it has played this long. */
+const RESTART_AFTER_S = 3
+/** The next track is probed once this little is left, so its first bytes are on the server. */
+const PREFETCH_S = 30
 /** How long a paused video stays loaded, its download and conversion running, before they are released. */
 export const PAUSE_GRACE_MS = 60_000
 
@@ -197,6 +219,7 @@ export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
     slowSamples: s.slowSamples,
     problem: s.problem,
     offline: s.offline,
+    ...(s.isAudio ? { audio: true } : {}),
     ...(s.file ? { fileSize: s.file.size } : {}),
     ...(durationOf(s) ? { duration: durationOf(s)! } : {}),
     ...(s.download != null ? { download: s.download } : {}),
@@ -208,14 +231,22 @@ export function playbackSignals (s: PlayerSnapshot): PlaybackSignals {
 export class PlaybackController {
   readonly ih: string
   readonly idx: number
-  private readonly video: HTMLVideoElement
+  private readonly video: HTMLMediaElement
+  private readonly isAudio: boolean
+  private readonly fresh: boolean
+  private readonly onTrack: ((file: TorrentFileInfo) => void) | undefined
   private readonly deps: PlaybackDeps
   private readonly navigate: (url: string) => void
   private readonly listeners = new Set<() => void>()
   private readonly requestPlayback = serialLatest()
   /** The video and page listeners, until dispose(). */
   private readonly events = new AbortController()
-  private readonly subTrack: TextTrack
+  /** Null for audio: a text track can't be removed, and the element would collect one per track. */
+  private readonly subTrack: TextTrack | null
+  private artwork = ''
+  /** The duration the browser reported for this track, kept after the source is released. */
+  private heardDuration = 0
+  private prefetched = false
 
   private tab = newTab()
   private activation = new AbortController()
@@ -249,6 +280,7 @@ export class PlaybackController {
   private torrent: TorrentInfo | null = null
   private file: TorrentFileInfo | null = null
   private next: TorrentFileInfo | null = null
+  private previous: TorrentFileInfo | null = null
   private audio = 0
   private pendingPosition = 0 // the intended position while a replacement request is in flight
   private deferredSeek = 0 // a growing playlist starts at the beginning: where to jump once it has been converted that far
@@ -287,10 +319,13 @@ export class PlaybackController {
   private snapshot: PlayerSnapshot | null = null
   private notifying = false
 
-  constructor ({ ih, idx, video, navigate = url => { location.href = url }, deps = {} }: PlaybackOptions) {
+  constructor ({ ih, idx, video, audio = false, torrent, fresh = false, onTrack, navigate = url => { location.href = url }, deps = {} }: PlaybackOptions) {
     this.ih = ih
     this.idx = idx
     this.video = video
+    this.isAudio = audio
+    this.fresh = fresh
+    this.onTrack = onTrack
     this.navigate = navigate
     this.deps = {
       api,
@@ -304,20 +339,22 @@ export class PlaybackController {
       browserRemux: deps.browserRemux ?? (browserCanRemux(window) && getPreference(PREFERENCE.browserConvert)),
       mediaSession: deps.mediaSession !== undefined ? deps.mediaSession : 'mediaSession' in navigator ? navigator.mediaSession : null,
     }
-    this.subTrack = video.addTextTrack('subtitles', 'Subtitles')
+    this.subTrack = audio ? null : video.addTextTrack('subtitles', 'Subtitles')
     this.listen()
     // Remembered volume, mute and speed; native controls stay off in every mode
     video.controls = false
     const volume = recall(PREF.volume)
     if (typeof volume === 'number' && volume >= 0 && volume <= 1) video.volume = volume
     video.muted = recall(PREF.muted) === true
-    this.setSpeed(savedSpeed(recall(PREF.speed)), false)
+    this.setSpeed(savedSpeed(recall(this.speedKey())), false)
     this.mediaActions({
-      play: () => { video.play().catch(console.error) },
+      // A released track has no source to play; a system's media controls must load it again
+      play: () => { if (this.isAudio && this.stopped) this.togglePlay(); else video.play().catch(console.error) },
       pause: () => { this.pause() },
       seekbackward: d => { this.seekBy(-(d.seekOffset || 10)) },
       seekforward: d => { this.seekBy(d.seekOffset || 10) },
     })
+    if (torrent) this.applyTorrent(torrent)
   }
 
   // Store ---------------------------------------------------------------------
@@ -364,6 +401,8 @@ export class PlaybackController {
       torrent: this.torrent,
       file: this.file,
       next: this.next,
+      previous: this.previous,
+      isAudio: this.isAudio,
       audio: this.audio,
       subtitleOptions: this.subtitleChoices,
       subtitles: this.subtitles,
@@ -386,7 +425,7 @@ export class PlaybackController {
         volume: v.volume,
         muted: v.muted,
         pip: typeof document !== 'undefined' && !!document.pictureInPictureElement,
-        pipAllowed: typeof document !== 'undefined' && document.pictureInPictureEnabled && !v.disablePictureInPicture,
+        pipAllowed: typeof document !== 'undefined' && document.pictureInPictureEnabled && 'disablePictureInPicture' in v && !v.disablePictureInPicture,
       },
     }
   }
@@ -432,8 +471,9 @@ export class PlaybackController {
     this.suspend()
     this.events.abort()
     this.listeners.clear()
-    this.mediaActions({ play: null, pause: null, seekbackward: null, seekforward: null, nexttrack: null })
-    this.subTrack.mode = 'disabled'
+    this.mediaActions({ play: null, pause: null, seekbackward: null, seekforward: null, previoustrack: null, nexttrack: null })
+    if (this.isAudio) try { this.deps.mediaSession?.setPositionState?.() } catch {}
+    if (this.subTrack) this.subTrack.mode = 'disabled'
   }
 
   private listen (): void {
@@ -443,6 +483,7 @@ export class PlaybackController {
       // Kept for a player that loses its stream, and with it the element's own position
       if (this.decision && this.video.readyState > 0 && !this.deferredSeek) this.pendingPosition = this.video.currentTime
       this.persistProgress()
+      this.prefetchNext()
       if (this.standstill && this.phase === 'buffering' && !this.video.paused && !this.video.seeking && this.video.readyState >= 3 && this.video.currentTime !== this.moved.to) {
         this.stalled = this.standstill = false
         this.setPhase('playing')
@@ -450,7 +491,7 @@ export class PlaybackController {
       this.changed()
     })
     on('progress', update)
-    on('durationchange', update)
+    on('durationchange', () => { this.publishPosition(); this.changed() })
     on('play', () => {
       // Resumed within the grace, here or from picture in picture or the system's media controls. The event
       // arrives late, so a video paused again in the meantime keeps its countdown.
@@ -465,8 +506,8 @@ export class PlaybackController {
       if (this.video.readyState >= 2 && !this.video.ended && ['playing', 'buffering'].includes(this.phase)) this.pause()
       else this.changed()
     })
-    on('seeked', () => { this.persistProgress(true); this.changed() })
-    on('ratechange', () => { this.slowSamples = 0; this.changed() })
+    on('seeked', () => { this.persistProgress(true); this.publishPosition(); this.changed() })
+    on('ratechange', () => { this.slowSamples = 0; this.publishPosition(); this.changed() })
     on('waiting', () => {
       if (!this.decision || ['paused', 'error', 'idle'].includes(this.phase)) return
       this.stalled = this.stallSeen = true
@@ -480,6 +521,7 @@ export class PlaybackController {
       this.moved = { to: this.video.currentTime, at: Date.now() }
       this.played = true
       this.persistProgress(true)
+      this.publishPosition()
       this.problem = null
       if (this.resumed !== null) this.resumedTimer ??= setTimeout(() => { this.endResumed() }, RESUMED_MS)
       this.setPhase('playing')
@@ -497,9 +539,12 @@ export class PlaybackController {
       this.loseStream(problem, code === 2)
     })
     on('ended', () => {
+      // On a shared element, an end before this track is loaded is not its own
+      if (this.isAudio && !this.decision) return
       this.persistProgress(true, true)
       this.setPhase('idle')
-      this.countdownToNext()
+      if (!this.isAudio) this.countdownToNext()
+      else if (this.next && !this.activation.signal.aborted) this.goTo(this.next)
     })
     on('volumechange', () => {
       if (!this.video.muted && this.overlay?.kind === 'notice') this.overlay = null
@@ -633,6 +678,10 @@ export class PlaybackController {
    * of a file with no known duration is as long as it has been converted.
    */
   private duration (): number {
+    if (this.isAudio) {
+      if (this.decision && Number.isFinite(this.video.duration) && this.video.duration > 0) this.heardDuration = this.video.duration
+      if (this.heardDuration) return this.heardDuration
+    }
     return this.decision?.duration || this.info?.duration || (this.decision && Number.isFinite(this.video.duration) ? this.video.duration : 0)
   }
 
@@ -661,7 +710,7 @@ export class PlaybackController {
     const now = Date.now()
     if (!force && now - this.lastProgressSave < SAVE_EVERY_MS) return
     // A growing HLS playlist's local duration is not the whole file duration.
-    const total = this.decision.duration ?? (isLocal(this.decision) ? this.video.duration : null)
+    const total = this.isAudio ? this.duration() || null : this.decision.duration ?? (isLocal(this.decision) ? this.video.duration : null)
     const entry = progressEntry(position, total, { ended })
     if (entry) {
       this.saveProgress(entry)
@@ -683,6 +732,52 @@ export class PlaybackController {
     }
   }
 
+  private speedKey (): string {
+    return this.isAudio ? PREF.audioSpeed : PREF.speed
+  }
+
+  /** Lets the system's media controls draw the track's timeline. */
+  private publishPosition (): void {
+    if (!this.isAudio || !this.decision) return
+    const duration = this.duration()
+    const position = this.position()
+    if (!(duration > 0) || !Number.isFinite(position) || !this.video.playbackRate) return
+    try { this.deps.mediaSession?.setPositionState?.({ duration, position: Math.max(0, Math.min(position, duration)), playbackRate: this.video.playbackRate }) } catch {}
+  }
+
+  private prefetchNext (): void {
+    const { video, next } = this
+    if (!this.isAudio || this.prefetched || !next || !this.decision || video.paused || this.activation.signal.aborted) return
+    if (!(video.duration - video.currentTime < PREFETCH_S)) return
+    this.prefetched = true
+    this.deps.api(`/api/probe/${this.ih}/${next.idx}`, { signal: this.activation.signal }).catch(() => {})
+  }
+
+  private updateMetadata (): void {
+    const { file, torrent } = this
+    if (!this.deps.mediaSession || !file || !torrent) return
+    if (this.isAudio) {
+      const tags = this.info?.tags
+      this.deps.mediaSession.metadata = new MediaMetadata({
+        title: tags?.title || trackName(file),
+        artist: tags?.artist || tags?.albumArtist || '',
+        album: tags?.album || torrent.name,
+        artwork: this.artwork ? [{ src: this.artwork }] : [],
+      })
+      return
+    }
+    const ep = episodeLabel(file)
+    const name = baseName(file.name)
+    this.deps.mediaSession.metadata = new MediaMetadata({ title: ep ? `${ep} · ${name}` : name, artist: ep, album: torrent.name })
+  }
+
+  /** The cover the page found, for the system's media controls. */
+  setArtwork (url: string): void {
+    if (this.events.signal.aborted) return
+    this.artwork = url
+    this.updateMetadata()
+  }
+
   // Loading ---------------------------------------------------------------------
 
   /** The torrent's name and file list: the file's title, and the next episode. */
@@ -690,15 +785,20 @@ export class PlaybackController {
     const signal = this.activation.signal
     const t = await this.deps.api<TorrentInfo>(`/api/torrents/${this.ih}`, { signal }).catch(() => null)
     if (signal.aborted || !t) return
+    this.applyTorrent(t)
+  }
+
+  private applyTorrent (t: TorrentInfo): void {
     this.torrent = t
     this.file = t.files.find(x => x.idx === this.idx) ?? null
     if (this.file) {
-      // The file list is sorted by season and episode, so the next video is the next entry
-      const videos = t.files.filter(f => f.isVideo)
-      this.next = videos[videos.findIndex(f => f.idx === this.idx) + 1] ?? null
-      const ep = episodeLabel(this.file)
-      const name = baseName(this.file.name)
-      if (this.deps.mediaSession) this.deps.mediaSession.metadata = new MediaMetadata({ title: ep ? `${ep} · ${name}` : name, artist: ep, album: t.name })
+      // The file list is sorted by season and episode, or by path for tracks, so the neighbours are the entries around it
+      const list = t.files.filter(f => this.isAudio ? f.isAudio : f.isVideo)
+      const at = list.findIndex(f => f.idx === this.idx)
+      this.next = list[at + 1] ?? null
+      this.previous = this.isAudio ? list[at - 1] ?? null : null
+      this.updateMetadata()
+      if (this.isAudio) this.mediaActions({ previoustrack: () => { this.playPrevious() } })
       this.mediaActions({ nexttrack: this.next ? () => { this.playNext() } : null })
     }
     this.changed()
@@ -714,6 +814,7 @@ export class PlaybackController {
       progress = await reading
       if (signal.aborted) return
       this.info = probe
+      if (this.isAudio) this.updateMetadata()
     } catch (error) {
       if (signal.aborted) return
       const err = error as Failure
@@ -722,12 +823,13 @@ export class PlaybackController {
     }
     // The remembered audio language picks the track, else track 1
     this.audio = pickByLanguage(probe.audio, recall(PREF.audio) as string | null)?.index ?? 0
-    this.subtitleChoices = subtitleOptions(probe)
+    this.subtitleChoices = this.subTrack ? subtitleOptions(probe) : []
     // The remembered subtitle language turns subtitles on for this file when it has that language
     this.subtitles = this.lastSubtitles = preferredSubtitle(this.subtitleChoices, recall(PREF.subtitles))
     this.progressKnown = progress !== undefined
     this.savedProgress = progress ? progressSignature(progress) : ''
-    const saved = resumePosition(progress, probe.duration)
+    // For audio the saved duration came from the browser, which is more reliable than the probe
+    const saved = this.fresh ? 0 : this.isAudio ? resumePosition(progress, progress?.duration ?? probe.duration, { audio: true }) : resumePosition(progress, probe.duration)
     // Resumes at once, a little earlier so the viewer picks up the thread; Start over stays offered for a while
     this.resumePoint = saved
     this.resumed = saved || null
@@ -744,7 +846,7 @@ export class PlaybackController {
       const wake = new AbortController()
       this.wakePoll = () => { wake.abort() } // also while this poll is under way: its answer may be out of date
       // About the next ten seconds of video: the stretch whose arrival a wait on the download is measured by
-      const duration = durationOf({ decision: this.decision, info: this.info })
+      const duration = this.isAudio ? this.duration() : this.decision?.duration || this.info?.duration
       const need = this.file && duration ? Math.ceil(this.file.size / duration * 10 * this.video.playbackRate) : 0
       const q = new URLSearchParams({ idx: String(this.idx), session: session ?? '', pos: String(this.video.currentTime), tab: this.tab, ...(need ? { need: String(need) } : {}) })
       const askedAt = Date.now()
@@ -861,7 +963,7 @@ export class PlaybackController {
       const err = error as Failure
       this.decision = null
       if (err.status === 404) return this.missingFile(err)
-      return this.fail(err.status === 422 ? 'This browser cannot play this video' : 'Playback could not start', err.message,
+      return this.fail(err.status === 422 ? `This browser cannot play this ${this.isAudio ? 'file' : 'video'}` : 'Playback could not start', err.message,
         err.status === 422 ? ['release'] : ['retry'])
     }
     this.changed()
@@ -869,6 +971,8 @@ export class PlaybackController {
     const handlePlayError = (err: unknown): void => {
       if (!current() || this.phase === 'error' || this.lost) return // the media error already said why
       if (!(err instanceof Error) || err.name !== 'NotAllowedError') return this.fail('Playback could not start', errorMessage(err))
+      // Muted music is no use to anyone, so audio waits for Play
+      if (this.isAudio) return this.setPhase('blocked')
       // Browsers may block autoplay with sound until the page has been clicked; start muted then
       video.muted = true
       this.autoMuted = true
@@ -887,7 +991,7 @@ export class PlaybackController {
     } else if (decision.mode === 'browser-remux') {
       this.setPhase('playlist')
       try {
-        const started = await this.deps.startBrowserRemux(video, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.loseStream({ title, description: detail, actions: ['retry', 'server'] }, false) } })
+        const started = await this.deps.startBrowserRemux(video as HTMLVideoElement, { url: decision.url, audio: decision.audio, duration: decision.duration, start: at, onError: (title, detail) => { if (current()) this.loseStream({ title, description: detail, actions: ['retry', 'server'] }, false) } })
         if (!current()) { started.dispose(); return }
         this.remux = started
       } catch (err) {
@@ -958,11 +1062,13 @@ export class PlaybackController {
 
   // Subtitles share one text track; all cues are on the file's timeline.
   private async loadSubtitles (): Promise<void> {
+    const track = this.subTrack
+    if (!track) return
     this.subtitleLife?.abort()
     const signal = (this.subtitleLife = new AbortController()).signal
-    for (const cue of [...(this.subTrack.cues ?? [])]) this.subTrack.removeCue(cue)
+    for (const cue of [...(track.cues ?? [])]) track.removeCue(cue)
     const choice = this.subtitles
-    this.subTrack.mode = choice ? 'showing' : 'hidden'
+    track.mode = choice ? 'showing' : 'hidden'
     const session = this.decision
     if (!choice || !session || this.attempt?.signal.aborted) return
     const [kind, n] = choice.split(':')
@@ -999,7 +1105,7 @@ export class PlaybackController {
           const key = `${c.from}|${c.to}|${c.text}`
           if (added.has(key)) continue
           added.add(key)
-          this.subTrack.addCue(new VTTCue(c.from, c.to, c.text))
+          track.addCue(new VTTCue(c.from, c.to, c.text))
         }
         if (url.startsWith('/subs/')) this.setOverlay(null)
       } else if (!live) {
@@ -1030,7 +1136,7 @@ export class PlaybackController {
   startOver (): void {
     this.endResumed()
     this.resumePoint = 0
-    const entry = progressEntry(0, this.info?.duration)
+    const entry = progressEntry(0, this.isAudio ? this.duration() : this.info?.duration)
     if (entry) this.saveProgress(entry)
     this.playFrom(0)
   }
@@ -1138,7 +1244,7 @@ export class PlaybackController {
     // While stopped, a seek only moves where Play will start
     if (this.stopped) {
       this.pendingPosition = at
-      const entry = progressEntry(at, this.info?.duration)
+      const entry = progressEntry(at, this.isAudio ? this.duration() : this.info?.duration)
       if (entry) this.saveProgress(entry)
       return this.changed()
     }
@@ -1164,6 +1270,7 @@ export class PlaybackController {
 
   /** Turns subtitles on with `choice`, or off with ''. Remembers the language for the next file unless `save` is false. */
   setSubtitles (choice: string, save = true): void {
+    if (!this.subTrack) return
     this.subtitles = choice
     const option = this.subtitleChoices.find(o => o.value === choice)
     if (choice) this.lastSubtitles = choice
@@ -1181,7 +1288,7 @@ export class PlaybackController {
 
   setSpeed (rate: number, save = true): void {
     this.video.defaultPlaybackRate = this.video.playbackRate = rate // the default survives loading a new session
-    if (save) remember(PREF.speed, rate)
+    if (save) remember(this.speedKey(), rate)
     this.slowSamples = 0
     this.changed()
   }
@@ -1219,13 +1326,30 @@ export class PlaybackController {
   }
 
   togglePip (): void {
-    if (this.video.disablePictureInPicture && !document.pictureInPictureElement) return
-    const action = document.pictureInPictureElement ? document.exitPictureInPicture() : this.video.requestPictureInPicture()
+    if (!('requestPictureInPicture' in this.video)) return
+    const video = this.video as HTMLVideoElement
+    if (video.disablePictureInPicture && !document.pictureInPictureElement) return
+    const action = document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()
     action.catch((err: unknown) => { this.setOverlay({ kind: 'warn', text: `Picture in picture: ${errorMessage(err)}` }) })
   }
 
   playNext (): void {
-    if (this.next) this.navigate(urls.player(this.ih, this.next.idx))
+    if (this.next) this.goTo(this.next)
+  }
+
+  /** Audio's Previous: restarts the track, or near its start plays the one before. */
+  playPrevious (): void {
+    if (!this.isAudio) return
+    // A track that failed can't be restarted, so Previous leaves it
+    const restart = this.position() > RESTART_AFTER_S && !nothingToPlay(this.getSnapshot())
+    if (restart || !this.previous) return this.seek(0)
+    this.goTo(this.previous)
+  }
+
+  private goTo (file: TorrentFileInfo): void {
+    if (!this.isAudio) return this.navigate(urls.player(this.ih, file.idx))
+    if (this.onTrack) return this.onTrack(file)
+    this.navigate(urls.listen(this.ih, file.idx))
   }
 
   cancelCountdown (): void {

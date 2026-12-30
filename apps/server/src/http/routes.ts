@@ -28,7 +28,7 @@ import { addTorrent } from '../services/torrents.ts'
 import type { Tabs } from '../services/tabs.ts'
 import { HttpError } from './errors.ts'
 import { serveHls } from './hls.ts'
-import { serveRaw, serveTar } from './media.ts'
+import { SANDBOX_CSP, serveRaw, serveTar } from './media.ts'
 import { PROBE_TAG } from '../services/play.ts'
 import { requireUser, userRoutes } from './users.ts'
 import { json, parseAddRequest, parseFileIndex, parseInfoHash, parsePlayRequest, parseProgress, readJson } from './request.ts'
@@ -148,8 +148,10 @@ export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history,
       history.save(user.id, ih, idx, parseProgress(await readJson(ctx.req)))
       if (!history.knows(ih, idx)) {
         const torrent = (await cached()).find(t => t.infoHash === ih)
-        const file = torrent?.videos.find(v => v.idx === idx)
-        if (file) history.see({ infoHash: ih, idx, name: file.name, torrentName: torrent!.name ?? file.name, season: file.season, episode: file.episode })
+        const file = torrent?.playable.find(f => f.idx === idx)
+        // A track is no film: it would share its state with the rest of its album, or with the film it came with
+        if (file && !file.isAudio) history.see({ infoHash: ih, idx, name: file.name, torrentName: torrent!.name ?? file.name, season: file.season, episode: file.episode })
+        else if (torrent) history.seeOther(ih, idx)
       }
       json(ctx.res, 200, { ok: true })
     }),
@@ -202,6 +204,12 @@ export function apiRoutes ({ engine, hls, delivery, tabs, play, search, history,
       res.end(body)
     }),
     route('GET', '/hls/:session/:file', ({ req, res, params }) => serveHls(req, res, hls, delivery, params.session, params.file)),
+    route('GET', '/art/:ih/:idx', async ({ req, res, params }) => {
+      const art = await play.art(params.ih, index(params.idx), { logger: requestLogger(req) })
+      if (!art) throw new HttpError(404, 'No picture in this file')
+      const headers = { 'Content-Type': art.type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': SANDBOX_CSP }
+      sendCached(req, res, Buffer.from(art.data), headers, 'private, max-age=3600, must-revalidate')
+    }),
     route('GET', '/subs/:ih/:idx/:track', async ({ req, res, params }) => {
       const text = await subtitles.vtt(params.ih, index(params.idx), params.track)
       sendCached(req, res, text, { 'Content-Type': 'text/vtt; charset=utf-8' })

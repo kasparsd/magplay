@@ -1,6 +1,6 @@
 export type PlaybackEffort = 'direct' | 'remux' | 'transcode'
 
-/** What a release name says about its video, for estimating playback and filtering. Null or empty: the name doesn't say. */
+/** What a release name says about its format, for estimating playback and filtering. Null or empty: the name doesn't say. */
 export interface ReleaseFormat {
   resolution: '2160p' | '1440p' | '1080p' | '720p' | 'sd' | null
   /** 'other' is a format no browser plays, such as XviD. */
@@ -9,6 +9,8 @@ export interface ReleaseFormat {
   audio: Array<'aac' | 'ac3' | 'eac3' | 'dts' | 'truehd'>
   /** From a file extension in the name. */
   container: 'mp4' | 'webm' | 'matroska' | 'mpegts' | 'other' | null
+  /** Set when the name states an audio file format and nothing about video; the fields about video are then empty. */
+  audioOnly: 'mp3' | 'aac' | 'flac' | 'opus' | 'ogg' | 'alac' | null
 }
 
 // GET /api/search and the torrent endpoints: POST /api/torrents, GET /api/torrents/:ih, GET /api/recent.
@@ -28,7 +30,7 @@ export interface SearchResult {
   badges: string[]
   /** A guess whether the browser plays it without ffmpeg work. */
   likelyDirect: boolean
-  /** Relative ffmpeg effort to make it playable, or null when it isn't video. */
+  /** Relative ffmpeg effort to make it playable, or null when the name doesn't say. */
   playbackEffort: PlaybackEffort | null
   format: ReleaseFormat
   /** A note for programs and archives, or a warning from a file list seen earlier. */
@@ -59,6 +61,7 @@ export interface TorrentFileInfo {
   /** Bytes. */
   size: number
   isVideo: boolean
+  isAudio: boolean
   isSub: boolean
   isProgram: boolean
   season: number | null

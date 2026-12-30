@@ -10,6 +10,7 @@ import { applyFilters, isFiltered, parseFilters } from './lib/filters.ts'
 import { NO_FILTERS, releaseFilters } from './lib/release-filters.ts'
 import { watchHistory } from './lib/history.ts'
 import { builtInOffer } from './lib/builtin-offer.ts'
+import { trackName } from './lib/naming.ts'
 import { emptyIndexNote, hasSources } from './lib/search-prompt.ts'
 import { clearWithUndo } from './lib/undo.ts'
 import { onStatus } from './lib/status-menu.ts'
@@ -182,7 +183,8 @@ const history = watchHistory
 type Watching = RecentResponse['continueWatching'][number]
 type Opened = RecentResponse['recent'][number]
 
-const fileName = (file: { name: string, season: number | null, episode: number | null }): string => episodeLabel(file) || baseName(file.name)
+const fileName = (file: { name: string, season: number | null, episode: number | null, isAudio: boolean }): string =>
+  file.isAudio ? trackName(file) : episodeLabel(file) || baseName(file.name)
 
 /** The ✕ that takes a torrent off the home page; its position and files are kept. */
 function removeButton (ih: string, name: string): HTMLButtonElement {
@@ -206,13 +208,17 @@ function watchingRow (t: Watching): HTMLLIElement {
   const name = t.name ?? t.infoHash
   // A season pack's own name can name a season; the line below says which episode
   const episode = episodeLabel(next)
-  const what = next.position
-    ? [episode, next.duration ? formatTimeLeft(next.duration - next.position) : `at ${formatClock(next.position)}`, timeAgo(next.at)]
-    : [`Next: ${fileName(next)}`, next.after && `watched ${fileName(next.after)} ${timeAgo(next.at)}`]
+  const { isAudio } = next
+  const track = isAudio ? trackName(next) : ''
+  // A short track carries on from its start: it was playing, so it isn't "next"
+  const resume = next.position > 0 || (isAudio && !next.after)
+  const what = resume
+    ? [track || episode, next.position && (next.duration ? formatTimeLeft(next.duration - next.position) : `at ${formatClock(next.position)}`), timeAgo(next.at)]
+    : [`Next: ${fileName(next)}`, next.after && `${isAudio ? 'played' : 'watched'} ${fileName(next.after)} ${timeAgo(next.at)}`]
   const watched = el('span')
   if (next.position && next.duration) watched.style.width = `${(next.position / next.duration * 100).toFixed(1)}%`
   return el('li', { className: 'watching' },
-    el('a', { className: 'resume', href: urls.player(t.infoHash, next.idx), textContent: '▶', title: next.position ? 'Resume' : 'Play', ariaLabel: `${next.position ? 'Resume' : 'Play'} ${[name, episode].filter(Boolean).join(' ')}` }),
+    el('a', { className: 'resume', href: urls.play(t.infoHash, next), textContent: '▶', title: resume ? 'Resume' : 'Play', ariaLabel: `${resume ? 'Resume' : 'Play'} ${[name, track || episode].filter(Boolean).join(' ')}` }),
     el('div', { className: 'main' },
       el('a', { className: 'title', href: urls.torrent(t.infoHash, { title: t.name }), textContent: name }),
       el('div', { className: 'meta', textContent: what.filter(Boolean).join(' · ') }),
@@ -272,7 +278,7 @@ async function showRecent (): Promise<void> {
   const lists = await history.lists(signal).catch(() => null)
   if (signal.aborted) return
   const sections = [
-    ...homeList('Continue watching', 'continue', (lists?.continueWatching ?? []).map(watchingRow)),
+    ...homeList('Continue', 'continue', (lists?.continueWatching ?? []).map(watchingRow)),
     ...homeList('Recently opened', 'recent', (lists?.recent ?? []).map(openedRow)),
   ]
   fill($('#recent'), ...(sections.length ? sections : [homeHelp()]))

@@ -1,11 +1,12 @@
 // What a file holds, read from its headers in Node with Mediabunny's demuxers: no ffprobe. Inputs are URLs (the app's
 // /raw loopback URL, read with Range requests) or local paths (tests).
 import fs from 'node:fs/promises'
-import { ALL_FORMATS, FilePathSource, Input, MATROSKA, MP4, MPEG_TS, QTFF, UrlSource, WEBM } from 'mediabunny'
-import type { InputAudioTrack, InputTrack, InputVideoTrack, Source } from 'mediabunny'
-import type { AudioTrack, ProbeResult, SubtitleTrack, VideoTrack } from '@magplay/api-contract'
+import { ALL_FORMATS, FilePathSource, Input, MATROSKA, MP3, MP4, MPEG_TS, QTFF, UrlSource, WEBM } from 'mediabunny'
+import type { AttachedImage, InputAudioTrack, InputTrack, InputVideoTrack, Source } from 'mediabunny'
+import type { AudioTrack, MediaTags, ProbeResult, SubtitleTrack, VideoTrack } from '@magplay/api-contract'
 import { MediaToolError } from './errors.ts'
 import { matroskaSubtitles } from './matroska-tracks.ts'
+import { id3v1Tags, id3v2Length, MP3_HEAD_BYTES, MP3_TAIL_BYTES, mp3End, mp3Head, OGG_HEAD_BYTES, OGG_TAIL_BYTES, oggLastGranule, oggStream } from './audio-end.ts'
 import type { RangeReader } from './matroska-tracks.ts'
 
 /** A file's summary, as the player API sends it (without the torrent's external subtitles). */
@@ -15,7 +16,15 @@ export interface ProbeOptions {
   /** Give up after this long; a torrent whose head hasn't arrived keeps Range reads waiting. */
   timeoutMs?: number
   fetchFn?: typeof fetch
+  /** How long an audio file's last bytes may take before the answer goes without them. */
+  tailTimeoutMs?: number
 }
+
+/** Playback waits on the probe, and a torrent's last piece is usually not there yet. */
+const TAIL_TIMEOUT_MS = 2000
+
+/** Results that went without the file's end, which a later probe may get: not to be cached. */
+export const incomplete = new WeakSet<MediaInfo>()
 
 const isUrl = (input: string): boolean => /^https?:\/\//i.test(input)
 
@@ -32,7 +41,7 @@ function openSource (input: string, fetchFn?: typeof fetch): Source {
   })
 }
 
-function rangeReader (input: string, fetchFn: typeof fetch = fetch): RangeReader {
+function rangeReader (input: string, fetchFn: typeof fetch = fetch, signal?: AbortSignal): RangeReader {
   if (!isUrl(input)) {
     return async (start, end) => {
       const handle = await fs.open(input, 'r')
@@ -44,23 +53,29 @@ function rangeReader (input: string, fetchFn: typeof fetch = fetch): RangeReader
     }
   }
   return async (start, end) => {
-    const res = await fetchFn(input, { headers: { Range: `bytes=${start}-${end - 1}` } })
-    if (!res.ok) throw new MediaToolError(`Reading the file failed: HTTP ${res.status}`)
+    const res = await fetchFn(input, { headers: { Range: `bytes=${start}-${end - 1}` }, ...(signal && { signal }) })
+    if (res.status !== 206) {
+      // A whole file in answer to a range must not be buffered
+      res.body?.cancel().catch(() => {})
+      throw new MediaToolError(`Reading the file failed: HTTP ${res.status}`)
+    }
     return new Uint8Array(await res.arrayBuffer())
   }
 }
 
-/** Runs `job` against an open Input, disposing it afterwards and on timeout (which cancels pending reads). */
-async function withInput<T> (input: string, { timeoutMs = 120_000, fetchFn }: ProbeOptions, job: (media: Input) => Promise<T>): Promise<T> {
+/** Runs `job` against an open Input, disposing it afterwards and on timeout (which cancels pending reads). `signal` aborts then too. */
+async function withInput<T> (input: string, { timeoutMs = 120_000, fetchFn }: ProbeOptions, job: (media: Input, signal: AbortSignal) => Promise<T>): Promise<T> {
   const media = new Input({ source: openSource(input, fetchFn), formats: ALL_FORMATS })
+  const done = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new MediaToolError('Reading the file timed out waiting for data')), timeoutMs)
   })
   try {
-    return await Promise.race([job(media), timeout])
+    return await Promise.race([job(media, done.signal), timeout])
   } finally {
     clearTimeout(timer)
+    done.abort()
     media.dispose()
   }
 }
@@ -165,12 +180,120 @@ async function containerName (media: Input): Promise<string> {
   return format.name.toLowerCase().replace(/\s+/g, '-')
 }
 
+export interface Picture {
+  data: Uint8Array
+  /** JPEG, PNG, WebP or GIF, judged from the bytes: the type a tag states can't be trusted. */
+  type: string
+}
+
+/** Kept under the source's cache size, so reading one doesn't churn through it. */
+const PICTURE_BYTES = 10 * 1024 ** 2
+
+function imageType (data: Uint8Array): string | null {
+  const head = Buffer.from(data.subarray(0, 12)).toString('latin1')
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) return 'image/gif'
+  return head.startsWith('RIFF') && head.slice(8) === 'WEBP' ? 'image/webp' : null
+}
+
+/** The front cover, else the first picture, of those that can be served. */
+function cover (images: readonly AttachedImage[] = []): Picture | null {
+  const usable = images.flatMap(({ data, kind }) => {
+    const type = data.length <= PICTURE_BYTES ? imageType(data) : null
+    return type ? [{ data, type, front: kind === 'coverFront' }] : []
+  })
+  const found = usable.find(i => i.front) ?? usable[0]
+  return found ? { data: found.data, type: found.type } : null
+}
+
+async function mediaTags (media: Input): Promise<MediaTags | undefined> {
+  const read = await media.getMetadataTags().catch(() => null)
+  if (!read) return undefined
+  const text = (value: string | undefined): string | null => value?.trim() || null
+  // Only whether there is a picture: probe results are cached, and must not hold its bytes
+  const tags = { title: text(read.title), artist: text(read.artist), album: text(read.album), albumArtist: text(read.albumArtist), track: read.trackNumber || null, picture: !!cover(read.images) }
+  return Object.values(tags).some(Boolean) ? tags : undefined
+}
+
+const readError = (err: unknown): MediaToolError =>
+  err instanceof MediaToolError ? err : new MediaToolError(`Reading the file failed: ${err instanceof Error ? err.message : String(err)}`)
+
+interface AudioFacts {
+  duration: number | null
+  /** Set for an MP3 without ID3v2: its tags, if any, are at the end, where Mediabunny would wait for them. */
+  tail?: { tags: MediaTags | undefined }
+  missedTail: boolean
+}
+
+const hasId3v2 = async (read: RangeReader): Promise<boolean> => id3v2Length(await read(0, 10)) > 0
+
+/**
+ * Duration of a file without video, where Mediabunny has none or a guess: it takes an MP3 without a frame count to
+ * have its first frame's bitrate throughout. `first` is the audio's first timestamp.
+ */
+async function audioFacts (media: Input, container: string, first: number, input: string, options: ProbeOptions, signal: AbortSignal): Promise<AudioFacts> {
+  if (container !== 'mp3' && container !== 'ogg') return { duration: await media.getDurationFromMetadata(), missedTail: false }
+  const read = rangeReader(input, options.fetchFn, signal)
+  const facts: AudioFacts = { duration: null, missedTail: false }
+  const size = await media.source.getSizeOrNull()
+  if (!size) return facts
+  const readTail = async (length: number): Promise<Uint8Array | null> => {
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(options.tailTimeoutMs ?? TAIL_TIMEOUT_MS)])
+    const start = Math.max(0, size - length)
+    const tail = await rangeReader(input, options.fetchFn, limit)(start, size).catch(() => null)
+    if (tail?.length === size - start) return tail
+    facts.missedTail = true
+    return null
+  }
+
+  if (container === 'ogg') {
+    const stream = oggStream(await read(0, Math.min(size, OGG_HEAD_BYTES)))
+    const tail = stream && await readTail(OGG_TAIL_BYTES)
+    const last = stream && tail ? oggLastGranule(tail, stream) : null
+    if (stream && last !== null) {
+      // A stream cut out of a longer one starts at a later granule position
+      const start = Math.max(0, Math.round(first * stream.rate) + stream.preSkip)
+      facts.duration = (last - stream.preSkip - start) / stream.rate
+    }
+    return facts
+  }
+
+  let offset = 0
+  // Some files carry more than one ID3v2 tag
+  for (let i = 0; i < 4 && offset + 10 <= size; i++) {
+    const length = id3v2Length(await read(offset, offset + 10))
+    if (!length) break
+    offset += length
+  }
+  const head = offset < size ? mp3Head(await read(offset, Math.min(size, offset + MP3_HEAD_BYTES)), offset, size) : null
+  if (head === 'counted') facts.duration = await media.getDurationFromMetadata()
+  const needsEnd = head !== null && head !== 'counted'
+  if (needsEnd || !offset) {
+    const tail = await readTail(MP3_TAIL_BYTES)
+    if (!offset) facts.tail = { tags: tail ? id3v1Tags(tail) : undefined }
+    if (needsEnd && tail) facts.duration = (mp3End(tail, size) - head.start) * 8 / (head.kbps * 1000)
+  }
+  return facts
+}
+
+/** The picture embedded in a file's tags, or null. */
+export function picture (input: string, options: ProbeOptions = {}): Promise<Picture | null> {
+  return withInput(input, options, async (media, signal) => {
+    // ID3v1 has no pictures, and looking for it would wait for the file's end
+    if (await media.getFormat() === MP3 && !await hasId3v2(rangeReader(input, options.fetchFn, signal))) return null
+    const found = cover((await media.getMetadataTags()).images)
+    // A copy: the original may be a view into the source's cache
+    return found && { data: new Uint8Array(found.data), type: found.type }
+  }).catch((err: unknown) => { throw readError(err) })
+}
+
 /** Summary of a file or URL (an HTTP input is read with Range requests). Unreadable inputs throw MediaToolError. */
 export function probe (input: string, fileName: string, options: ProbeOptions = {}): Promise<MediaInfo> {
-  return withInput(input, options, async media => {
+  return withInput(input, options, async (media, signal) => {
     if (!await media.canRead().catch(() => false)) throw new MediaToolError('Unrecognized media file')
     const container = await containerName(media)
-    const [duration, videoTracks, audioTracks] = await Promise.all([media.getDurationFromMetadata(), media.getVideoTracks(), media.getAudioTracks()])
+    const [videoTracks, audioTracks] = await Promise.all([media.getVideoTracks(), media.getAudioTracks()])
     const primary = (await media.getPrimaryVideoTrack()) ?? videoTracks[0]
     const video = primary ? await videoTrack(primary) : undefined
     const audio = await Promise.all(audioTracks.map(audioTrack))
@@ -178,18 +301,27 @@ export function probe (input: string, fileName: string, options: ProbeOptions = 
     const firsts = await Promise.all([...(primary ? [primary] : []), ...audioTracks].map(t => t.getFirstTimestamp().catch(() => null)))
     const known = firsts.filter((t): t is number => t !== null && Number.isFinite(t))
     const startTime = known.length ? Math.min(...known) : 0
+    // A file that can't be read past its headers still has tracks to report
+    const facts: AudioFacts = videoTracks.length
+      ? { duration: await media.getDurationFromMetadata(), missedTail: false }
+      : await audioFacts(media, container, firsts[0] ?? 0, input, options, signal).catch(() => ({ duration: null, missedTail: true }))
+    const { duration } = facts
+    const tags = videoTracks.length ? undefined : facts.tail ? facts.tail.tags : await mediaTags(media)
     let subtitles: SubtitleTrack[] = []
     if (container === 'matroska' || container === 'webm') {
       subtitles = await matroskaSubtitles(rangeReader(input, options.fetchFn)).catch(() => [])
     }
-    return {
+    const info: MediaInfo = {
       duration: duration && duration > 0 ? duration : null,
       startTime,
       container,
       isWebm: container === 'webm' || /\.webm$/i.test(fileName),
       ...(video && { video }),
+      ...(tags && { tags }),
       audio,
       subtitles,
     }
-  }).catch((err: unknown) => { throw err instanceof MediaToolError ? err : new MediaToolError(`Reading the file failed: ${err instanceof Error ? err.message : String(err)}`) })
+    if (facts.missedTail) incomplete.add(info)
+    return info
+  }).catch((err: unknown) => { throw readError(err) })
 }

@@ -8,21 +8,30 @@ import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { prepareCachedMedia } from '../fixtures/media.js'
+import { prepareCachedAlbum, prepareCachedAudiobook, prepareCachedConcert } from '../fixtures/audio.js'
 
 const exec = promisify(execFile)
 const root = path.resolve(import.meta.dirname, '../..')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-async function freePort () {
-  const server = net.createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const port = server.address().port
-  await new Promise(resolve => server.close(resolve))
+/** A free port, or `wanted` after making sure nothing else listens on it. */
+async function freePort (wanted = 0) {
+  let port = wanted
+  // Both addresses, as macOS lets a wildcard and a loopback listener share a port
+  for (const host of wanted ? [undefined, '127.0.0.1'] : ['127.0.0.1']) {
+    const server = net.createServer()
+    server.listen(port, host)
+    await once(server, 'listening')
+    port = server.address().port
+    await new Promise(resolve => server.close(resolve))
+  }
   return port
 }
 
-async function startApp (serverEnv = {}) {
+const item = ({ ih, name, length }, category) =>
+  `<item><title>${name}</title><guid>${ih}</guid><link>magnet:?xt=urn:btih:${ih}</link><size>${length}</size>${category ? `<torznab:attr name="category" value="${category}"/>` : ''}<torznab:attr name="infohash" value="${ih}"/><torznab:attr name="seeders" value="1"/></item>`
+
+export async function startApp (serverEnv = {}, { audio = false, port: wantedPort = 0 } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magplay-browser-'))
   let proc
   let indexer
@@ -43,17 +52,24 @@ async function startApp (serverEnv = {}) {
   try {
     await exec('ffmpeg', ['-version'])
     const { ih, cache, files, length } = await prepareCachedMedia(dir)
+    const extra = {}
+    if (audio) {
+      [extra.album, extra.audiobook, extra.concert] = await Promise.all(
+        [prepareCachedAlbum, prepareCachedAudiobook, prepareCachedConcert].map(prepare => prepare(cache)))
+    }
+    const items = item({ ih, name: 'Playback fixtures', length }) +
+      (audio ? item(extra.album, 3000) + item(extra.audiobook, 3000) + item(extra.concert) : '')
     indexer = http.createServer((req, res) => {
       if (new URL(req.url, 'http://x').searchParams.get('t') === 'caps') { // the status check
         res.writeHead(200, { 'Content-Type': 'application/xml' })
         return res.end('<?xml version="1.0"?><caps><searching><search available="yes"/></searching></caps>')
       }
       res.writeHead(200, { 'Content-Type': 'application/rss+xml' })
-      res.end(`<?xml version="1.0"?><rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Local fixtures</title><item><title>Playback fixtures</title><guid>${ih}</guid><link>magnet:?xt=urn:btih:${ih}</link><size>${length}</size><torznab:attr name="infohash" value="${ih}"/><torznab:attr name="seeders" value="1"/></item></channel></rss>`)
+      res.end(`<?xml version="1.0"?><rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Local fixtures</title>${items}</channel></rss>`)
     })
     indexer.listen(0, '127.0.0.1')
     await once(indexer, 'listening')
-    const port = await freePort()
+    const port = await freePort(wantedPort)
     const origin = `http://127.0.0.1:${port}`
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(TORZNAB_|JACKETT_|PROWLARR_|BITMAGNET_|EXTRA_TRACKERS|ALLOW_VIDEO_TRANSCODE|MAGDEX_)/.test(key)))
@@ -99,6 +115,10 @@ async function startApp (serverEnv = {}) {
       logs: () => logs,
       player: name => `${origin}/play/${ih}/${files[name]}`,
       torrent: `${origin}/t/${ih}`,
+      ...(audio && {
+        audio: extra,
+        listen: (torrent, name) => `${origin}/listen/${torrent.ih}/${torrent.files[name]}`,
+      }),
     }
   } catch (err) {
     await close()
@@ -109,8 +129,10 @@ async function startApp (serverEnv = {}) {
 export const test = base.extend({
   // Extra server environment for a test file: `test.use({ serverEnv: { FFMPEG_PATH: '/nonexistent' } })`
   serverEnv: [{}, { scope: 'worker', option: true }],
-  app: [async ({ serverEnv }, use) => {
-    const app = await startApp(serverEnv)
+  // Adds the generated album, audiobook and concert torrents: `test.use({ audio: true })`
+  audio: [false, { scope: 'worker', option: true }],
+  app: [async ({ serverEnv, audio }, use) => {
+    const app = await startApp(serverEnv, { audio })
     try { await use(app) } finally { await app.close() }
   }, { scope: 'worker' }],
   page: async ({ page, app }, use, testInfo) => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { progressEntry, resumePosition } from '@magplay/api-contract'
+import { progressEntry, RESUME_AUDIO_S, resumePosition } from '@magplay/api-contract'
 import type { ProgressUpdate } from '@magplay/api-contract'
 
 /** progressEntry() for inputs that must produce a record. */
@@ -54,4 +54,14 @@ test('unknown or invalid durations do not falsely complete an in-progress file',
     assert.equal(record.completed, false)
     assert.equal(resumePosition(record), 30)
   }
+})
+
+test('audio resumes only in a file known to be long enough', () => {
+  const audio = { audio: true }
+  assert.equal(resumePosition({ position: 100 }, RESUME_AUDIO_S, audio), 100)
+  assert.equal(resumePosition({ position: 100, duration: RESUME_AUDIO_S }, undefined, audio), 100)
+  assert.equal(resumePosition({ position: 100 }, RESUME_AUDIO_S - 1, audio), 0)
+  assert.equal(resumePosition({ position: 100, duration: 3600 }, 200, audio), 0, 'the current duration wins')
+  assert.equal(resumePosition({ position: 100 }, null, audio), 0)
+  assert.equal(resumePosition({ position: 100 }), 100, 'video does not need one')
 })

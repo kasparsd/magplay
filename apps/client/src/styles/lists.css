@@ -64,7 +64,7 @@ a.title { color: var(--fg); overflow-wrap: anywhere; }
 #recent a.resume { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: #fff; }
 #recent a.resume:hover { background: var(--primary-hover); text-decoration: none; }
 #recent .watching .title { font-weight: 600; }
-#recent .watching .meta { font-size: 0.8125rem; color: var(--muted); }
+#recent .watching .meta { font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere; }
 #recent .watched { height: 3px; margin-top: 6px; max-width: 220px; border-radius: 2px; background: var(--line); overflow: hidden; }
 #recent .watched span { display: block; height: 100%; background: var(--accent); }
 #recent ul { list-style: none; margin: 0; padding: 0; }

@@ -172,7 +172,7 @@ test('uncached file lists still load and remember content warnings', async t => 
   const { bytes, infoHash } = await torrentFor('notes.txt', Buffer.from('notes'))
   const info = await engine.info(bytes)
   assert.equal(info.infoHash, infoHash)
-  assert.equal(info.warning, 'Download only · no video files')
+  assert.equal(info.warning, 'Download only · no video or audio files')
   assert.equal(engine.knownWarning(infoHash), info.warning)
   assert.equal(engine.stats().loaded, 1)
   await assert.rejects(engine.info('../bad'), InvalidTorrentError)
@@ -582,4 +582,17 @@ test('a player read waiting for a missing piece is logged, and ends with an erro
   while (!events.includes('torrent.read.stalled')) await tick()
   await engine.close()
   await waiting
+})
+
+test('audio files have the types <audio> accepts', async t => {
+  const { dir, engine } = await setup(t)
+  const expected = { 'a.m4b': 'audio/mp4', 'a.m4a': 'audio/mp4', 'a.flac': 'audio/flac', 'a.AAC': 'audio/aac', 'a.wav': 'audio/wav', 'a.opus': 'audio/ogg', 'a.oga': 'audio/ogg', 'a.mp3': 'audio/mpeg' }
+  for (const [name, type] of Object.entries(expected)) {
+    const data = Buffer.from(name)
+    const { bytes, infoHash } = await torrentFor(name, data)
+    await fs.mkdir(path.join(dir, infoHash))
+    await fs.writeFile(path.join(dir, infoHash, name), data)
+    await engine.add(bytes)
+    assert.equal((await engine.file(infoHash, 0)).type, type, name)
+  }
 })

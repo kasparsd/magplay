@@ -14,7 +14,10 @@ const types = {
   eac3: 'audio/mp4; codecs="ec-3"',
   opus: 'audio/webm; codecs="opus"',
   flac: 'audio/mp4; codecs="flac"',
+  ogg: 'audio/ogg; codecs="opus"',
+  alac: 'audio/mp4; codecs="alac"',
 }
+const fileTypes = [types.ogg, types.alac]
 const all = (supported: boolean) => Object.fromEntries(Object.keys(types).map(key => [key, supported]))
 
 test('capability helper imports without DOM/window and reports every server codec key', () => {
@@ -26,7 +29,7 @@ test('capability helper imports without DOM/window and reports every server code
   assert.equal(browserCanRemux({ MediaSource: { isTypeSupported: () => true } }), true)
 })
 
-test('MSE receives the unchanged MIME probes and supported types need no native fallback', () => {
+test('MSE receives the unchanged MIME probes; only audio files ask the element as well', () => {
   const calls: string[] = []
   const MediaSource = {
     isTypeSupported (this: unknown, type: string) {
@@ -35,8 +38,10 @@ test('MSE receives the unchanged MIME probes and supported types need no native 
       return true
     },
   }
-  const result = measureCaps({ canPlayType: () => assert.fail('native fallback should short-circuit') }, { MediaSource })
-  assert.deepEqual(calls, Object.values(types))
+  const native: string[] = []
+  const result = measureCaps({ canPlayType: type => { native.push(type); return 'maybe' } }, { MediaSource })
+  assert.deepEqual(calls, Object.values(types).filter(type => !fileTypes.includes(type)))
+  assert.deepEqual(native, fileTypes, 'native fallback short-circuits for the rest')
   assert.deepEqual(result, all(true))
 })
 
@@ -54,11 +59,18 @@ test('native maybe/empty hints stay unsupported; only probably enables the codec
   assert.deepEqual(measureCaps(video), { ...all(false), h264: true })
 })
 
+test('audio files take any answer from the element and nothing from MediaSource', () => {
+  const video = { canPlayType: (type: string) => fileTypes.includes(type) ? 'maybe' : '' }
+  assert.deepEqual(measureCaps(video), { ...all(false), ogg: true, alac: true })
+  const MediaSource = { isTypeSupported: () => true }
+  assert.deepEqual(measureCaps({ canPlayType: () => '' }, { MediaSource }), { ...all(true), ogg: false, alac: false })
+})
+
 test('mixed MSE and native support combines per codec without user-agent assumptions', () => {
   const mse = new Set([types.h264, types.aac])
   const video = { canPlayType: (type: string) => type === types.opus ? 'probably' : 'maybe' }
   const caps = measureCaps(video, { MediaSource: { isTypeSupported: (type: string) => mse.has(type) } })
-  assert.deepEqual(caps, { ...all(false), h264: true, aac: true, opus: true })
+  assert.deepEqual(caps, { ...all(false), h264: true, aac: true, opus: true, ogg: true, alac: true })
   assert.ok(Object.values(caps).every(value => typeof value === 'boolean'))
 })
 
@@ -78,5 +90,5 @@ test('measurements are fresh per call and do not mutate caller-owned browser obj
   first.h264 = true
   assert.deepEqual(measureCaps(video, browser), all(false))
   supported = true
-  assert.deepEqual(measureCaps(video, browser), all(true))
+  assert.deepEqual(measureCaps(video, browser), { ...all(true), ogg: false, alac: false })
 })

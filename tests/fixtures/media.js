@@ -46,24 +46,29 @@ export async function generateMedia (dir) {
     path.join(dir, 'Playback.S02E02.ts')], { timeout: 60_000 })
 }
 
-export async function prepareCachedMedia (dir) {
-  const media = path.join(dir, 'media')
-  await generateMedia(media)
-  const torrent = await new Promise((resolve, reject) => createTorrent(media, {
-    name: 'Playback fixtures', private: true, announceList: [], creationDate: 0,
+/** Put a folder into the cache as a private, trackerless torrent with all its content present. */
+export async function cacheTorrent (folder, name, cache) {
+  const torrent = await new Promise((resolve, reject) => createTorrent(folder, {
+    name, private: true, announceList: [], creationDate: 0,
   }, (err, data) => err ? reject(err) : resolve(data)))
   const parsed = await parseTorrent(torrent)
-  const cache = path.join(dir, 'cache')
   const torrentDir = path.join(cache, 'torrents', parsed.infoHash)
   await fs.mkdir(torrentDir, { recursive: true })
   await fs.writeFile(path.join(torrentDir, 'meta.torrent'), torrent)
-  await fs.cp(media, path.join(torrentDir, parsed.name), { recursive: true })
+  await fs.cp(folder, path.join(torrentDir, parsed.name), { recursive: true })
   return {
-    media,
-    cache,
     ih: parsed.infoHash,
+    name: parsed.name,
     length: parsed.length,
     torrent,
     files: Object.fromEntries(parsed.files.map((f, idx) => [path.basename(f.path), idx]))
   }
+}
+
+export async function prepareCachedMedia (dir) {
+  const media = path.join(dir, 'media')
+  await generateMedia(media)
+  const cache = path.join(dir, 'cache')
+  const { ih, length, torrent, files } = await cacheTorrent(media, 'Playback fixtures', cache)
+  return { media, cache, ih, length, torrent, files }
 }

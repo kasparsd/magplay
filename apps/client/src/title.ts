@@ -46,13 +46,14 @@ const playsWithoutReencoding = (release: ExploreRelease): boolean => rank(releas
 const bySeeders = (releases: ExploreRelease[]): ExploreRelease[] => releases.toSorted((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0))
 /** The release that takes this device the least work, breaking ties by seeders. */
 const bestOf = (releases: ExploreRelease[]): ExploreRelease | undefined =>
-  releases.toSorted((a, b) => rank(a) - rank(b) || (b.seeders ?? 0) - (a.seeders ?? 0))[0]
+  // A film's soundtrack is not its best release; an album's releases are all audio
+  releases.filter(r => type === 'music' || type === 'audiobook' || !r.format.audioOnly).toSorted((a, b) => rank(a) - rank(b) || (b.seeders ?? 0) - (a.seeders ?? 0))[0]
 
 /** What Best release chose and why, since it isn't always the top of the list. */
 function bestNote (best: ExploreRelease, hidden: boolean): string {
   const seeders = count(best.seeders ?? 0, 'seeder')
   const why = playsWithoutReencoding(best)
-    ? `Best release: the lowest-effort one that looks playable without re-encoding video (${seeders}).`
+    ? `Best release: the lowest-effort one that looks playable ${best.format.audioOnly ? 'here' : 'without re-encoding video'} (${seeders}).`
     : rank(best) === 2 ? `Best release: one the server can re-encode to play here (${seeders}).` : `Best release: the most seeded one (${seeders}).`
   return hidden ? `${why} The filters hide it below.` : why
 }

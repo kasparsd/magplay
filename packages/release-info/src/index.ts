@@ -27,6 +27,8 @@ export interface ListedFile extends Episode {
   name: string
   size: number
   isVideo: boolean
+  /** A format the page can read; never set together with isVideo. */
+  isAudio: boolean
   isSub: boolean
   isProgram: boolean
 }
@@ -42,7 +44,7 @@ export interface TitleBadges {
   badges: string[]
   /** True only for the lowest-effort title estimate. */
   likelyDirect: boolean
-  /** Relative ffmpeg effort to make it playable: direct (none), remux (cheap), transcode (expensive), or null when it isn't video. */
+  /** Relative ffmpeg effort to make it playable: direct (none), remux (cheap), transcode (expensive), or null when the name doesn't say. */
   playbackEffort: PlaybackEffort | null
   /** What the name says about the video, for playability() and filtering. */
   format: ReleaseFormat
@@ -52,6 +54,7 @@ export interface TitleBadges {
 
 // Containers ffmpeg and VLC both read; old codecs inside (Theora, WMV, RealVideo…) get transcoded
 const VIDEO_EXT = /\.(mkv|mp4|m4v|mov|3gp|webm|ogv|ogm|avi|divx|wmv|asf|flv|mpe?g|vob|ts|m2ts|mts|rm|rmvb)$/i
+const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|flac|ogg|oga|opus|wav)$/i
 const SUB_EXT = /\.(srt|vtt|ass|ssa)$/i
 const EXTRAS = /(^|[/ ._-])(samples?|extras?|featurettes?|bonus|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|trailers?)([/ ._-]|$)/i
 const MIN_VIDEO_BYTES = 100 * 1024 ** 2
@@ -69,7 +72,7 @@ export function detectEpisode (path: string, torrentName = ''): Episode {
   return { season: null, episode: null }
 }
 
-/** The torrent's files with video/subtitle/program flags and episode numbers, playable videos first. */
+/** The torrent's files with video/audio/subtitle/program flags and episode numbers: playable videos first, then audio. */
 export function listFiles (torrent: TorrentLike): ListedFile[] {
   // Skip samples, extras and small files, unless that leaves nothing (a torrent that is just a trailer or a short clip)
   const all = torrent.files.filter(f => VIDEO_EXT.test(f.name))
@@ -83,19 +86,20 @@ export function listFiles (torrent: TorrentLike): ListedFile[] {
       name: f.path.split('/').slice(1).join('/') || f.name,
       size: f.length,
       isVideo,
+      isAudio: AUDIO_EXT.test(f.name),
       isSub: SUB_EXT.test(f.name),
       isProgram: PROGRAM_EXT.test(f.name),
       ...(isVideo ? detectEpisode(f.path, torrent.name) : { season: null, episode: null }),
     }
   })
-  return files.sort((a, b) => (Number(b.isVideo) - Number(a.isVideo)) ||
+  return files.sort((a, b) => (Number(b.isVideo) - Number(a.isVideo)) || (Number(b.isAudio) - Number(a.isAudio)) ||
     ((a.season ?? 999) - (b.season ?? 999)) || ((a.episode ?? 999) - (b.episode ?? 999)) ||
     a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
 /** A note about a torrent's contents, judged from its file list (see listFiles), or null. */
-export function contentWarning (files: ReadonlyArray<{ isVideo: boolean }>): string | null {
-  return files.some(f => f.isVideo) ? null : 'Download only · no video files'
+export function contentWarning (files: ReadonlyArray<{ isVideo: boolean, isAudio: boolean }>): string | null {
+  return files.some(f => f.isVideo || f.isAudio) ? null : 'Download only · no video or audio files'
 }
 
 // Titles that name a program or an archive: not something magplay can play
@@ -131,6 +135,22 @@ const RULES: ReadonlyArray<readonly [kind: 'res' | 'video' | 'hdr' | 'tenBit' | 
   ['source', /\bwebrip\b/i, 'WEBRip'],
 ]
 
+// Marks of a video that RULES and OTHER_VIDEO don't name; with one of them, an audio format word is a film's soundtrack
+const VIDEO_HINT = /\b(hdtv|pdtv|tvrip|vhsrip|hd-?rip|cam-?rip|hd-?cam|telesync|dvd(scr|r|5|9)?|e?subs?|msubs|dual[ .-]audio|s\d{1,2}(e\d{1,3})?|season[ .-]?\d{1,2}|\d{1,2}x\d{2})\b/i
+// "Opus" and "Ogg" are words in titles too: they count with a bitrate, in brackets of their own, or as the extension
+const clearWord = (word: string): RegExp => new RegExp(
+  `\\b${word}[ .@-]?(64|96|128|160|192|256|320) ?k(bps)?\\b|[[({] *(web[ .-]*)?${word}( *[\\])}]|[ .,@-]*(\\d{2,3} ?k|q\\d))|\\.${word}$`, 'i')
+// The first match decides how it plays; every match gets a badge
+const AUDIO_FILES: ReadonlyArray<readonly [format: NonNullable<ReleaseFormat['audioOnly']>, re: RegExp, label: string]> = [
+  ['flac', /\bflac(?![a-z])/i, 'FLAC'],
+  ['mp3', /\bmp3(?![a-z])/i, 'MP3'],
+  ['alac', /\balac\b/i, 'ALAC'],
+  ['aac', /\bm4b\b/i, 'M4B'],
+  ['aac', /\baac(?![a-z])|\bm4a\b/i, 'AAC'],
+  ['opus', clearWord('opus'), 'Opus'],
+  ['ogg', new RegExp(`${clearWord('ogg').source}|\\bogg[ .-]?vorbis\\b`, 'i'), 'Ogg'],
+]
+
 const RESOLUTIONS: Record<string, ReleaseFormat['resolution']> = { '2160p': '2160p', '1440p': '1440p', '1080p': '1080p', '720p': '720p', '480p': 'sd' }
 const VIDEO: Record<string, ReleaseFormat['video']> = { 'H.264': 'h264', HEVC: 'hevc', AV1: 'av1' }
 const AUDIO: Record<string, ReleaseFormat['audio'][number]> = { AAC: 'aac', AC3: 'ac3', 'E-AC3': 'eac3', DTS: 'dts', TrueHD: 'truehd' }
@@ -150,8 +170,16 @@ export function badges (title: string): TitleBadges {
     if (kind === 'audio') (found.audio ??= []).push(label)
     else found[kind] ??= label
   }
+  // An audio release names an audio file format and nothing about video
+  const video = found.res ?? found.video ?? found.hdr ?? found.tenBit ?? found.source
+  const files = warning || video || VIDEO_EXT.test(title) || VIDEO_HINT.test(words) || OTHER_VIDEO.test(words)
+    ? []
+    : AUDIO_FILES.filter(([, re]) => re.test(words))
+  const audioOnly = files[0]?.[0] ?? null
+  // "ALAC M4A" names the container too, which alone would read as AAC
+  if (audioOnly) found.audio = [...files.map(f => f[2]).filter(l => !(l === 'AAC' && audioOnly === 'alac')), ...(found.audio ?? []).filter(l => l !== 'AAC')]
   // Explicitly licensed open-content fixtures may omit codec details from their title.
-  if (/\bOpenContent\b/i.test(title)) {
+  if (!audioOnly && /\bOpenContent\b/i.test(title)) {
     found.video ??= 'H.264'
     if (!found.audio) found.audio = ['AAC']
   }
@@ -161,7 +189,7 @@ export function badges (title: string): TitleBadges {
   // are unknown here, so even "direct" may need a remux once the file is probed.
   // An MP4 that names no codec is most often 8-bit H.264. HDR points elsewhere, so it gets no guess.
   const plainMp4 = MP4_EXT.test(title) && !found.hdr && !OTHER_VIDEO.test(words)
-  let playbackEffort: PlaybackEffort | null = null
+  let playbackEffort: PlaybackEffort | null = audioOnly ? 'direct' : null
   if (!warning && (found.video || plainMp4)) {
     if ((found.video ?? 'H.264') === 'H.264' && !found.tenBit) {
       playbackEffort = audioOk ? 'direct' : 'remux'
@@ -177,6 +205,7 @@ export function badges (title: string): TitleBadges {
     tenBit: !!found.tenBit,
     audio: (found.audio ?? []).flatMap(label => AUDIO[label] ?? []),
     container: extension ? CONTAINERS[extension] ?? 'other' : null,
+    audioOnly,
   }
   return {
     format,

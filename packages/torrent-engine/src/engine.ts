@@ -190,6 +190,9 @@ interface ReadHooks {
   delivered: (next: number) => void
 }
 
+/** Audio types WebTorrent's MIME table lacks (m4b) or names in a way <audio> may refuse (flac, aac). */
+const AUDIO_TYPES: Readonly<Record<string, string>> = { '.m4b': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac' }
+
 /** Bytes start..end (inclusive) of a torrent file. WebTorrent reads end=0 as "to the end", so cap the bytes ourselves. */
 async function * fileBytes (file: WtFile, start: number, end: number, signal: AbortSignal, reader: Reader | null, hooks: ReadHooks | null): AsyncGenerator<Uint8Array> {
   let next = start
@@ -414,7 +417,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
           name: f.name,
           path: f.path,
           length: f.length,
-          type: f.type,
+          type: AUDIO_TYPES[path.extname(f.name).toLowerCase()] ?? f.type,
           read: (start, end, signal, tag) => tracked(t, f, start, end, signal, tag),
         })),
       }

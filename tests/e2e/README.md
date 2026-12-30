@@ -23,6 +23,12 @@ npm run test:e2e -- --repeat-each=3
 npx playwright show-trace test-results/<failed-test>/trace.zip
 ```
 
+## Audio torrents
+
+`test.use({ audio: true })` adds three generated torrents from `tests/fixtures/audio.js` to the worker's cache and search results: an album of two discs (MP3 with tags and an embedded cover, FLAC, AAC with the index at the end, VBR MP3 without tags or a Xing header, Opus, ALAC, WMA and `cover.jpg`), a 15 minute M4B audiobook without any cover, and a concert with one video and one MP3. They are in `app.audio`, and `app.listen(torrent, name)` gives a file's audio page URL. Without the option the specs see only the video fixtures.
+
+To try things by hand, `npm run test:server` builds the client, starts that same app with the audio torrents on port 3100 (set `PORT` to change it), prints the page URLs and runs until Ctrl+C, then deletes its temporary files.
+
 ## Device layouts
 
 Behaviour is tested once, on a desktop viewport. `layouts.test.js` covers what a screen size can break, across a phone, a 320 px phone, a phone in landscape, a tablet and a desktop: no page is wider than the screen, the Settings save bar and the player controls are what a tap reaches, and the video keeps its size through a playback wait and Pause. It asserts geometry instead of comparing images, which would differ with video frames, live numbers and system fonts; every state's screenshot is attached to the report. Add a page or a player state there rather than running the whole suite per device.
