@@ -1,5 +1,41 @@
 # magplay
 
+## 0.10.0
+
+### Minor
+
+- `magdex-server` 0.1.0: The torrent index is also published as its own image, `ghcr.io/kasparsd/magdex-server`, with a Torznab API for Sonarr, Radarr, Prowlarr or a separate magplay.
+- Users: each person has their own watch history, chosen from the menu under the face at the top right, with their name, avatar and history in Settings → Users. There are no passwords. History saved in a browser with Share watch history off is no longer used, and that setting is gone.
+- `magdex` 0.1.0, `magdex-server` 0.1.0: The built-in index and magdex-server also find torrents by the names of the video, music and book files inside them, and `S01` finds single episodes. BitMagnet's file names can be imported too. An `index.db` from an earlier build cannot be opened: delete it to start again, or import it again.
+- Explore works without BitMagnet. With the built-in index on, the server downloads IMDb's lists of films and series every month (about 800 MB, for personal, non-commercial use) and matches torrents to them itself, so Explore shows titles, years, genres and ratings, but no descriptions. The first matching of a large index takes a while; the status menu shows how far it is. In Settings → Sources you can turn this off, or download the lists every week or every 3 months instead. While the built-in index doesn't fill Explore, it uses BitMagnet as before.
+- Settings → Debug shows how much processor and memory magplay uses and how fast the built-in index is finding torrents. The status menu warns when magplay stays busy for ten minutes with nothing playing.
+- magplay can find torrents by itself: turn on the built-in index in Settings, from the prompt shown while no search source is set up, or with `MAGDEX_ENABLED=true`. It is off by default, starts empty and takes days to fill.
+
+### Patch
+
+- `magdex` 0.1.0: New videos named with a one-digit season, such as S1, are listed as series instead of films.
+- The home page shows ten items in each list, with a Show more button for the rest.
+- The player says it is reconnecting when Safari stops at the end of what it had loaded, instead of showing a frozen picture, and carries on once the server is back.
+- The Docker images use less memory: about 7 MB less for an idle server.
+- Settings lists where Explore gets its films and series, the built-in index first and then BitMagnet, and shows which one is in use. BitMagnet's address has a Test button.
+- Jellyfin apps can play favorites and resume items after a restart when the torrent is known, and seeking no longer looks the torrent up again for each request.
+- Right after the server starts, the status menu shows finished checks within a second or two instead of up to 30 seconds later.
+- Experimental: Jellyfin apps can connect to magplay to search and play directly, resume (episodes of a season pack included), and mark favorites and watched. Sign in with a user's name and any password. No conversion yet. Set `JELLYFIN_ENABLED=false` to turn it off.
+- Settings and watch history are now saved in one database, `magplay.db`.
+- Playback carries on by itself after the server restarts or the connection drops, from where it was, instead of stopping with an error.
+- The Docker images no longer keep the processor busy while idle on hosts with plenty of memory. If you set `NODE_OPTIONS` yourself, add `--max-semi-space-size=1` to it.
+- Settings shows one built-in index switch with the current value when it is changed in another tab, and its controls stay locked until a save has finished.
+- A torrent whose saved metadata was cut short by a crash loads again instead of failing.
+- Settings → Debug and the player's performance graph count the processor cores a container may use, not all the host has.
+- In Settings, numbers and buttons stay beside their labels on narrower screens, and dropdown arrows have room around them.
+- When Explore has nothing to browse yet, its notice now has a Configure button that opens the settings for it.
+- `magdex` 0.1.0: Turning films and series off just as their titles start to load, or closing the index then, stops the download instead of finishing it first.
+- Search merges the same torrent from sources that write its hash in base32 and in hex. A failed Explore request no longer discards a newer answer.
+- TORZNAB_NAME is no longer documented. It already had no effect: sources are shown by their host name.
+- Fix seeking while video is being converted, which could wait forever, and play MPEG-TS files with AAC audio. Converted streams no longer carry the file's title, and transcoded video is a little smaller.
+- Explore finds BitMagnet by asking each Torznab source, so magdex at the same path is no longer mistaken for it.
+- Files with chapters play in Safari, which used to load forever. When a browser rejects the converted stream the player now says so, and Stats marks each stall in the stage that caused it: download, conversion or browser.
+
 ## 0.9.2
 
 ### Patch
