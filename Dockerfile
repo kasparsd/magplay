@@ -109,8 +109,9 @@ RUN mkdir -p /data .compile-cache && chown node:node /data .compile-cache
 USER node
 ENV CACHE_DIR=/data
 # Node 24 keeps a 259 MiB heap ceiling in any container of 512 MiB or less, so it would allocate past a small limit
-# instead of collecting. 128 MiB is enough for the server; set NODE_OPTIONS to override.
-ENV NODE_OPTIONS=--max-old-space-size=128
+# instead of collecting. 128 MiB is enough for the server; set NODE_OPTIONS to override. On a large host the young
+# generation would grow to 128 MiB by itself, and V8 then collects without pause, so it is capped too. See docs/resources.md.
+ENV NODE_OPTIONS="--max-old-space-size=128 --max-semi-space-size=8"
 # Node runs the TypeScript as it is, but its type stripper takes about 8 MiB of memory in every thread that needs it.
 # The compile cache keeps the stripped code, so it is filled here by starting and stopping everything once, offline.
 # A file missing from the cache still runs; it only costs that memory again. See docs/resources.md.

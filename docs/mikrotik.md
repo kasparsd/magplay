@@ -16,7 +16,7 @@ No. RouterOS pulls standard OCI images and reads the usual config. On 7.25.1 it 
 | **No attestations.** `publish-image.yml` sets `provenance: false`, and SBOM attestations are off by default. | BuildKit's provenance and SBOM attestations add an `unknown/unknown` manifest to the image index. RouterOS's registry pull fails on it (a 404 or `could not load next layer`) for any GitHub-built image. The published `edge` index pulled cleanly. **Keep `provenance: false` and don't enable `sbom`.** |
 | **Multi-arch index.** | A registry pull resolves the index to the router's own platform; verified (`arch=arm64`). Only an offline `.tar` needs the architecture picked by hand. |
 | **`USER node` (uid 1000), `CACHE_DIR=/data`.** | RouterOS runs the process as `node` (checked: `uid=1000`). See [Data and permissions](#data-and-permissions). |
-| **`ENV NODE_OPTIONS=--max-old-space-size=128`.** | Applied (checked inside the container). This is the heap ceiling that keeps Node inside a small memory limit ([container memory](resources.md#container-memory)). |
+| **`ENV NODE_OPTIONS="--max-old-space-size=128 --max-semi-space-size=8"`.** | The variable is applied (checked inside the container with the first option). This is the heap ceiling that keeps Node inside a small memory limit ([container memory](resources.md#container-memory)). |
 | **`HEALTHCHECK`** | RouterOS reads it: a running container reports `healthcheck-status: good`. `stop-on-unhealthy=yes` makes RouterOS stop it when the check fails. |
 
 ## What the router needs
