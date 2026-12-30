@@ -60,7 +60,7 @@ At 384 MiB Node already limits the young generation to 2 MiB, so 1 changes nothi
 
 A 45 s allocation profile of the crawler alone on the development machine: 2.7–2.8 MB/s. Building outgoing queries was about 23% of it, and looking up fields in messages about 27%, mostly pairs made for fields that were skipped.
 
-A prototype, not merged, copied each query from a template and looked fields up in place. Its output was identical for 60,000 queries and 180,000 lookups.
+A first prototype (the finished change is measured [separately](2026-12-30-magdex-allocations.md)) copied each query from a template and looked fields up in place. Its output was identical for 60,000 queries and 180,000 lookups.
 
 | | Current | Prototype |
 | --- | --- | --- |
