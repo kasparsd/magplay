@@ -10,12 +10,18 @@ export interface PlaybackDevice extends PlaybackSupport {
 export type Playability =
   | { outcome: 'yes', how: 'direct' | 'remux' | 'transcode' }
   | { outcome: 'no' }
-  /** The name states no video format, or the release isn't a video. */
+  /** The name states no format this can judge, or the release holds nothing to play. */
   | { outcome: 'unknown' }
 
 /** `warning` marks a release known to hold no video (a program, an archive, a file list without one). */
 export function playability (format: ReleaseFormat, device: PlaybackDevice, warning?: string | null): Playability {
   const { video, tenBit, audio, container } = format
+  const { audioOnly } = format
+  if (!warning && audioOnly) {
+    // Audio files play as they are or not at all: nothing converts them
+    const needs = audioOnly === 'opus' ? 'ogg' : audioOnly === 'ogg' || audioOnly === 'alac' ? audioOnly : null
+    return !needs || device.caps[needs] ? { outcome: 'yes', how: 'direct' } : { outcome: 'no' }
+  }
   if (warning || !video) return { outcome: 'unknown' }
   // Browsers don't decode 10-bit H.264 (Hi10P)
   const videoOk = video !== 'other' && !!device.caps[video] && !(video === 'h264' && tenBit)

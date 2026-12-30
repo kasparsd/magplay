@@ -28,8 +28,8 @@ test('base32 magnets and unnamed magnets have a normalized hash and useful title
 })
 
 test('magnet search keeps warnings already learned from torrent files', async () => {
-  const out = await search('Download only · no video files').search(`magnet:?xt=urn:btih:${hash}&dn=Movie.x264`, null)
-  assert.equal(out.results[0]?.warning, 'Download only · no video files')
+  const out = await search('Download only · no video or audio files').search(`magnet:?xt=urn:btih:${hash}&dn=Movie.x264`, null)
+  assert.equal(out.results[0]?.warning, 'Download only · no video or audio files')
   assert.equal(out.results[0]?.likelyDirect, false)
   assert.equal(out.results[0]?.playbackEffort, null)
 })

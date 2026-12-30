@@ -16,7 +16,7 @@ Everything is in `<CACHE_DIR>/magplay.db` ([`db.ts`](../apps/server/src/db.ts) h
 State is kept under two keys, because Jellyfin's copies under metadata-derived keys drifted apart and were lost on rename ([research](research/2026-12-29-jellyfin-user-data.md)):
 
 - **File**, `(info_hash, file_index)`: what was played. It comes from the content, so it survives eviction and re-adding.
-- **Work**: the film or episode that releases share, told from the name (`name:sintel:2010`, `name:show::s01e02`). Favorites, ratings and watched marks belong to it.
+- **Work**: the film or episode that releases share, told from the name (`name:sintel:2010`, `name:show::s01e02`). Favorites, ratings and watched marks belong to it. Jellyfin apps also mark music, kept as `album:<info hash>` and `track:<info hash>:<file>`, which no film list includes.
 
 | Table | Holds |
 | --- | --- |

@@ -32,6 +32,11 @@ export function pickByLanguage<T extends { language: string | null }> (tracks: r
   return language ? tracks.find(t => sameLanguage(t.language, language)) : undefined
 }
 
+/** "Album/01 - Song_Name.mp3" → "01 - Song Name". */
+export function trackName ({ name }: { name: string }): string {
+  return (name.split('/').pop() ?? name).replace(/(?<=.)\.[^.]+$/, '').replace(/_+/g, ' ').trim()
+}
+
 const LANGUAGES = new Intl.DisplayNames(['en'], { type: 'language' })
 
 /** "eng" → "English"; unknown codes are returned as they are, missing ones as ''. */

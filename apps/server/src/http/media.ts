@@ -5,6 +5,9 @@ import { attachment, notModified, rangeFor } from '@magplay/http-kit'
 import { tarBytes, tarLayout } from '@magplay/seekable-tar'
 import type { TorrentEngine } from '@magplay/torrent-engine'
 
+/** A torrent can hold .html or .svg: opened directly it must not run script on this origin. Media elements are unaffected. */
+export const SANDBOX_CSP = "sandbox; default-src 'none'"
+
 interface Body {
   size: number
   type: string
@@ -22,8 +25,7 @@ function send (req: IncomingMessage, res: ServerResponse, engine: TorrentEngine,
     ETag: etag,
     'Accept-Ranges': 'bytes',
     'Content-Type': type,
-    // A torrent can hold .html or .svg: opened directly it must not run script on this origin. Media elements are unaffected.
-    'Content-Security-Policy': "sandbox; default-src 'none'",
+    'Content-Security-Policy': SANDBOX_CSP,
     ...(filename && { 'Content-Disposition': attachment(filename) })
   }
   if (notModified(req, etag)) {

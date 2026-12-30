@@ -10,6 +10,7 @@
 @import "./styles/lists.css";
 @import "./styles/torrent.css";
 @import "./styles/player.css";
+@import "./styles/audio.css";
 @import "./styles/settings.css";
 @import "./styles/player-wait.css";
 @import "./styles/touch.css";

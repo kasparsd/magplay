@@ -202,3 +202,29 @@ test('without ffmpeg a browser that cannot repackage gets an HLS session produce
   assert.equal(result.session, 's')
   assert.deepEqual(result.subtitles, [])
 })
+
+test('an audio-only MP4 with its index at the end is still played directly', async () => {
+  const file = nonFaststartFile()
+  const { video: _, ...audio } = info
+  const play = createPlay({
+    engine: { get: () => Promise.resolve({ files: [file] }), file: () => Promise.resolve(file), describe: () => ({ files: [] }) },
+    media: { probe: () => Promise.resolve({ ...audio, audio: [{ index: 0, codec: 'aac' }] }) },
+    tabs: { stop: () => {} },
+    policy: () => ({ serverConversion: true, allowTranscode: false, transcodeMaxHeight: 720 }),
+    input: () => 'http://raw',
+  } as unknown as PlayOptions)
+  const decision = await play.play({ ih: 'a'.repeat(40), idx: 0 }, () => false)
+  assert.equal(decision.mode, 'direct')
+})
+
+test('the embedded picture is read as the probe, which tags its torrent reads', async () => {
+  const inputs: string[] = []
+  const picture = { data: new Uint8Array([1]), type: 'image/png' }
+  const play = createPlay({
+    engine: { file: () => Promise.resolve({ name: 'a.mp3' }) },
+    media: { picture: (input: string) => { inputs.push(input); return Promise.resolve(picture) } },
+    input: (ih: string, idx: number, tag?: string) => `${ih}/${idx}?r=${tag}`,
+  } as unknown as PlayOptions)
+  assert.equal(await play.art('x', 2), picture)
+  assert.deepEqual(inputs, ['x/2?r=probe'])
+})

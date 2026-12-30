@@ -47,9 +47,32 @@ test('unsupported video transcodes only when the policy allows it', () => {
   assert.match(allowed.reason, /H\.264 1080p/)
 })
 
-test('invalid audio selections and missing video have typed errors', () => {
+test('invalid audio selections and missing streams have typed errors', () => {
   for (const track of [-1, 0.5, 99, NaN]) assert.throws(() => decide(info(), caps, policy, track), NoSuchTrackError)
-  assert.throws(() => decide(info({ video: null }), caps, policy), UnplayableError)
+  assert.throws(() => decide(info({ video: null, audio: [] }), caps, policy), /No video or audio stream/)
+})
+
+const audioFile = (container: string, codec: string): DecideInput => ({ container, isWebm: container === 'webm', audio: [{ codec }] })
+const audioCaps = { ogg: true, alac: true, opus: true }
+
+test('audio files play directly or not at all', () => {
+  const playable = [['mp3', 'mp3'], ['adts', 'aac'], ['mp4', 'aac'], ['mov', 'aac'], ['flac', 'flac'], ['mp4', 'flac'], ['wave', 'pcm'], ['wave', 'pcm_mulaw'],
+    ['ogg', 'opus'], ['ogg', 'vorbis'], ['ogg', 'flac'], ['mp4', 'alac'], ['mp4', 'opus'], ['webm', 'opus'], ['webm', 'vorbis']] as const
+  for (const [container, codec] of playable) assert.equal(decide(audioFile(container, codec), audioCaps, core).mode, 'direct', `${codec} in ${container}`)
+  assert.equal(decide(audioFile('mp3', 'mp3'), {}, core).reason, 'MP3 plays natively')
+  assert.equal(decide(audioFile('mp4', 'aac'), {}, core).reason, 'AAC in mp4 plays natively')
+
+  // Never converted, whatever the server can do
+  const all = { ...policy, allowTranscode: true }
+  for (const [container, codec] of [['ogg', 'opus'], ['ogg', 'vorbis'], ['ogg', 'flac'], ['mp4', 'alac'], ['mp4', 'opus'], ['mp4', 'ac3'], ['matroska', 'aac'], ['mp4', 'mp3']] as const) {
+    assert.throws(() => decide(audioFile(container, codec), {}, all), UnplayableError, `${codec} in ${container}`)
+  }
+  assert.throws(() => decide(audioFile('mp4', 'alac'), {}, all), /This file is ALAC in mp4\..*Safari or an external player \(VLC, IINA, Infuse…\)/)
+  assert.throws(() => decide(audioFile('ogg', 'opus'), {}, all), (err: Error) => !/video|x264|Safari/.test(err.message))
+  const two = { ...audioFile('mp4', 'aac'), audio: [{ codec: 'aac' }, { codec: 'aac' }] }
+  assert.equal(decide(two, {}, all).mode, 'direct')
+  assert.throws(() => decide(two, {}, all, 1), UnplayableError)
+  assert.throws(() => decide(two, {}, all, 2), NoSuchTrackError)
 })
 
 test('remux copies HEVC as hvc1, converts audio, maps only text subtitles and keeps the file timeline', () => {

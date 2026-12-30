@@ -13,6 +13,8 @@ const MAX_UNDOS = 20
 /** Coming back to a file within this is the same viewing. */
 const SAME_PLAY_MS = 30 * 60_000
 const MAX_RELEASES = 50
+/** The work of a file that is no film or episode, such as a soundtrack's track. Real keys start with "name:". */
+const NO_WORK = 'none'
 
 export interface Tracks { audioTrack?: number | null | undefined, subtitleTrack?: number | null | undefined }
 export interface FileSeen { infoHash: string, idx: number, name: string, torrentName: string, season: number | null, episode: number | null }
@@ -39,13 +41,18 @@ export interface History {
   remove: (userId: string, cached: readonly CachedTorrent[], which: { infoHash: string } | { list: RecentList }) => string
   /** Reverses a forget() or remove(). False when the id is no longer known. */
   undo: (userId: string, id: string) => boolean
-  /** Whether a file is known by name, which is what ties its history to a film or episode. */
+  /** Whether it is known which film or episode a file is, or that it is none. */
   knows: (ih: string, idx: number) => boolean
   see: (file: FileSeen) => void
+  /** Marks a file as no film or episode, so that playing it says nothing about its torrent's film. */
+  seeOther: (ih: string, idx: number) => void
   /** Remembers a film or episode and where to get it, so it can be shown again after the cache is cleared. */
   keep: (work: Work) => void
   work: (key: string) => Work | null
-  state: (userId: string, key: string, releases?: readonly Release[]) => WorkState
+  /** With `file`, what was done with that file alone, and the marks set on `key`. */
+  state: (userId: string, key: string, releases?: readonly Release[], file?: { ih: string, idx: number }) => WorkState
+  /** Files that are no film, at least `minSeconds` long and left part-way, the latest first. */
+  unfinished: (userId: string, minSeconds: number) => Array<{ ih: string, idx: number }>
   mark: (userId: string, key: string, marks: Partial<WorkMarks> & { watched?: boolean }) => void
   /** Works left part-way, the latest first. */
   resume: (userId: string) => Work[]
@@ -102,6 +109,10 @@ export function createHistory ({ db }: { db: Database }): History {
         db.prepare('INSERT OR IGNORE INTO files (info_hash, file_index, name, torrent_name, work) VALUES (?, ?, ?, ?, ?)').run(infoHash, idx, name, torrentName, key)
         keep({ work: key, name: title, year, releases: [{ id: infoHash, label: torrentName, size: null, infoHash, magnet: null, linkId: null }] })
       })
+    },
+
+    seeOther (ih, idx) {
+      db.prepare("INSERT OR IGNORE INTO files (info_hash, file_index, name, work) VALUES (?, ?, '', ?)").run(ih, idx, NO_WORK)
     },
 
     progress (userId, ih) {
@@ -185,12 +196,15 @@ export function createHistory ({ db }: { db: Database }): History {
       return true
     },
 
-    state (userId, key, releases = []) {
+    state (userId, key, releases = [], file) {
       const hashes = releases.flatMap(r => r.infoHash ?? [])
       // The work's own files, and whatever was played from the releases on offer
-      const match = `(info_hash, file_index) IN (SELECT info_hash, file_index FROM files WHERE work = ?)${hashes.length ? ` OR info_hash IN (${hashes.map(() => '?').join(', ')})` : ''}`
-      const [last] = all(`SELECT * FROM user_files WHERE user_id = ? AND (${match}) ORDER BY played_at DESC LIMIT 1`, userId, key, ...hashes)
-      const [plays] = all(`SELECT COUNT(*) AS count, MAX(ended_at) AS completed_at FROM plays WHERE user_id = ? AND completed = 1 AND (${match})`, userId, key, ...hashes)
+      const match = file
+        ? 'info_hash = ? AND file_index = ?'
+        : `(info_hash, file_index) IN (SELECT info_hash, file_index FROM files WHERE work = ?)${hashes.length ? ` OR (info_hash IN (${hashes.map(() => '?').join(', ')}) AND (info_hash, file_index) NOT IN (SELECT info_hash, file_index FROM files WHERE work = '${NO_WORK}'))` : ''}`
+      const args = file ? [file.ih, file.idx] : [key, ...hashes]
+      const [last] = all(`SELECT * FROM user_files WHERE user_id = ? AND (${match}) ORDER BY played_at DESC LIMIT 1`, userId, ...args)
+      const [plays] = all(`SELECT COUNT(*) AS count, MAX(ended_at) AS completed_at FROM plays WHERE user_id = ? AND completed = 1 AND (${match})`, userId, ...args)
       const [mine] = all('SELECT * FROM user_works WHERE user_id = ? AND work = ?', userId, key)
       const playCount = Number(plays!.count)
       const completedAt = Number(plays!.completed_at ?? 0)
@@ -227,7 +241,10 @@ export function createHistory ({ db }: { db: Database }): History {
     },
 
     resume: userId => works(all(`SELECT f.work, MAX(u.played_at) AS at FROM user_files u JOIN files f USING (info_hash, file_index)
-      WHERE u.user_id = ? AND u.completed = 0 AND u.position >= 5 GROUP BY f.work ORDER BY at DESC LIMIT 20`, userId)),
+      WHERE u.user_id = ? AND f.work != '${NO_WORK}' AND u.completed = 0 AND u.position >= 5 GROUP BY f.work ORDER BY at DESC LIMIT 20`, userId)),
+    unfinished: (userId, minSeconds) => all(`SELECT u.info_hash, u.file_index FROM user_files u JOIN files f USING (info_hash, file_index)
+      WHERE u.user_id = ? AND f.work = '${NO_WORK}' AND u.completed = 0 AND u.position >= 5 AND u.duration >= ? ORDER BY u.played_at DESC LIMIT 20`, userId, minSeconds)
+      .map(row => ({ ih: String(row.info_hash), idx: Number(row.file_index) })),
     favorites: userId => works(all('SELECT work FROM user_works WHERE user_id = ? AND favorite_at IS NOT NULL ORDER BY favorite_at DESC LIMIT 200', userId)),
   }
 }

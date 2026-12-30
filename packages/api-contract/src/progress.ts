@@ -24,8 +24,8 @@ export interface HistoryData {
   torrents: Record<string, TorrentHistory>
 }
 
-/** A cached torrent and its videos in season and episode order. */
-export type CachedTorrent = RecentTorrent & { videos: FileRef[] }
+/** A cached torrent and its videos in season and episode order, or its audio files by path when it has no video. */
+export type CachedTorrent = RecentTorrent & { playable: FileRef[] }
 
 /** PUT /api/progress/:ih/:idx */
 export type ProgressUpdate = Omit<ProgressEntry, 'at'>
@@ -42,6 +42,7 @@ export interface PlayedFile extends ProgressEntry {
   name: string
   season: number | null
   episode: number | null
+  isAudio: boolean
 }
 
 /** A file named in a home page row. */
@@ -51,14 +52,15 @@ export interface FileRef {
   name: string
   season: number | null
   episode: number | null
+  isAudio: boolean
 }
 
 /** What a Continue watching row plays. */
 export interface UpNext extends FileRef {
-  /** Where it resumes, in seconds; 0 for an episode not started. */
+  /** Where it resumes, in seconds; 0 for an episode or track not started, or a short track. */
   position: number
   duration: number | null
-  /** The finished episode this one follows, or null when this file was left unfinished. */
+  /** The finished episode or track this one follows, or null when this file was left unfinished. */
   after: FileRef | null
   /** When the torrent was last played, ms since the epoch. */
   at: number
@@ -92,15 +94,19 @@ export function progressEntry (position: number, duration: unknown, { ended = fa
   return { position, duration: known, completed: ended || nearEnd(position, known) }
 }
 
+/** Audio shorter than this, such as a song, starts from the beginning. */
+export const RESUME_AUDIO_S = 600
+
 /**
  * Return a useful absolute resume timestamp, or 0 for restart/no history.
  * `record` may come from a file or another server version, so it is checked rather than trusted.
  */
-export function resumePosition (record: unknown, duration?: unknown): number {
+export function resumePosition (record: unknown, duration?: unknown, { audio = false } = {}): number {
   if (!record || typeof record !== 'object') return 0
   const { position, completed, duration: saved } = record as Partial<Record<keyof ProgressEntry, unknown>>
   if (completed === true || typeof position !== 'number' || !Number.isFinite(position) || position < 5) return 0
-  if (nearEnd(position, knownDuration(duration) ?? knownDuration(saved))) return 0
+  const known = knownDuration(duration) ?? knownDuration(saved)
+  if (nearEnd(position, known) || (audio && (known === null || known < RESUME_AUDIO_S))) return 0
   return position
 }
 
@@ -108,32 +114,36 @@ export interface Continuation<F> {
   file: F
   position: number
   duration: number | null
-  /** The finished episode `file` follows, or null when `file` itself was left unfinished. */
+  /** The finished episode or track `file` follows, or null when `file` itself was left unfinished. */
   after: F | null
   at: number
 }
 
 /**
- * What to carry on with in a torrent: the video played last when it was left unfinished; after a finished episode, the
- * next one; otherwise nothing. `videos` are in season and episode order, as a torrent's file list is.
+ * What to carry on with in a torrent: the file played last when it was left unfinished; after a finished episode or
+ * audio track, the next one; otherwise nothing. `files` are in the order a torrent's file list has them.
  */
-export function continueWith<F extends { idx: number, episode: number | null }> (videos: readonly F[], progress: Readonly<Record<string, ProgressEntry>>): Continuation<F> | null {
+export function continueWith<F extends { idx: number, episode: number | null, isAudio?: boolean }> (files: readonly F[], progress: Readonly<Record<string, ProgressEntry>>): Continuation<F> | null {
   let last = -1
-  videos.forEach((f, i) => { if (progress[f.idx] && (last < 0 || progress[f.idx]!.at > progress[videos[last]!.idx]!.at)) last = i })
-  const file = videos[last]
+  files.forEach((f, i) => { if (progress[f.idx] && (last < 0 || progress[f.idx]!.at > progress[files[last]!.idx]!.at)) last = i })
+  const file = files[last]
   if (!file) return null
   const entry = progress[file.idx]!
   const at = entry.at
-  const position = resumePosition(entry)
+  const audio = !!file.isAudio
+  const position = resumePosition(entry, undefined, { audio })
   if (position) return { file, position, duration: entry.duration, after: null, at }
-  if (file.episode === null) return null
+  // Tracks run in sequence like episodes, though they carry no episode number
+  if (!audio && file.episode === null) return null
   if (entry.completed) {
-    const next = videos[last + 1]
-    if (!next || next.episode === null) return null
-    return { file: next, position: resumePosition(progress[next.idx]), duration: progress[next.idx]?.duration ?? null, after: file, at }
+    const next = files[last + 1]
+    if (!next || (audio ? !next.isAudio : next.episode === null)) return null
+    return { file: next, position: resumePosition(progress[next.idx], undefined, { audio }), duration: progress[next.idx]?.duration ?? null, after: file, at }
   }
+  // Which track was playing matters even where its position doesn't
+  if (audio) return { file, position: 0, duration: entry.duration, after: null, at }
   // Barely started, straight after the previous episode: still the one to carry on with
-  const previous = videos[last - 1]
+  const previous = files[last - 1]
   return previous && previous.episode !== null && progress[previous.idx]?.completed ? { file, position: 0, duration: entry.duration, after: previous, at } : null
 }
 
@@ -142,17 +152,17 @@ export function continueWith<F extends { idx: number, episode: number | null }> 
 /** Rows in each home page list. */
 const LISTED = 20
 
-const ref = ({ idx, name, season, episode }: FileRef): FileRef => ({ idx, name, season, episode })
+const ref = ({ idx, name, season, episode, isAudio }: FileRef): FileRef => ({ idx, name, season, episode, isAudio })
 
 /** The cached torrents on the home page, each with what it would carry on with and what was played last. */
 function listed (data: HistoryData, cached: readonly CachedTorrent[]) {
-  return cached.flatMap(({ videos, ...torrent }) => {
+  return cached.flatMap(({ playable, ...torrent }) => {
     const history = data.torrents[torrent.infoHash]
     // Compared with the torrent's own last use, so no two clocks are involved
     if (history?.removed !== undefined && torrent.lastUsed <= history.removed) return []
     const files = history?.files ?? {}
-    const [last] = videos.filter(f => files[f.idx]).sort((a, b) => files[b.idx]!.at - files[a.idx]!.at)
-    const found = continueWith(videos, files)
+    const [last] = playable.filter(f => files[f.idx]).sort((a, b) => files[b.idx]!.at - files[a.idx]!.at)
+    const found = continueWith(playable, files)
     const next: UpNext | null = found && { ...ref(found.file), position: found.position, duration: found.duration, at: found.at, after: found.after && ref(found.after) }
     return [{ torrent, next, played: last ? { ...ref(last), ...files[last.idx]! } : null }]
   })

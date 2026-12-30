@@ -21,14 +21,17 @@ export interface RecentTorrent {
   likelyDirect: boolean
   playbackEffort: PlaybackEffort | null
   format: TitleBadges['format']
-  /** From the saved file list when it has no video, else from the title. */
+  /** From the saved file list when it has no video or audio, else from the title. */
   warning: string | null
-  /** The video files in the saved metadata, in season and episode order. */
-  videos: Array<Pick<ListedFile, 'idx' | 'name' | 'season' | 'episode'>>
+  /** The video files in the saved metadata, in season and episode order, or its audio files when it has no video. */
+  playable: Array<Pick<ListedFile, 'idx' | 'name' | 'season' | 'episode' | 'isAudio'>>
 }
 
-function videos (name: string, files: Array<{ name: string, path: string, length: number }> | undefined): RecentTorrent['videos'] {
-  return listFiles({ name, files: files ?? [] }).filter(f => f.isVideo).map(({ idx, name, season, episode }) => ({ idx, name, season, episode }))
+function playable (name: string, files: Array<{ name: string, path: string, length: number }> | undefined): RecentTorrent['playable'] {
+  const listed = listFiles({ name, files: files ?? [] })
+  // Beside video, audio files are extras
+  const videos = listed.filter(f => f.isVideo)
+  return (videos.length ? videos : listed.filter(f => f.isAudio)).map(({ idx, name, season, episode, isAudio }) => ({ idx, name, season, episode, isAudio }))
 }
 
 /** What a search result would show for this torrent, judged from the title and the saved file list. */
@@ -62,7 +65,7 @@ export async function listCached (dir: string, limit: number, lastUsed: (infoHas
     const [meta, stat] = await Promise.all([fs.readFile(path.join(folder, META)).catch(() => null), fs.stat(folder).catch(() => null)])
     if (!meta || !stat) return null
     const parsed = await parseTorrent(meta).catch(() => null)
-    return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder, videos: videos(parsed.name ?? '', parsed.files), ...labels(parsed.name ?? null, parsed.files) }
+    return parsed && { infoHash: ih, name: parsed.name ?? null, length: parsed.length ?? null, lastUsed: Math.max(stat.mtimeMs, lastUsed(ih)), folder, playable: playable(parsed.name ?? '', parsed.files), ...labels(parsed.name ?? null, parsed.files) }
   }))
   const list = entries.filter(e => e !== null).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, limit)
   // How much is on the server; the folder holds the data and the metadata file

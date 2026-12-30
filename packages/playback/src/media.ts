@@ -12,8 +12,8 @@ import { createLimiter } from './limits.ts'
 import { keyframeIndex } from './keyframes.ts'
 import type { ReadRange } from './keyframes.ts'
 import { SEGMENT_SECONDS } from './plan.ts'
-import { probe } from './probe.ts'
-import type { MediaInfo } from './probe.ts'
+import { incomplete, picture, probe } from './probe.ts'
+import type { MediaInfo, Picture } from './probe.ts'
 
 export type PlaybackMode = 'direct' | 'browser-remux' | 'node-remux' | 'remux' | 'transcode'
 
@@ -54,6 +54,37 @@ export interface DecideInput {
   audio: ReadonlyArray<Pick<AudioTrack, 'codec'>>
 }
 
+const AUDIO_FILE_NAMES: Readonly<Record<string, string>> = { opus: 'Opus', vorbis: 'Vorbis', pcm_mulaw: 'µ-law', pcm_alaw: 'A-law' }
+
+/** A file without video plays as it is or not at all: nothing converts audio on its own. */
+function decideAudio (info: DecideInput, caps: Partial<BrowserCapabilities>, audio: number): Decision {
+  if (!info.audio.length) throw new UnplayableError('No video or audio stream found in this file.')
+  const a = info.audio[audio]
+  if (!Number.isInteger(audio) || !a) throw new NoSuchTrackError('No such audio track')
+  const c = info.container
+  const mp4 = c === 'mp4' || c === 'mov'
+  const ogg = c === 'ogg' && !!caps.ogg
+  const playable: Readonly<Record<string, boolean>> = {
+    mp3: c === 'mp3',
+    aac: c === 'adts' || mp4,
+    flac: c === 'flac' || c === 'mp4' || ogg,
+    pcm: c === 'wave',
+    pcm_mulaw: c === 'wave',
+    pcm_alaw: c === 'wave',
+    opus: ogg || (c === 'mp4' && !!caps.opus) || c === 'webm',
+    vorbis: ogg || c === 'webm',
+    alac: mp4 && !!caps.alac,
+  }
+  const name = AUDIO_FILE_NAMES[a.codec] ?? a.codec.toUpperCase()
+  const player = 'an external player (VLC, IINA, Infuse…).'
+  if (audio !== 0) throw new UnplayableError(`Only the first audio track of this file plays in the browser. Open it in ${player}`)
+  if (!playable[a.codec]) {
+    const safari = a.codec === 'alac' && mp4 ? 'Safari or ' : ''
+    throw new UnplayableError(`This file is ${name} in ${c}. This browser can't play it. Open it in ${safari}${player}`)
+  }
+  return { mode: 'direct', reason: `${name}${c === a.codec ? '' : ` in ${c === 'wave' ? 'wav' : c}`} plays natively` }
+}
+
 /**
  * Picks direct play, a browser or server remux, or a transcode for this browser and `audio` track.
  * `browserRemux` is whether the page can repackage a file itself. When it can't and ffmpeg isn't installed,
@@ -61,7 +92,7 @@ export interface DecideInput {
  */
 export function decide (info: DecideInput, caps: Partial<BrowserCapabilities>, policy: PlaybackPolicy, audio = 0, browserRemux = true): Decision {
   const v = info.video
-  if (!v) throw new UnplayableError('No video stream found in this file.')
+  if (!v) return decideAudio(info, caps, audio)
   const a = info.audio[audio]
   if (!Number.isInteger(audio) || audio < 0 || (info.audio.length && !a)) {
     throw new NoSuchTrackError('No such audio track')
@@ -267,6 +298,8 @@ export interface FfmpegStatus {
 export interface MediaTools {
   /** probe(), bounded and cached per input; a failed probe is forgotten so the next call retries. */
   probe: (input: string, fileName: string, context?: OperationContext) => Promise<MediaInfo>
+  /** picture(), bounded like probes and not cached. */
+  picture: (input: string, context?: OperationContext) => Promise<Picture | null>
   /** subtitleToVtt(), bounded. */
   subtitleToVtt: (input: string, track: number | null) => Promise<string>
   /** The last ffmpeg detection for the current path; null until it has run. */
@@ -286,6 +319,8 @@ export interface MediaTools {
   stats: () => { probes: { used: number, limit: number }, subtitles: { used: number, limit: number }, probeCache: { used: number, limit: number } }
 }
 
+/** A probe that went without the file's end answers for this long: a player probes and then plays, and must not wait for it twice. */
+const INCOMPLETE_KEPT_MS = 15_000
 /** Probe results kept, most recently used first; a file's streams don't change, so only the count is bounded. */
 export const PROBE_CACHE_LIMIT = 256
 
@@ -353,7 +388,8 @@ export function createMediaTools ({ live, probeCacheLimit = PROBE_CACHE_LIMIT, l
         ids.set(input, jobId)
         p = observeJob(logger, metrics, 'probe', async () => await runProbe(() => probe(input, fileName)), { jobId }, context)
         const job = p
-        job.catch(() => { if (probes.get(input) === job) { probes.delete(input); ids.delete(input) } })
+        const forget = (): void => { if (probes.get(input) === job) { probes.delete(input); ids.delete(input) } }
+        job.then(info => { if (incomplete.has(info)) setTimeout(forget, INCOMPLETE_KEPT_MS).unref() }, forget)
       }
       probes.set(input, p)
       if (probes.size > probeCacheLimit) {
@@ -362,6 +398,7 @@ export function createMediaTools ({ live, probeCacheLimit = PROBE_CACHE_LIMIT, l
       }
       return p
     },
+    picture: (input, context) => observeJob(logger, metrics, 'probe', async () => await runProbe(() => picture(input)), { jobId: randomUUID() }, context),
     subtitleToVtt: (input, track) => observeJob(logger, metrics, 'subtitle', async () => await runSubtitle(() => subtitleToVtt(input, track, live()))),
     ffmpeg,
     // Until the first detection finishes, assume ffmpeg is there: the full image is the common case

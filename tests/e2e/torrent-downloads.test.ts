@@ -35,7 +35,7 @@ test('a single non-video file has a primary download that returns its original b
   const fixture = await cacheDownload(cache, { 'linux-image.iso': 'Original test disk image bytes — not a bootable image.\n' })
   await page.goto(`${origin}/t/${fixture.ih}`)
   const torrent = page.locator('#torrent')
-  await expect(torrent).toContainText('No videos in this torrent. Download the files')
+  await expect(torrent).toContainText('No video or audio files to play in this torrent. Download the files')
   await expect(torrent.locator('a[href^="/play/"]')).toHaveCount(0)
   const primary = torrent.locator('.actions a.primary')
   await expect(primary).toHaveText('Download file')
@@ -55,7 +55,7 @@ test('a single non-video file has a primary download that returns its original b
 
 test('a download-only pack has a primary tar download, individual downloads and usable phone layout', async ({ page, app }, testInfo) => {
   const { origin, cache } = app
-  const files = { 'release-notes.txt': 'Original release notes for the download fixture.\n', 'audio-recording.flac': 'Original audio fixture bytes.\n' }
+  const files = { 'release-notes.txt': 'Original release notes for the download fixture.\n', 'audio-recording.wma': 'Original audio fixture bytes.\n' }
   const { ih } = await cacheDownload(cache, files)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(`${origin}/t/${ih}`)
@@ -104,7 +104,7 @@ test('mixed torrents keep resume and video menus while offering downloads for ot
   await expect(torrent.getByRole('link', { name: /^Download all/ })).toBeVisible()
   await torrent.locator('details.others summary').click()
   await expect(torrent.locator('li.plain').getByRole('link', { name: 'Download', exact: true })).toBeVisible()
-  await expect(torrent).not.toContainText('No videos in this torrent')
+  await expect(torrent).not.toContainText('No video or audio files')
 })
 
 test('the adult setting explicitly describes Explore-only coverage', async ({ page, app }) => {

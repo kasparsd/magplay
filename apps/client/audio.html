@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="text-scale" content="scale">
+  <meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161412" media="(prefers-color-scheme: dark)">
+  <title>magplay</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body class="player-page audio-page">
+  <header class="topbar">
+    <div class="topbar-row">
+      <a class="brand" href="/"><span>mag</span>play</a>
+      <nav class="mainnav" aria-label="Main"><a href="/explore">Explore</a></nav>
+    </div>
+  </header>
+  <!-- The player's dark band: cover and tags over the same seek bar and controls as the video's -->
+  <div class="band">
+    <div id="stage" class="listen">
+      <audio id="audio" preload="auto"></audio>
+      <div id="nowplaying" class="nowplaying">
+        <img id="cover" class="cover" alt="Cover art" hidden>
+        <div class="np-text">
+          <p id="np-title" class="np-title"></p>
+          <p id="np-artist" class="np-artist"></p>
+          <p id="np-album" class="np-album"></p>
+        </div>
+      </div>
+      <div id="overlay" aria-live="polite"></div>
+      <div id="resumed" class="resumed" role="status" hidden></div>
+      <div id="playback-status" class="playback-status" hidden></div>
+      <div id="playback-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="track-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="chrome" class="chrome">
+        <div id="seekbar" class="seekbar">
+          <div class="track" aria-hidden="true">
+            <i id="layer-server" class="layer server"></i>
+            <i id="layer-conv" class="layer conv"></i>
+            <i id="layer-buf" class="layer buf"></i>
+            <i id="layer-played" class="layer played"></i>
+          </div>
+          <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Position" aria-valuetext="0:00 of 0:00">
+          <div id="seektip" class="seektip" hidden><b></b><span></span></div>
+        </div>
+        <div class="controls">
+          <button id="previous" class="ic" type="button" aria-label="Previous track" title="Previous (P)"></button>
+          <button id="back10" class="ic" type="button" aria-label="Back 10 seconds" title="Back 10 seconds (J)"></button>
+          <button id="playpause" class="ic" type="button" aria-label="Play" title="Play (K)"></button>
+          <button id="fwd10" class="ic" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)"></button>
+          <button id="next" class="ic" type="button" aria-label="Next track" title="Next (N)"></button>
+          <span class="break"></span>
+          <button id="mute" class="ic" type="button" aria-label="Mute" title="Mute (M)"></button>
+          <input id="volume" class="wide-only" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+          <span id="time" class="time">0:00 / 0:00</span>
+          <span class="gap"></span>
+          <span id="speed-slot"></span>
+          <span id="more-slot"></span>
+        </div>
+      </div>
+      <dialog id="keys" class="keysheet" aria-labelledby="keys-title" closedby="any">
+        <div class="keysheet-head">
+          <h2 id="keys-title">Keyboard shortcuts</h2>
+          <form method="dialog"><button id="keys-close" class="ic" aria-label="Close" title="Close (Esc)"></button></form>
+        </div>
+        <dl>
+          <dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>Play or pause</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>J</kbd> <kbd>L</kbd></dt><dd>Back or forward 10 seconds</dd>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Volume up or down</dd>
+          <dt><kbd>M</kbd></dt><dd>Mute</dd>
+          <dt><kbd>N</kbd> <kbd>P</kbd></dt><dd>Next or previous track</dd>
+          <dt><kbd>&lt;</kbd> <kbd>&gt;</kbd></dt><dd>Slower or faster</dd>
+          <dt><kbd>?</kbd></dt><dd>This list</dd>
+        </dl>
+      </dialog>
+    </div>
+  </div>
+  <main class="wide player-main">
+    <div id="titlerow" class="titlerow">
+      <div class="titles">
+        <p class="back"><a id="back" href="/">← Files</a></p>
+        <h1 id="title"></h1>
+      </div>
+      <div id="title-actions" class="title-actions">
+        <span id="openin"></span>
+      </div>
+    </div>
+    <section id="tracks" class="tracks" aria-labelledby="tracks-title" hidden>
+      <h2 id="tracks-title">Tracks</h2>
+      <div id="tracklist"></div>
+    </section>
+    <details id="details">
+      <summary>Details</summary>
+      <dl id="facts"></dl>
+    </details>
+  </main>
+  <script type="module" src="/assets/audio.js"></script>
+</body>
+</html>

@@ -13,9 +13,15 @@ export * from './users.ts'
 /** Codecs the browser reports support for and the server's playback decision reads, in one list for both sides. */
 export const VIDEO_CODEC_KEYS = ['h264', 'hevc', 'vp9', 'av1'] as const
 export const AUDIO_CODEC_KEYS = ['aac', 'ac3', 'eac3', 'opus', 'flac'] as const
-export const CODEC_KEYS = [...VIDEO_CODEC_KEYS, ...AUDIO_CODEC_KEYS] as const
+/**
+ * What the browser can play as an audio file of its own: Ogg, and ALAC in MP4. These files play directly and are never
+ * repackaged, so unlike the keys above they say nothing about Media Source Extensions.
+ */
+export const AUDIO_FILE_KEYS = ['ogg', 'alac'] as const
+export const CODEC_KEYS = [...VIDEO_CODEC_KEYS, ...AUDIO_CODEC_KEYS, ...AUDIO_FILE_KEYS] as const
 export type VideoCodecKey = typeof VIDEO_CODEC_KEYS[number]
 export type AudioCodecKey = typeof AUDIO_CODEC_KEYS[number]
+export type AudioFileKey = typeof AUDIO_FILE_KEYS[number]
 export type CodecKey = typeof CODEC_KEYS[number]
 
 export type BrowserCapabilities = Record<CodecKey, boolean>
@@ -49,6 +55,18 @@ export interface SubtitleTrack {
   text: boolean
 }
 
+/** Tags read from an audio file. */
+export interface MediaTags {
+  title: string | null
+  artist: string | null
+  album: string | null
+  albumArtist: string | null
+  /** Position on the album. */
+  track: number | null
+  /** Whether a picture is embedded in the file. */
+  picture: boolean
+}
+
 /**
  * GET /api/probe/:ih/:idx. Track indexes are zero-based within each stream type,
  * not ffmpeg's absolute stream indexes. Missing video is omitted on the wire.
@@ -62,6 +80,8 @@ export interface ProbeResult {
   container: string
   isWebm: boolean
   video?: VideoTrack
+  /** Omitted when the file has none. */
+  tags?: MediaTags
   audio: AudioTrack[]
   subtitles: SubtitleTrack[]
   /** Torrent file indexes, not embedded stream indexes. */

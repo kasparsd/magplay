@@ -63,7 +63,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
  */
 export const SPECULATION_RULES = JSON.stringify({
   prefetch: [{
-    where: { or: ['/', '/explore', '/settings', '/title/*', '/t/*', '/play/*'].map(path => ({ href_matches: path })) },
+    where: { or: ['/', '/explore', '/settings', '/title/*', '/t/*', '/play/*', '/listen/*'].map(path => ({ href_matches: path })) },
     eagerness: 'moderate',
   }],
 })
@@ -87,6 +87,7 @@ export function staticRoutes ({ pagesDir, distDir }: { pagesDir: string, distDir
     route('GET', '/', page('index.html')),
     route('GET', '/t/:ih?', page('torrent.html')),
     route('GET', '/play/:ih/:idx', page('player.html')),
+    route('GET', '/listen/:ih/:idx', page('audio.html')),
     route('GET', '/explore', page('explore.html')),
     route('GET', '/title/:type/:source/:id', page('title.html')),
     route('GET', '/settings', page('settings.html')),

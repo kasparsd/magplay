@@ -27,6 +27,8 @@ export interface PlaybackSignals {
   problem: PlaybackProblem | null
   /** The server doesn't answer; the player keeps asking and carries on by itself. */
   offline?: boolean
+  /** An audio file, so nothing is called video. */
+  audio?: boolean
   /** The file's bytes and seconds, which give the download rate playback needs on average. */
   fileSize?: number
   duration?: number
@@ -93,6 +95,7 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
   // A read of the file that is stuck on missing pieces, while playback has nothing prepared to go on with
   const blocked: ReadWait | null = torrent?.wait && torrent.wait.forMs >= 1000 && !complete && (!decision || (local ? buffer < 1 : ahead < 1)) ? torrent.wait : null
 
+  const formatCheck = input.audio ? 'Checking the audio format' : 'Checking the video format'
   const rateText = download == null ? '' : formatSpeed(download)
   const realTime = download != null && need ? `${times(download / need)} real time` : rateText
 
@@ -197,12 +200,12 @@ export function explainPlayback (input: PlaybackSignals): PlaybackExplanation | 
     if (tail) return result('tail', 'Waiting for the end of the file', 'This file keeps its index at the end', { ...waitingOn('download', 'work', received), actions: ['release'] })
     const tooSlow = !!need && download != null && download < 0.9 * need
     const evidence = [rateText, counted, ...(need ? [`needs ${formatSpeed(need)}`] : [])].join(' · ')
-    if (!decision && input.status?.preparation === 'probing') return result('probe', 'Checking the video format', evidence, waitingOn('download', 'work', received))
+    if (!decision && input.status?.preparation === 'probing') return result('probe', formatCheck, evidence, waitingOn('download', 'work', received))
     if (tooSlow) return result('download-slow', 'Download is too slow', evidence, { ...waitingOn('download', 'slow', received), actions: ['release'] })
     return result('download', position >= 1 ? `Downloading from ${formatClock(position)}` : 'Waiting for the download', evidence, { ...waitingOn('download', 'work', received), actions: ['release'] })
   }
   if (!decision) {
-    if (input.status?.preparation === 'probing') return result('probe', 'Checking the video format', 'Reading the video and audio tracks', complete ? {} : waitingOn('download', 'work'))
+    if (input.status?.preparation === 'probing') return result('probe', formatCheck, input.audio ? 'Reading the audio track' : 'Reading the video and audio tracks', complete ? {} : waitingOn('download', 'work'))
     return result('decision', 'Preparing playback', 'Choosing how to play this file')
   }
   const target = input.deferredSeek ?? 0

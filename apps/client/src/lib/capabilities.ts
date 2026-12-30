@@ -1,4 +1,4 @@
-import { CODEC_KEYS } from '@magplay/api-contract'
+import { AUDIO_FILE_KEYS, CODEC_KEYS } from '@magplay/api-contract'
 import type { BrowserCapabilities, CodecKey } from '@magplay/api-contract'
 
 // One MIME probe per codec key the server's playback decision reads. These are
@@ -13,22 +13,28 @@ const TYPES: Record<CodecKey, string> = {
   eac3: 'audio/mp4; codecs="ec-3"',
   opus: 'audio/webm; codecs="opus"',
   flac: 'audio/mp4; codecs="flac"',
+  ogg: 'audio/ogg; codecs="opus"',
+  alac: 'audio/mp4; codecs="alac"',
 }
 
 interface TypeSupport { isTypeSupported?: (type: string) => boolean }
 export interface BrowserMedia { ManagedMediaSource?: TypeSupport, MediaSource?: TypeSupport }
+
+/** A page can repackage a file itself when it can append media to a source buffer. */
+export const browserCanRemux = ({ ManagedMediaSource, MediaSource }: BrowserMedia = {}): boolean => !!(ManagedMediaSource || MediaSource)
 
 /**
  * Measure the same MSE/native support hints used by the player. The caller owns
  * the video element and browser objects; importing this module reads no globals.
  * ManagedMediaSource keeps its existing precedence over MediaSource. Native
  * fallback requires "probably", not "maybe". No user-agent or codec policy here.
+ * Audio files play directly, so their keys ask only the element, and "maybe" will do.
  */
-/** A page can repackage a file itself when it can append media to a source buffer. */
-export const browserCanRemux = ({ ManagedMediaSource, MediaSource }: BrowserMedia = {}): boolean => !!(ManagedMediaSource || MediaSource)
-
 export function measureCaps (video: { canPlayType: (type: string) => string }, { ManagedMediaSource, MediaSource }: BrowserMedia = {}): BrowserCapabilities {
   const MS = ManagedMediaSource || MediaSource
+  const isFileKey = (key: CodecKey): boolean => (AUDIO_FILE_KEYS as readonly CodecKey[]).includes(key)
   return Object.fromEntries(CODEC_KEYS.map(key =>
-    [key, MS?.isTypeSupported?.(TYPES[key]) || video.canPlayType(TYPES[key]) === 'probably'])) as BrowserCapabilities
+    [key, isFileKey(key)
+      ? video.canPlayType(TYPES[key]) !== ''
+      : MS?.isTypeSupported?.(TYPES[key]) || video.canPlayType(TYPES[key]) === 'probably'])) as BrowserCapabilities
 }

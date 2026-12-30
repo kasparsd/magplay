@@ -10,6 +10,7 @@ const GLYPHS = {
   play: { solid: 'M7 5v14l12-7z' },
   pause: { solid: 'M7 5h2v14H7zM15 5h2v14h-2z' },
   next: { solid: 'M5 5v14l10-7z', line: 'M19 5v14' },
+  previous: { solid: 'M19 5v14L9 12z', line: 'M5 5v14' },
   back: { line: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5' },
   forward: { line: 'M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5' },
   volume: { solid: SPEAKER, line: 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13' },

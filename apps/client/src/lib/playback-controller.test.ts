@@ -19,7 +19,7 @@ const info: ProbeResult = {
   subtitles: [],
   externalSubtitles: [],
 }
-const file = (idx: number) => ({ idx, name: `Show.S01E0${idx + 1}.mp4`, size: 1, isVideo: true, isSub: false, isProgram: false, season: 1, episode: idx + 1 })
+const file = (idx: number) => ({ idx, name: `Show.S01E0${idx + 1}.mp4`, size: 1, isVideo: true, isAudio: false, isSub: false, isProgram: false, season: 1, episode: idx + 1 })
 const torrent: TorrentInfo = { infoHash: ih, name: 'Show', files: [file(0), file(1)], warning: null }
 const direct = (url = `/raw/${ih}/0`): PlaybackDecision => ({ mode: 'direct', reason: 'plays as is', duration: 90, url })
 
@@ -693,4 +693,234 @@ test('when the saved position can’t be read, playback starts and nothing is ov
   video.dispatchEvent(new Event('seeked'))
   player.dispose()
   assert.deepEqual(saves, [])
+})
+
+const track = (idx: number) => ({ ...file(idx), name: `Album/0${idx} - Song_Name.mp3`, isVideo: false, isAudio: true, season: null, episode: null })
+const cover = { ...file(9), name: 'cover.jpg', isVideo: false, isAudio: false }
+const album: TorrentInfo = { infoHash: ih, name: 'Album', files: [cover, track(1), track(2), track(3)], warning: null }
+const probe: ProbeResult = { ...info, duration: 3.3, container: 'mp3', tags: { title: 'Tagged', artist: 'Artist', album: null, albumArtist: null, track: 1, picture: false } }
+
+/** A system media controls stand-in: what is registered, and the metadata. */
+function fakeSession () {
+  const handlers = new Map<string, MediaSessionActionHandler>()
+  const positions: unknown[] = []
+  const session = {
+    metadata: null as unknown,
+    setActionHandler (action: string, handler: MediaSessionActionHandler | null) { handler ? handlers.set(action, handler) : handlers.delete(action) },
+    setPositionState (state?: unknown) { positions.push(state) },
+  }
+  Object.assign(globalThis, { MediaMetadata: class { constructor (init: object) { Object.assign(this, init) } } })
+  return { handlers, positions, session, mediaSession: session as unknown as MediaSession }
+}
+
+function setupAudio (options: Partial<ConstructorParameters<typeof PlaybackController>[0]> = {}, deps: Partial<PlaybackDeps> = {}, video = new FakeVideo()) {
+  const server = fakeApi()
+  const history = fakeHistory()
+  const tracks: number[] = []
+  const visits: string[] = []
+  const media = fakeSession()
+  const player = new PlaybackController({
+    ih,
+    idx: 1,
+    video: video as unknown as HTMLMediaElement,
+    audio: true,
+    torrent: album,
+    onTrack: f => { tracks.push(f.idx) },
+    navigate: url => { visits.push(url) },
+    ...options,
+    deps: { api: server.api, beacon: () => {}, caps: {} as PlaybackDeps['caps'], browserRemux: false, mediaSession: media.mediaSession, history: history.store, ...deps },
+  })
+  return { server, video, player, tracks, visits, saves: history.saves, ...media }
+}
+
+/** Activates, answers the probe and plays directly; the element reports `duration` seconds. */
+async function listen (all: ReturnType<typeof setupAudio>, duration = 200) {
+  all.player.activate()
+  await all.server.respond('/api/probe/', probe)
+  all.video.duration = duration
+  await all.server.respond('/api/play', { ...direct(`/raw/${ih}/1`), duration: 3.3 })
+  await until(all.player, s => s.phase === 'playing')
+}
+
+test('audio knows its neighbours among the tracks at once, and adds no text track', async () => {
+  const video = new FakeVideo()
+  video.addTextTrack = () => { throw new Error('no text track for audio') }
+  const all = setupAudio({ idx: 2 }, {}, video)
+  const s = all.player.getSnapshot()
+  assert.equal(s.previous?.idx, 1)
+  assert.equal(s.next?.idx, 3)
+  assert.equal(s.media.pipAllowed, false)
+  await listen(all)
+  assert.ok(!all.server.pending.some(r => r.url === `/api/torrents/${ih}`), 'the torrent is not asked for again')
+  all.player.setSubtitles('file:1')
+  all.player.togglePip()
+  assert.equal(all.player.getSnapshot().subtitles, '')
+  assert.deepEqual(all.player.getSnapshot().subtitleOptions, [])
+  all.player.dispose()
+})
+
+test('the media controls have previous and next tracks and the tags, and a new controller takes them over', async () => {
+  const all = setupAudio()
+  assert.deepEqual([...all.handlers.keys()].sort(), ['nexttrack', 'pause', 'play', 'previoustrack', 'seekbackward', 'seekforward'])
+  assert.deepEqual({ ...all.session.metadata as object }, { title: '01 - Song Name', artist: '', album: 'Album', artwork: [] })
+  await listen(all)
+  assert.deepEqual({ ...all.session.metadata as object }, { title: 'Tagged', artist: 'Artist', album: 'Album', artwork: [] })
+  all.player.setArtwork('/art/x/1')
+  assert.deepEqual((all.session.metadata as { artwork: unknown }).artwork, [{ src: '/art/x/1' }])
+  assert.deepEqual(all.positions.at(-1), { duration: 200, position: 0, playbackRate: 1 })
+  all.player.dispose()
+  assert.equal(all.handlers.size, 0)
+  const next = setupAudio({ idx: 3 }, { mediaSession: all.mediaSession })
+  assert.ok(all.handlers.has('previoustrack'))
+  assert.ok(!all.handlers.has('nexttrack'), 'the last track')
+  next.player.dispose()
+})
+
+test('Previous restarts a track past 3 s, or with none before, and else changes to it', async () => {
+  const all = setupAudio({ idx: 2 })
+  await listen(all)
+  all.video.currentTime = 10
+  all.player.playPrevious()
+  assert.equal(all.video.currentTime, 0)
+  all.video.currentTime = 2
+  all.player.playPrevious()
+  assert.deepEqual(all.tracks, [1])
+  all.player.dispose()
+
+  const first = setupAudio()
+  await listen(first)
+  first.video.currentTime = 2
+  first.player.playPrevious()
+  assert.equal(first.video.currentTime, 0)
+  assert.deepEqual(first.tracks, [])
+  first.player.dispose()
+})
+
+test('the end of a track goes straight to the next, and the old controller hears nothing after that', async () => {
+  const all = setupAudio()
+  await listen(all)
+  all.video.currentTime = 200
+  all.video.dispatchEvent(new Event('ended'))
+  assert.deepEqual(all.tracks, [2])
+  assert.equal(all.player.getSnapshot().overlay, null)
+  assert.deepEqual(all.saves.at(-1), { position: 200, duration: 200, completed: true })
+  all.player.dispose()
+
+  // The next controller, on the same element: an end before it has loaded isn't its own
+  const next = setupAudio({ idx: 2, fresh: true }, {}, all.video)
+  next.player.activate()
+  all.video.dispatchEvent(new Event('ended'))
+  all.video.dispatchEvent(new Event('pause'))
+  assert.deepEqual(next.tracks, [])
+  assert.deepEqual(next.saves, [])
+  assert.equal(next.player.getSnapshot().phase, 'loading')
+  next.player.dispose()
+})
+
+test('without onTrack audio navigates to the listen page, and the last track just ends', async () => {
+  const all = setupAudio({ onTrack: undefined })
+  all.player.playNext()
+  assert.deepEqual(all.visits, [`/listen/${ih}/2`])
+  all.player.dispose()
+  const last = setupAudio({ idx: 3, onTrack: undefined })
+  await listen(last)
+  last.video.dispatchEvent(new Event('ended'))
+  assert.equal(last.player.getSnapshot().phase, 'idle')
+  assert.deepEqual(last.visits, [])
+  last.player.dispose()
+})
+
+test('the browser’s duration wins over the probe’s for the seek bar, seeking and saving', async () => {
+  const all = setupAudio()
+  assert.equal(all.player.getSnapshot().media.duration, 0)
+  await listen(all)
+  assert.equal(all.player.getSnapshot().media.duration, 200)
+  all.player.seek(150)
+  assert.equal(all.video.currentTime, 150)
+  all.video.dispatchEvent(new Event('seeked'))
+  assert.deepEqual(all.saves.at(-1), { position: 150, duration: 200, completed: false })
+  // Released after a pause, the element no longer knows it
+  all.player.stop()
+  all.video.duration = NaN
+  all.player.seek(120)
+  assert.equal(all.player.getSnapshot().media.position, 120)
+  assert.equal(all.player.getSnapshot().media.duration, 200)
+  all.player.dispose()
+})
+
+test('audio resumes by the saved duration, and a fresh track starts from the beginning', async () => {
+  for (const [fresh, start] of [[false, 95], [true, 0]] as const) {
+    const history = fakeHistory()
+    history.store.progress = () => Promise.resolve({ 1: { position: 100, duration: 700, completed: false, at: 1 } })
+    const all = setupAudio({ fresh }, { history: history.store })
+    all.player.activate()
+    await all.server.respond('/api/probe/', probe)
+    const request = await all.server.next('/api/play')
+    assert.equal((request.body as { start: number }).start, start)
+    all.video.duration = 700
+    all.video.currentTime = start
+    request.resolve(direct())
+    await until(all.player, s => s.phase === 'playing')
+    all.video.currentTime = 200
+    all.video.dispatchEvent(new Event('seeked'))
+    assert.equal(history.saves.at(-1)?.position, 200)
+    all.player.dispose()
+  }
+})
+
+test('audio keeps its own speed', t => {
+  const values = new Map<string, string>()
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v) } } })
+  t.after(() => { Reflect.deleteProperty(globalThis, 'localStorage') })
+  const all = setupAudio()
+  all.player.setSpeed(1.5)
+  all.player.dispose()
+  assert.deepEqual([...values.keys()], ['magplay:player:audioSpeed'])
+})
+
+test('blocked autoplay waits for Play, without a muted try', async () => {
+  const all = setupAudio()
+  let plays = 0
+  all.video.play = () => { plays++; return Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })) }
+  all.player.activate()
+  await all.server.respond('/api/probe/', probe)
+  await all.server.respond('/api/play', direct())
+  await until(all.player, s => s.phase === 'blocked')
+  assert.equal(plays, 1)
+  assert.equal(all.video.muted, false)
+  all.player.dispose()
+})
+
+test('a file the browser cannot play is not called a video', async () => {
+  const all = setupAudio()
+  all.player.activate()
+  await all.server.respond('/api/probe/', probe)
+  ;(await all.server.next('/api/play')).reject(new ApiError('ALAC', 422))
+  const s = await until(all.player, s => s.phase === 'error')
+  assert.equal(s.problem?.title, 'This browser cannot play this file')
+  assert.deepEqual(s.problem?.actions, ['release'])
+  all.player.dispose()
+})
+
+test('the next track is probed once, with under 30 s left', async () => {
+  const all = setupAudio()
+  await listen(all)
+  const at = (time: number) => { all.video.currentTime = time; all.video.dispatchEvent(new Event('timeupdate')) }
+  const probes = () => all.server.pending.filter(r => r.url === `/api/probe/${ih}/2`)
+  at(160)
+  assert.equal(probes().length, 0)
+  at(171)
+  at(175)
+  assert.equal(probes().length, 1)
+  all.player.dispose()
+  assert.equal(probes()[0]!.signal?.aborted, true)
+})
+
+test('the system’s Play loads a released track again', async () => {
+  const all = setupAudio()
+  await listen(all)
+  all.player.stop()
+  all.handlers.get('play')!({ action: 'play' })
+  await all.server.next('/api/play')
+  all.player.dispose()
 })

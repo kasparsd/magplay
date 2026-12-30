@@ -41,7 +41,7 @@ test('file list: samples, extras and small files are not videos; episodes sorted
 test('title badges and playback effort estimates', () => {
   const { format, ...bunny } = badges('Big Buck Bunny.S01.720p.BluRay.x264-OpenContent')
   assert.deepEqual(bunny, { badges: ['720p', 'H.264', 'AAC', 'BluRay'], likelyDirect: true, playbackEffort: 'direct', warning: null })
-  assert.deepEqual(format, { resolution: '720p', video: 'h264', tenBit: false, audio: ['aac'], container: null })
+  assert.deepEqual(format, { resolution: '720p', video: 'h264', tenBit: false, audio: ['aac'], container: null, audioOnly: null })
   assert.deepEqual(
     { effort: badges('Show.S01.1080p.WEB-DL.DDP5.1.H.264').playbackEffort, direct: badges('Show.S01.1080p.WEB-DL.DDP5.1.H.264').likelyDirect },
     { effort: 'remux', direct: false }
@@ -103,10 +103,12 @@ test('titles of programs and archives get a note instead of the Firefox hint', (
 })
 
 test('content note from the file list', () => {
-  const v = { name: 'Movie.mkv', isVideo: true, isProgram: false }
-  const exe = { name: 'dir/Movie.1080p.exe', isVideo: false, isProgram: true }
-  assert.equal(contentWarning([exe]), 'Download only · no video files')
+  const v = { name: 'Movie.mkv', isVideo: true, isAudio: false, isProgram: false }
+  const song = { name: 'song.mp3', isVideo: false, isAudio: true, isProgram: false }
+  const exe = { name: 'dir/Movie.1080p.exe', isVideo: false, isAudio: false, isProgram: true }
+  assert.equal(contentWarning([exe]), 'Download only · no video or audio files')
   assert.equal(contentWarning([v, exe]), null)
+  assert.equal(contentWarning([song, exe]), null)
 })
 
 test('OpenContent releases count as H.264 with AAC', () => {
@@ -114,14 +116,24 @@ test('OpenContent releases count as H.264 with AAC', () => {
   assert.equal(badges('Movie.2020.1080p.BluRay.x265-OpenContent').badges.includes('HEVC'), true) // an explicit codec wins
 })
 
-test('audio, books and disk images remain downloadable without claiming browser video playback', () => {
+test('audio files follow videos, by path in number order', () => {
+  const names = ['notes.txt', 'CD2/01.flac', 'CD1/10.mp3', 'CD1/02.m4a', 'film.mkv', 'CD1/01.OGG', 'song.wma']
+  const files = listFiles({ name: 'Box', files: names.map(name => ({ name: name.split('/').pop()!, path: `Box/${name}`, length: 1000 })) })
+  assert.deepEqual(files.map(f => f.name), ['film.mkv', 'CD1/01.OGG', 'CD1/02.m4a', 'CD1/10.mp3', 'CD2/01.flac', 'notes.txt', 'song.wma'])
+  assert.deepEqual(files.map(f => [f.isVideo, f.isAudio]), [[true, false], [false, true], [false, true], [false, true], [false, true], [false, false], [false, false]])
+  for (const ext of ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wav']) {
+    assert.equal(listFiles({ name: 'A', files: [{ path: `A/a.${ext}`, name: `a.${ext}`, length: 1 }] })[0]?.isAudio, true, ext)
+  }
+})
+
+test('books and disk images remain downloadable without claiming browser playback', () => {
   const files = listFiles({
     name: 'Downloads',
-    files: ['song.flac', 'guide.pdf', 'linux.iso'].map(name => ({ name, path: `Downloads/${name}`, length: 1000 })),
+    files: ['song.wma', 'guide.pdf', 'linux.iso'].map(name => ({ name, path: `Downloads/${name}`, length: 1000 })),
   })
   assert.equal(files.length, 3)
-  assert.equal(files.some(f => f.isVideo), false)
-  assert.equal(contentWarning(files), 'Download only · no video files')
+  assert.equal(files.some(f => f.isVideo || f.isAudio), false)
+  assert.equal(contentWarning(files), 'Download only · no video or audio files')
   assert.equal(badges('linux.iso').warning, 'Download archive (.iso)')
   assert.equal(badges('linux.iso').likelyDirect, false)
 })
@@ -146,7 +158,7 @@ test('resolution: a stated line count wins over 4K or UHD, and 1440p and SD are 
 })
 
 test('format names the video, audio and container the title states', () => {
-  assert.deepEqual(badges('Show.2160p.HEVC.10bit.TrueHD.Atmos.mkv').format, { resolution: '2160p', video: 'hevc', tenBit: true, audio: ['truehd'], container: 'matroska' })
+  assert.deepEqual(badges('Show.2160p.HEVC.10bit.TrueHD.Atmos.mkv').format, { resolution: '2160p', video: 'hevc', tenBit: true, audio: ['truehd'], container: 'matroska', audioOnly: null })
   assert.equal(badges('Film.XviD.avi').format.video, 'other')
   assert.equal(badges('Film.VP9.webm').format.video, 'vp9')
   assert.equal(badges('Film.mp4').format.video, 'h264') // an MP4 that names no codec
@@ -177,4 +189,62 @@ test('playability follows the playback decision for what a name states', () => {
   assert.equal(on('Film.XviD.avi', full), 'no')
   assert.equal(on('Film.1080p', full), 'unknown')
   assert.equal(on('Film.x264.exe', full), 'unknown')
+})
+
+const AUDIO_RELEASES: ReadonlyArray<readonly [title: string, audioOnly: string, labels: string[]]> = [
+  ['Test Band - Album (2024) [FLAC]', 'flac', ['FLAC']],
+  ['Test Band - Album (2024) WEB FLAC 24bit', 'flac', ['FLAC']],
+  ['Test_Band_Album_24bit-96kHz_FLAC', 'flac', ['FLAC']],
+  ['Test Band - Album [FLAC + MP3]', 'flac', ['FLAC', 'MP3']],
+  ['Test Band - Album MP3 320', 'mp3', ['MP3']],
+  ['Artist - 1080 Degrees [MP3]', 'mp3', ['MP3']],
+  ['Isaac in Aachen - Songs [MP3]', 'mp3', ['MP3']],
+  ['Test Band - Album [AAC 256]', 'aac', ['AAC']],
+  ['Author - Book (Audiobook) M4B', 'aac', ['M4B']],
+  ['Test Band - Album [ALAC]', 'alac', ['ALAC']],
+  ['Test Band - Album ALAC m4a', 'alac', ['ALAC']],
+  ['Test Band - Album [Opus]', 'opus', ['Opus']],
+  ['Test Band - Album Opus 128kbps', 'opus', ['Opus']],
+  ['Test Band - Album (OGG Vorbis)', 'ogg', ['Ogg']],
+  ['Test Band - Album [OGG q8]', 'ogg', ['Ogg']],
+  ['01 - Song.opus', 'opus', ['Opus']],
+  ['Test Band - Album [FLAC] OpenContent', 'flac', ['FLAC']],
+]
+
+test('an audio release is badged with its file format and estimated as direct', () => {
+  for (const [title, audioOnly, labels] of AUDIO_RELEASES) {
+    const out = badges(title)
+    assert.equal(out.format.audioOnly, audioOnly, title)
+    assert.deepEqual(out.badges, labels, title)
+    assert.deepEqual([out.playbackEffort, out.likelyDirect, out.format.video], ['direct', true, null], title)
+  }
+})
+
+test('names about video, and formats no browser plays, are not audio releases', () => {
+  for (const title of [
+    'Film.1080p.BluRay.FLAC.x264', 'Concert 2019 1080p FLAC', 'Film 2024 DVDRip XviD MP3', 'Film.2024.HDTV.AAC', 'Film 2024 Dual Audio AAC ESubs',
+    'Show S02 Complete AAC', 'Show 3x04 MP3', 'Film.2024.AAC.mkv', 'Film BluRay Opus 5.1', 'Opus (2025)', 'Mr Hollands Opus 1995', 'Nanny Ogg Cookbook',
+    'Beethoven - Opus 131', 'Dogg Pound', 'Alacrity', 'Test Band - Album [WMA]', 'Test Band - Album [APE]', 'Album WavPack', 'Album DSD64',
+    'Test Band - Album FLAC.rar', 'MP3 Converter.exe',
+  ]) assert.equal(badges(title).format.audioOnly, null, title)
+})
+
+test('a film with FLAC or Opus audio is judged as before', () => {
+  const film = badges('Film.1080p.BluRay.FLAC.x264')
+  assert.deepEqual([film.badges, film.playbackEffort, film.likelyDirect], [['1080p', 'H.264', 'BluRay'], 'direct', true])
+  const concert = badges('Concert 2019 1080p FLAC')
+  assert.deepEqual([concert.badges, concert.playbackEffort, concert.likelyDirect], [['1080p'], null, false])
+})
+
+test('an audio release plays as it is or not at all', () => {
+  const none = { caps: {}, serverConversion: true, transcoding: true }
+  const all = { ...none, caps: { ogg: true, alac: true } }
+  const outcome = (title: string, device: typeof none) => playability(badges(title).format, device).outcome
+  for (const title of ['A [FLAC]', 'A [MP3]', 'A [AAC]', 'A M4B']) assert.equal(outcome(title, none), 'yes', title)
+  for (const title of ['A [Opus]', 'A [OGG]', 'A [ALAC]']) {
+    assert.equal(outcome(title, none), 'no', title)
+    assert.equal(outcome(title, all), 'yes', title)
+  }
+  assert.equal(outcome('A [WMA]', all), 'unknown')
+  assert.equal(playability(badges('A [FLAC]').format, all, 'Download only').outcome, 'unknown')
 })

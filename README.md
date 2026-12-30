@@ -1,6 +1,6 @@
 # magplay
 
-Paste a magnet link or info hash, or search by name, and play a video from the torrent, either in the browser or in an external player such as VLC, IINA or Infuse. One small Node.js service, meant for a home server, homelab box or desktop computer on a private network. It has no login.
+Paste a magnet link or info hash, or search by name, and play video, music or audiobooks from the torrent, either in the browser or in an external player such as VLC, IINA or Infuse. One small Node.js service, meant for a home server, homelab box or desktop computer on a private network. It has no login.
 
 Searching needs no other software: magplay has a built-in index that finds torrents by itself. It is off until you turn it on and takes days to fill. You can also connect indexers such as Prowlarr, Jackett or BitMagnet, instead of it or alongside it.
 
@@ -92,11 +92,13 @@ You don't need to open any ports on your router. Forwarding the torrent port (`6
   streamed.
 - Plays in the browser (direct / browser remux / remux / transcode) or hands
   a `/raw` link to an external player that decodes everything on the client.
+- Plays albums and audiobooks track by track, with covers and tags from the
+  torrent, media keys and lock-screen controls.
 - Runs without ffmpeg (the `magplay-core` image) on small hosts such as a
   router's container host: the browser repackages MKV and converts AC3/DTS
   audio itself.
 - Downloads individual files or whole torrents as a tar archive, with resume.
-- Resumes videos on any device and keeps a **Continue watching** list for each
+- Resumes videos and audiobooks on any device and keeps a **Continue** list for each
   [user](docs/users.md). Users have no passwords.
 - Keeps a cache with LRU eviction; torrents in use are never evicted.
 - No login by design; only expose on a private network (WireGuard).
@@ -172,12 +174,15 @@ a prerelease (such as `vX.Y.Z-rc.1`) gets only its exact version. Every push to
 Each page has its own URL, so Back, reload, bookmarks and new tabs all work.
 
 - **Search** (`/?q=…`). Paste a magnet link or info hash to look up that torrent directly, without a configured indexer, or enter text to search every source. Filter the results by category, playback on this device, quality and size, and sort them. Each source returns at most 100 results.
-- **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For torrents with videos, one **Play** button (or **Resume**, to continue where you left off), plus per-file rows that show what you have watched.
+- **Torrent** (`/t/<infohash>`). Opens straight away and counts the seconds while magplay finds peers and the file list (up to `METADATA_TIMEOUT_S`). For torrents with video or audio, one **Play** button (or **Resume**, to continue where you left off), plus per-file rows that show what you have watched.
 - **Player** (`/play/<infohash>/<file>`). Messages appear on the video; Audio,
   subtitles and **Next** are in the controls; **Open in** (external players),
   **Stats** (live download, conversion and buffer) and **Details** (the file)
   sit below. At the end of a video the next starts after 10 s unless you
   cancel.
+- **Audio** (`/listen/<infohash>/<file>`). The cover, title, artist and album over
+  the player's controls, with the track list below. The next track starts by
+  itself.
 
 During a playback wait the video says what is holding it up, along **Download →
 Convert → Browser**, with the measurement behind that and **Details**.
@@ -379,14 +384,16 @@ magplay has unloaded after `IDLE_TORRENT_MIN` shows as not active.
 
 Torrents whose title names a program or an archive (`.exe`, `.rar`…) get a
 neutral download note instead of "plays in browser". Once magplay has opened a
-torrent and found no video, later searches label it "Download only · no video
-files". Audio, books, disk images and other non-video files remain
-downloadable; browser audio-only playback is not implemented.
+torrent and found nothing to play, later searches label it "Download only · no
+video or audio files". Books, disk images and other files remain downloadable.
 
 ## Known limits
 
 - **No video transcoding by default.** The ARM CPU can't re-encode 1080p in
   real time. Use an external player for HEVC/10-bit in Firefox.
+- **Audio files aren't converted.** MP3, AAC, M4A/M4B, FLAC and WAV play in every
+  browser; Ogg, Opus and Apple Lossless depend on the browser. WMA, WavPack,
+  AIFF and APE can only be downloaded.
 - **Files without a keyframe index** (MPEG-TS, AVI, MKV without cues, fragmented MP4) play from a playlist that grows from the start in remux mode, so they can be seeked only as far as conversion has reached.
 - **Segment joins:** where two conversions of the same file meet, audio can overlap by up to one AAC frame (about 21 ms).
 - **Embedded subtitles in direct mode** (rare: MP4 with `mov_text`) require

@@ -122,7 +122,7 @@ test('HTTP server serves pages and modules, rejects bad routes and remains healt
   assert.equal(rules.headers.get('content-type'), 'application/speculationrules+json')
   assert.equal(rules.headers.get('x-content-type-options'), 'nosniff')
   const listed = (await rules.json() as { prefetch: Array<{ where: { or: Array<{ href_matches: string }> } }> }).prefetch.flatMap(rule => rule.where.or.map(match => match.href_matches))
-  assert.deepEqual(listed, ['/', '/explore', '/settings', '/title/*', '/t/*', '/play/*'], 'only the page routes are prefetched')
+  assert.deepEqual(listed, ['/', '/explore', '/settings', '/title/*', '/t/*', '/play/*', '/listen/*'], 'only the page routes are prefetched')
   const missing = await fetch(`${origin}/api/explore`)
   assert.equal(missing.headers.get('x-content-type-options'), 'nosniff', 'errors carry the security headers')
   assert.equal(missing.headers.get('content-security-policy'), null, 'the page policy is for HTML only')

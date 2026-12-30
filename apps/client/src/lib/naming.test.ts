@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { audioFormat, containerLabel, languageFromName, languageName, pickByLanguage, releaseName, sameLanguage } from './naming.ts'
+import { audioFormat, containerLabel, languageFromName, languageName, pickByLanguage, releaseName, sameLanguage, trackName } from './naming.ts'
 
 test('human language names and audio formats', () => {
   assert.equal(languageName('eng'), 'English')
@@ -48,4 +48,9 @@ test('containers read as one name', () => {
   assert.equal(containerLabel('mpegts'), 'MPEG-TS')
   assert.equal(containerLabel('nut'), 'NUT')
   assert.equal(containerLabel(null), '')
+})
+
+test('a track is named by its file, without the folder and extension', () => {
+  assert.equal(trackName({ name: 'CD1/01 - Song_Name.mp3' }), '01 - Song Name')
+  assert.equal(trackName({ name: 'Intro' }), 'Intro')
 })

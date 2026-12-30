@@ -1,0 +1,53 @@
+/* The audio page. It shares the player's band, chrome, seek bar and wait panel (player.css, player-wait.css); here the
+   stage is as tall as its cover and tags instead of a video, and the chrome never fades. */
+#stage.listen { width: min(100%, 1200px); grid-template: auto auto / minmax(0, 1fr); }
+#stage.listen > :is(.nowplaying, #overlay, .resumed, .keysheet) { grid-area: 1 / 1; }
+/* Above Start over, so an open menu isn't printed under it */
+#stage.listen > .chrome { grid-area: 2 / 1; z-index: 6; padding-top: 0; background: none; }
+#stage.listen #overlay { padding-bottom: 0; }
+/* A track change is over in a moment: its brief wait would only print over the tags */
+#stage.listen #playback-status.brief { visibility: hidden; }
+/* Unlike a black frame, the tags would show through the wait card; and an error's title may take two lines */
+#stage.listen #playback-status .playback-reason { background: #292524; }
+#stage.listen #playback-status[data-reason="error"] h2 { flex: none; white-space: normal; }
+
+/* Without a cover: the tags alone, low and on the left like a title card. The top is left free for Start over */
+.nowplaying { display: flex; align-items: flex-end; gap: var(--space-5); min-width: 0; min-height: 13rem; padding: 56px var(--space-4) var(--space-4); }
+.nowplaying .cover { flex: none; width: min(14rem, 45dvh); aspect-ratio: 1; object-fit: contain; border-radius: var(--radius); }
+.np-text { min-width: 0; overflow-wrap: anywhere; }
+.np-text p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.np-text p:empty { display: none; }
+.np-title { font-size: 1.75rem; line-height: 1.25; font-weight: 650; }
+.np-artist { margin-top: var(--space-1) !important; font-size: 1.0625rem; }
+.np-album { color: var(--ov-muted); font-size: 0.875rem; }
+.nowplaying:has(> .cover:not([hidden])) { padding-top: var(--space-4); }
+
+#stage.listen .controls .break { display: none; }
+#stage.listen .controls .time { display: block; }
+/* Narrow: the cover over centred tags, and the transport gets a row of its own so nothing has to go */
+@media (max-width: 599.98px) {
+  #stage.listen { --controls-h: 106px; }
+  .nowplaying { flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--space-3); min-height: 12rem; text-align: center; }
+  .nowplaying .cover { width: min(60%, 14rem, 45dvh); }
+  .nowplaying:has(> .cover:not([hidden])) { padding-top: 56px; }
+  .np-title { font-size: 1.375rem; }
+  .np-artist { font-size: 0.9375rem; }
+  /* The wait card is as wide as the band here, and the end of the tags would show below it */
+  #stage.listen.has-playback-wait .np-text { visibility: hidden; }
+  #stage.listen .controls { flex-wrap: wrap; justify-content: center; }
+  #stage.listen .controls .break { display: block; flex-basis: 100%; }
+  #stage.listen .controls > :is(#previous, #back10, #playpause, #fwd10, #next) { margin-inline: 4px; }
+}
+
+/* Track list */
+.tracks h2 { margin: var(--space-3) 0 var(--space-2); font-size: 0.9375rem; font-weight: 600; color: var(--muted); }
+.tracks h3 { margin: var(--space-3) 0 var(--space-1); font-size: 0.8125rem; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.tracks ul { list-style: none; margin: 0 0 var(--space-2); padding: 0; }
+.tracks li { border-top: 1px solid var(--line); }
+.tracks li a { display: flex; align-items: center; gap: var(--space-2); min-height: var(--target); padding: var(--space-1) var(--space-2) var(--space-1) 0; color: var(--fg); }
+.tracks li a:hover { background: var(--hover); text-decoration: none; }
+.tracks .mark { flex: none; display: grid; place-items: center; width: 28px; color: var(--accent); }
+.tracks .mark .icon { width: 18px; height: 18px; }
+.tracks .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tracks .size { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.tracks a[aria-current] .name { font-weight: 650; color: var(--accent); }

@@ -15,12 +15,18 @@ const LABELS = {
   transcode: ['likely transcode', 'Judging by the name, the server re-encodes the video to play it here.'],
   no: ['can’t play here', 'Judging by the name, this browser and server can’t play it. Open it in an external player.'],
 } as const
+const AUDIO_TITLES: Partial<Record<keyof typeof LABELS, string>> = {
+  direct: 'Judging by the name, this browser plays it.',
+  no: 'Judging by the name, this browser can’t play this audio format. Open it in an external player.',
+}
 
 function paint (badge: HTMLElement, r: Estimated): void {
   const result = estimate(r)
   badge.hidden = result.outcome === 'unknown'
   if (result.outcome === 'unknown') return
-  const [text, title] = LABELS[result.outcome === 'yes' ? result.how : 'no']
+  const how = result.outcome === 'yes' ? result.how : 'no'
+  const [text, videoTitle] = LABELS[how]
+  const title = (r.format?.audioOnly && AUDIO_TITLES[how]) || videoTitle
   badge.textContent = text
   badge.title = title
   badge.className = `badge${result.outcome === 'yes' ? ' good' : ''}`

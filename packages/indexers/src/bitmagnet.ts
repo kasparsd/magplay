@@ -229,9 +229,11 @@ export function groupTitles (items: BitmagnetItem[], showAdult = false): Explore
 export function toTile (title: ExploreTitleInfo, releases: ExploreRelease[]): ExploreTitle | null {
   const seeders = (r: ExploreRelease): number => r.seeders ?? 0
   const [top] = [...releases].sort((a, b) => seeders(b) - seeders(a))
-  const [best] = [...releases].sort((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || seeders(b) - seeders(a))
+  // A soundtrack matched to the film is no release of it to play
+  const videos = releases.filter(r => !r.format.audioOnly)
+  const [best = top] = [...videos].sort((a, b) => playbackRank(a.playbackEffort) - playbackRank(b.playbackEffort) || seeders(b) - seeders(a))
   // These may not be all of its releases, so there's no release count: the title page has the full list
-  return top && best ? { ...title, seeders: top.seeders, playable: releases.some(r => r.playbackEffort === 'direct' || r.playbackEffort === 'remux'), best: best.infoHash } : null
+  return top && best ? { ...title, seeders: top.seeders, playable: videos.some(r => r.playbackEffort === 'direct' || r.playbackEffort === 'remux'), best: best.infoHash } : null
 }
 
 /** Values within one list widen the result: any of those genres, years or resolutions. */

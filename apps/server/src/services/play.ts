@@ -4,7 +4,7 @@ import type { Logger, Metrics, OperationContext } from '@magplay/observability'
 // Playback: probe → decide → a direct or browser-remux /raw URL, or an HLS session for the player's tab whose playlist
 // covers the whole file (segments cut on the keyframes from the file's index when the video is copied).
 import { decide } from '@magplay/playback'
-import type { MediaTools, PlaybackPolicy } from '@magplay/playback'
+import type { MediaTools, Picture, PlaybackPolicy } from '@magplay/playback'
 import type { TorrentEngine } from '@magplay/torrent-engine'
 import type { PlaybackDecision, PlaybackPreparation, PlayRequest, ProbeResult } from '@magplay/api-contract'
 import { HttpError } from '../http/errors.ts'
@@ -27,6 +27,8 @@ export interface Play {
   /** GET /api/probe: the file's tracks and the torrent's external subtitle files. */
   probe: (ih: string, idx: number, context?: OperationContext) => Promise<ProbeResult>
   preparation: (ih: string, idx: number) => PlaybackPreparation | null
+  /** GET /art: the picture embedded in the file, or null. */
+  art: (ih: string, idx: number, context?: OperationContext) => Promise<Picture | null>
 }
 
 /** Tags the reads that inspect a file before a playback mode is chosen; their results are shared between players. */
@@ -126,7 +128,7 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
         // Non-faststart MP4s can't begin decoding until their trailing `moov` atom arrives, which on a
         // torrent may mean waiting for the whole file. Remux instead so playback starts from the head.
         // (The browser's demuxer has the same need for the index, so without ffmpeg the file stays direct.)
-        if (decision.mode === 'direct' && !info.isWebm && /mp4|mov/.test(info.container) && policy().serverConversion) {
+        if (decision.mode === 'direct' && info.video && !info.isWebm && /mp4|mov/.test(info.container) && policy().serverConversion) {
           const fast = await isFaststart(file, AbortSignal.timeout(FASTSTART_TIMEOUT_MS))
           if (!fast) {
             decision = { mode: 'remux' as const, reason: 'MP4 index is at the end of the file; remuxing so playback can start before the file is fully downloaded' }
@@ -184,6 +186,10 @@ export function createPlay ({ engine, media, tabs, policy, input, logger = noopL
         metrics.playback(mode, result, durationMs / 1000)
         log.info(result === 'success' ? mode === 'direct' ? 'playback.ready' : 'playback.prepared' : 'playback.completed', { mode, outcome: result, durationMs, sessionId })
       }
+    },
+    async art (ih, idx, context) {
+      await engine.file(ih, idx, context)
+      return media.picture(input(ih, idx, PROBE_TAG), context)
     },
     async probe (ih, idx, context) {
       const log = (context?.logger ?? logger).child({ component: 'probe', operationId: randomUUID(), torrentId: ih, fileIndex: idx })

@@ -66,13 +66,13 @@ test('recently opened items can be removed on every device, and the empty home p
   await other.close()
 })
 
-test('Continue watching plays in one tap; removing and clearing happen at once, with Undo', async ({ page, app }) => {
+test('Continue plays in one tap; removing and clearing happen at once, with Undo', async ({ page, app }) => {
   const idx = app.files['Playback.S01E01.mp4']
   await page.request.get(`${app.origin}/api/torrents/${app.ih}`) // used again, so listed
   await page.request.put(`${app.origin}/api/progress/${app.ih}/${idx}`, { data: { position: 25, duration: 90, completed: false } })
   await page.goto(app.origin)
   const row = page.locator('#recent li')
-  const watching = page.getByRole('heading', { name: 'Continue watching' })
+  const watching = page.getByRole('heading', { name: 'Continue', exact: true })
   const undo = page.getByRole('button', { name: 'Undo' }).last()
   await expect(watching).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Recently opened' })).toHaveCount(0)
@@ -84,7 +84,7 @@ test('Continue watching plays in one tap; removing and clearing happen at once, 
   await undo.click()
   await expect(watching).toBeVisible()
 
-  await page.getByRole('button', { name: 'Clear all: Continue watching' }).click()
+  await page.getByRole('button', { name: 'Clear all: Continue' }).click()
   await expect(row).toHaveCount(0)
   await page.reload()
   await expect(page.locator('#recent')).toContainText('Search every configured source')
