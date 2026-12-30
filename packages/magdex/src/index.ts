@@ -3,10 +3,12 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { banned, classify, refine } from './classify.ts'
 import { startCrawler } from './crawler.ts'
-import type { CrawlerStats } from './crawler.ts'
+import type { CrawlerOptions, CrawlerStats, Testing } from './crawler.ts'
 import { importFiles, importTsv } from './import.ts'
 import { IMDB_URL } from 'title-matcher'
 import { openIndex } from './index-client.ts'
+import { mergeInto, openSource } from './merge.ts'
+import type { MergeResult } from './merge.ts'
 import { Store } from './store.ts'
 import { now } from './types.ts'
 import { contentsOf, searchable } from './text.ts'
@@ -15,6 +17,7 @@ import type { TitleStatus, TitleUpdater } from './title-updater.ts'
 import type { BrowseQuery, Found, Hash, NewTorrent, SearchPage, SearchQuery, Title, TitleCounts, TitleFilter, TitlePage, Torrent } from './types.ts'
 import { createWriter } from './writer.ts'
 
+export type { MergeResult } from './merge.ts'
 export type { TitleStatus } from './title-updater.ts'
 export type { BrowseQuery, Contents, Hash, SearchPage, SearchQuery, Swarm, Title, TitleCounts, TitleFilter, TitlePage, Torrent } from './types.ts'
 
@@ -25,8 +28,14 @@ export interface MagdexOptions {
   cacheMb?: number
   /** False only answers searches. */
   crawl?: boolean
+  /** Peers asked for a torrent's metadata at once, each at another IP address. The crawler's other limits follow it. */
+  connections?: number
+  /** UDP queries; 2.5 for each connection unless given. */
   packetsPerSecond?: number
-  /** Finds are saved together this often. Longer writes less to the disk; they can't be searched until then, and a crash loses them. */
+  /** For filling an index fast: saves 2,000 torrents or 5 minutes of them at once, unless `saveIntervalS` is given, and counts none again on
+   * its own. */
+  bulk?: boolean
+  /** Finds are saved together this often; 60 by default. Longer writes less to the disk; they can't be searched until then, and a crash loses them. */
   saveIntervalS?: number
   /** Fetches the films and series of IMDb's files again after this many days, for `browse` and the others; 0, the default,
    * never does. They are for personal, non-commercial use. */
@@ -37,8 +46,9 @@ export interface MagdexOptions {
 
 export interface MagdexStatus {
   torrents: number
-  /** Null when not crawling. `blocked`: torrents refused by the safety filter. */
-  crawler: (CrawlerStats & { blocked: number }) | null
+  /** Null when not crawling. `added`: torrents saved that the index didn't have; those that wait to be saved aren't in it yet.
+   * `blocked`: torrents refused by the safety filter. */
+  crawler: (CrawlerStats & { added: number, blocked: number }) | null
   /** Null while titles aren't fetched. */
   titles: TitleStatus | null
 }
@@ -55,7 +65,7 @@ export interface Magdex {
   search: (q: SearchQuery) => Promise<SearchPage>
   get: (hash: Hash) => Promise<Torrent | null>
   status: () => Promise<MagdexStatus>
-  /** Cheap enough to ask every second. */
+  /** Cheap enough to ask every second. After `close()` it has the final counts. */
   activity: () => MagdexActivity
   /** Whether any torrent is known to be a film or series, so there is something to browse. */
   hasTitles: () => Promise<boolean>
@@ -118,24 +128,52 @@ export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<Magd
   }
 }
 
+/**
+ * Adds another index, the file at `source`, to this one, which nothing else may have open. `source` is only read. Blocks. `onProgress` gets
+ * the torrents read so far; the first with file names that are new here takes a while.
+ */
+export async function mergeIndex ({ dataDir, cacheMb = 16 }: Pick<MagdexOptions, 'dataDir' | 'cacheMb'>, source: string, onProgress?: (read: number, total: number) => void): Promise<MergeResult> {
+  // First, so that a refused merge creates nothing.
+  const from = openSource(source, path.join(dataDir, 'index.db'), cacheMb)
+  try {
+    const store = new Store(indexFile(dataDir), cacheMb)
+    try {
+      return await mergeInto(store, from, onProgress)
+    } finally {
+      store.close()
+    }
+  } finally {
+    from.close()
+  }
+}
+
 /** Seconds after which a torrent that is seen again is counted again. */
 const RECOUNT_AFTER = 30 * 24 * 3600
+/** Torrents saved at once with `bulk`. */
+const BULK_BATCH = 2000
 
-export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, saveIntervalS = 60, titlesEveryDays = 0, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
+/** The second argument is for tests only, which crawl fake nodes. */
+export async function openMagdex (
+  { dataDir, cacheMb = 8, crawl = true, connections = 60, packetsPerSecond, bulk = false, saveIntervalS = bulk ? 300 : 60, titlesEveryDays = 0, titlesUrl = IMDB_URL }: MagdexOptions,
+  { bootstrap, ...testing }: Testing & Pick<CrawlerOptions, 'bootstrap'> = {}
+): Promise<Magdex> {
   const index = await openIndex(indexFile(dataDir), cacheMb)
-  const writer = createWriter(index, saveIntervalS * 1000)
+  if (bulk) await index.bulk()
+  const writer = createWriter(index, saveIntervalS * 1000, bulk ? BULK_BATCH : undefined)
   let blocked = 0
   const crawler = crawl
     ? startCrawler({
+      connections,
       packetsPerSecond,
+      bootstrap,
       unknown: async hashes => await index.unknown(hashes),
-      stalest: async hashes => await index.stalest(hashes, now() - RECOUNT_AFTER),
+      stalest: bulk ? undefined : async hashes => await index.stalest(hashes, now() - RECOUNT_AFTER),
       async found (item) {
         if (item.type === 'counts') await writer.add({ hash: item.hash, swarm: item.swarm })
         else if (banned(item.name, item.files)) blocked++
         else await writer.add(toTorrent(item))
       },
-    })
+    }, testing)
     : null
 
   let everyDays = 0
@@ -156,7 +194,7 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
   const failed = Promise.race([index.failed, writer.failed, crawlerFailed])
   failed.catch(() => {}) // It may fail before anyone listens
 
-  const crawled = (): MagdexStatus['crawler'] => crawler && { ...crawler.stats, blocked }
+  const crawled = (): MagdexStatus['crawler'] => crawler && { ...crawler.stats, added: writer.added(), blocked }
 
   return {
     search: async q => await index.search(q),

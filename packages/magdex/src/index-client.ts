@@ -16,7 +16,8 @@ export interface IndexClient extends Calls {
 
 // Under 100k inserts, count updates and searches, young generations of 1 to 48 MB and old generations from 12 MB up
 // differ by under 15 MB of peak RSS and 15% in time. These keep a heap from growing on a roomy machine; the old one is
-// a ceiling, well above what the worker was seen to need, not a reservation.
+// a ceiling, well above what the worker was seen to need, not a reservation. A batch of 2,000 torrents with 128 long file
+// names each, far more than they have, took 47 MB. The writer limits how much text a batch holds.
 const resourceLimits = { maxYoungGenerationSizeMb: 6, maxOldGenerationSizeMb: 64 }
 
 /** Promise.withResolvers, which the configured TypeScript library lacks. */
@@ -101,6 +102,7 @@ export async function openIndex (path: string, cacheMb: number): Promise<IndexCl
     addTitles: method('addTitles'),
     titlesFetched: method('titlesFetched'),
     linkTitles: method('linkTitles'),
+    bulk: method('bulk'),
     failed: failed.promise,
     close: async () => await (closing ??= shutDown()),
   }

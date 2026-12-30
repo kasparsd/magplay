@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { bytes, get, parse } from './bencode.ts'
-import { addressOf, compareDistance, estimate, isPublic, isUsable, Hosts, nearness, queryEncoder, Recent, startCrawler } from './crawler.ts'
+import { addressOf, compareDistance, estimate, isPublic, isUsable, Hosts, limitsOf, nearness, queryEncoder, Recent, startCrawler } from './crawler.ts'
 import type { CrawlerOptions, Testing } from './crawler.ts'
 import { encode } from './bencode.ts'
 import { bloomInsert, fakeNode, fakePeer, sampleInfo, sha1 } from './crawler-test-helpers.ts'
@@ -112,11 +112,35 @@ test('gives up on silent nodes', async t => {
 })
 
 test('Recent is bounded and expires', () => {
-  const recent = new Recent<number>(2)
+  const recent = new Recent(2)
   recent.add(1, 0)
   assert.equal(recent.has(1), false)
   for (const key of [2, 3, 4, 5]) recent.add(key, 600)
   assert.deepEqual([recent.size, recent.has(3), recent.has(4), recent.has(5)], [2, false, true, true])
+})
+
+test('Recent holds exactly the newest keys, however they collide', () => {
+  const cap = 500
+  const recent = new Recent(cap)
+  const added: number[] = []
+  // Neighbours and repeats, positive and negative
+  for (let i = 0; i < 20_000; i++) {
+    const key = i % 3 ? randomBytes(4).readInt32LE() : i - 10_000
+    recent.add(key, 600)
+    if (!added.slice(-cap).includes(key)) added.push(key)
+  }
+  assert.equal(recent.size, cap)
+  assert.ok(added.slice(-cap).every(key => recent.has(key)))
+  assert.ok(!added.slice(0, -cap).some(key => recent.has(key) && !added.slice(-cap).includes(key)))
+})
+
+test('limits follow the connections, and never fall below those for 60', () => {
+  const today = { packetsPerSecond: 150, lookups: 40, sampling: 16, hashQueue: 200, connectQueue: 200, askedNodes: 30_000, triedHashes: 100_000 }
+  assert.deepEqual(limitsOf(60), today)
+  assert.deepEqual(limitsOf(600), { packetsPerSecond: 1500, lookups: 400, sampling: 160, hashQueue: 2000, connectQueue: 2000, askedNodes: 300_000, triedHashes: 1_000_000 })
+  assert.deepEqual(limitsOf(6), { ...today, packetsPerSecond: 15 })
+  const { lookups, sampling } = limitsOf(2000)
+  assert.ok(lookups + 3 * Math.ceil(lookups / 2) + sampling < 4096, 'more queries in flight than fit, and they are dropped')
 })
 
 test('an address is free again only after its connection and a rest', () => {
@@ -126,6 +150,8 @@ test('an address is free again only after its connection and a rest', () => {
   assert.deepEqual([hosts.isFree(samePlace), hosts.isFree(other)], [false, true])
   hosts.release(first)
   assert.equal(hosts.isFree(samePlace), false)
+  assert.ok(hosts.freeFrom(samePlace) > performance.now() + 590_000)
+  assert.equal(hosts.freeFrom(other), 0)
   const restless = new Hosts(0)
   restless.take(first)
   restless.release(first)
@@ -150,6 +176,20 @@ test('peers at one address are asked one at a time, and none is lost', async t =
   const { found } = await crawl(t, {}, 'good', { samples: infos.map(sha1), peerPort: peer.port })
   await until(() => found.length === 3, 'a torrent was dropped')
   assert.deepEqual([peer.accepted, peer.most], [3, 1])
+})
+
+test('many connections are still one at a time to each address', async t => {
+  const infos = Array.from({ length: 40 }, (_, i) => sampleInfo(`Sample ${i}`))
+  const first = await fakePeer(t, 'good', infos)
+  // Another port at the same address
+  const second = await fakePeer(t, 'good', infos)
+  let most = 0
+  const watch = setInterval(() => { most = Math.max(most, first.open.size + second.open.size) }, 0)
+  t.after(() => clearInterval(watch))
+  const { found } = await crawl(t, { connections: 2000 }, 'good', { samples: infos.map(sha1), peerPort: first.port, otherPorts: [second.port] }, infos[0], { ...TESTING, hostRest: 0.02 })
+  await until(() => found.length === 40, 'a torrent was dropped')
+  assert.deepEqual([first.most, second.most, most], [1, 1, 1])
+  assert.equal(first.accepted + second.accepted, 40)
 })
 
 test('waits for an address that rests', async t => {

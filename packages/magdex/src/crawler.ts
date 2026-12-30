@@ -18,16 +18,16 @@ import { isHash } from './types.ts'
 import type { Count, Found, Hash } from './types.ts'
 
 const MAX_DATAGRAM = 16 << 10
+/** Never reached: whatever the packet rate, 2,000 connections have at most 3,868 queries in flight (lookups, counts and sampling). */
 const MAX_PENDING = 4096
+/** Every node asked names up to eight more, so this fills up at any number of connections, and what doesn't fit isn't missed. */
 const NODE_QUEUE = 4096
+/** How near a count starts to its hash depends on how many there are, not on how many counts run. Each count reads them all. */
 const SEED_NODES = 4096
-const ASKED_NODES = 30_000
-const TRIED_HASHES = 100_000
 const TRIED_FOR = 4 * 3600
 /** Seconds that a node that didn't answer, or has no `sample_infohashes`, is left alone. */
 const DULL_NODE = 600
-const SAMPLING = 16
-const HASH_QUEUE = 200
+/** Filled by what people search for, not by the crawler. */
 const REFRESH_QUEUE = 1000
 /**
  * Every so often one of the indexed torrents that nodes listed since is counted again. What limits this is the disk: a new count
@@ -52,8 +52,6 @@ const PEERS_PER_TORRENT = 24
 const PARALLEL_PEERS = 6
 /** Seconds between two connections to one IP address. A seedbox is a peer of many torrents. */
 const HOST_REST = 5
-/** Torrents waiting for a connection or using one. When it is full, no more peers are asked for. */
-const CONNECT_QUEUE = 200
 /**
  * Peers at one IP address that may wait in line. Each takes a turn of a few seconds, so all of them get one within about a
  * minute, and one address, real or made up by a node, can't fill the line.
@@ -69,17 +67,44 @@ const BOOTSTRAP = [
   'dht.libtorrent.org:25401',
 ]
 
+/** The connections that the limits below were chosen for. */
+const CONNECTIONS = 60
+
+/**
+ * The limits that keep this many connections busy. They grow with the connections and never shrink: with fewer than 60, the packet rate
+ * and the queues that fill up slow the rest down. The limits for each IP address aren't here, because more connections must never mean
+ * more for one of them.
+ */
+export function limitsOf (connections: number) {
+  const scaled = (limit: number): number => Math.round(limit * Math.max(connections / CONNECTIONS, 1))
+  return {
+    packetsPerSecond: 2.5 * connections,
+    lookups: scaled(40),
+    /** Nodes asked for hashes at once. */
+    sampling: scaled(16),
+    /** Hashes waiting for a lookup. */
+    hashQueue: scaled(200),
+    /** Torrents waiting for a connection or using one. When it is full, no more peers are asked for. */
+    connectQueue: scaled(200),
+    /** Both are filled as fast as the crawler goes, so they grow with it to remember for as long. */
+    askedNodes: scaled(30_000),
+    triedHashes: scaled(100_000),
+  }
+}
+
 export interface CrawlerOptions {
   /** 0 = any. */
   port?: number
-  packetsPerSecond?: number
+  /** 2.5 for each connection unless given. */
+  packetsPerSecond?: number | undefined
   lookups?: number
+  /** To different addresses. The other limits follow it. */
   connections?: number
-  bootstrap?: string[]
+  bootstrap?: string[] | undefined
   /** The hashes that are not indexed yet. */
   unknown: (hashes: Hash[]) => Promise<Hash[]>
   /** Of these indexed torrents, the one to count again, with the seeders it has now. Without it none are. */
-  stalest?: (hashes: Hash[]) => Promise<{ hash: Hash, seeders: number | null } | null>
+  stalest?: ((hashes: Hash[]) => Promise<{ hash: Hash, seeders: number | null } | null>) | undefined
   /** Awaited before the crawler's slot is freed, so a slow writer slows the crawler down. */
   found: (item: Found) => Promise<void>
 }
@@ -129,8 +154,12 @@ export interface Testing extends Timeouts {
 }
 
 const latin1 = (data: Buffer): string => data.toString('latin1')
-/** 32 bits stand for a hash that was tried: a fraction of the memory of the string, and a false match is one in 40,000 at worst. */
+/**
+ * 32 bits stand for a hash that was tried, or a node that was asked: a fraction of the memory. A false match only skips one, and is one
+ * in 40,000 at 60 connections and one in 1,300 at 2,000.
+ */
 const triedKey = (hash: string): number => parseInt(hash.slice(0, 8), 16) | 0
+const nodeKey = (address: number): number => Math.imul(Math.floor(address / 65536), 0x9E3779B1) ^ (address % 65536)
 const host = (address: number): string => {
   const ip = Math.floor(address / 65536)
   return `${ip >>> 24}.${(ip >>> 16) & 255}.${(ip >>> 8) & 255}.${ip & 255}`
@@ -155,38 +184,78 @@ export function isUsable (address: number, loopback = false): boolean {
   return address % 65536 !== 0 && (isPublic(address) || (loopback && host(address).startsWith('127.')))
 }
 
-/** A set whose entries expire, holding at most `cap`; the oldest are forgotten first. */
-export class Recent<K> {
-  readonly #until = new Map<K, number>()
-  readonly #order: K[] = []
-  readonly #cap: number
+/**
+ * A set of 32-bit integers whose entries expire, holding at most `cap`; the oldest are forgotten first. A Map takes 70 to 125 bytes an
+ * entry, on the heap, where the million that 600 connections need don't fit in 96 MB. This takes 14 to 20, outside it.
+ */
+export class Recent {
+  /** By age, as a ring. */
+  readonly #keys: Int32Array
+  readonly #until: Int32Array
+  /** A hash table with linear probing: where a key is in the ring, plus one; 0 is empty. */
+  readonly #table: Int32Array
+  readonly #shift: number
+  /** Random, so that nobody can make up keys that share a place. */
+  readonly #factor = randomInt(2 ** 31) * 2 + 1
   #oldest = 0
+  #size = 0
 
   constructor (cap: number) {
-    this.#cap = cap
+    const bits = Math.ceil(Math.log2(cap * 1.5))
+    this.#keys = new Int32Array(cap)
+    this.#until = new Int32Array(cap)
+    this.#table = new Int32Array(2 ** bits)
+    this.#shift = 32 - bits
   }
 
   get size (): number {
-    return this.#until.size
+    return this.#size
   }
 
-  has (key: K): boolean {
-    const until = this.#until.get(key)
-    return until !== undefined && until > performance.now() / 1000
+  has (key: number): boolean {
+    const entry = this.#table[this.#find(key)]!
+    return entry !== 0 && this.#until[entry - 1]! > performance.now() / 1000
   }
 
-  add (key: K, seconds: number): void {
-    if (!this.#until.has(key)) {
-      if (this.#order.length < this.#cap) {
-        this.#order.push(key)
+  add (key: number, seconds: number): void {
+    let at = this.#find(key)
+    if (!this.#table[at]) {
+      let entry = this.#size
+      if (entry < this.#keys.length) {
+        this.#size++
       } else {
-        this.#until.delete(this.#order[this.#oldest]!)
-        this.#order[this.#oldest] = key
-        this.#oldest = (this.#oldest + 1) % this.#cap
+        entry = this.#oldest
+        this.#oldest = (entry + 1) % this.#keys.length
+        this.#forget(this.#keys[entry]!)
+        at = this.#find(key)
       }
+      this.#keys[entry] = key
+      this.#table[at] = entry + 1
     }
-    // Whole seconds are small integers, which the map holds without a heap number each.
-    this.#until.set(key, Math.floor(performance.now() / 1000) + seconds)
+    this.#until[this.#table[at]! - 1] = Math.floor(performance.now() / 1000) + seconds
+  }
+
+  #home (key: number): number {
+    return Math.imul(key, this.#factor) >>> this.#shift
+  }
+
+  /** Where the key is in the table, or the empty place where it belongs. */
+  #find (key: number): number {
+    let at = this.#home(key)
+    for (let entry; (entry = this.#table[at]!) && this.#keys[entry - 1] !== key;) at = (at + 1) & (this.#table.length - 1)
+    return at
+  }
+
+  #forget (key: number): void {
+    const mask = this.#table.length - 1
+    let hole = this.#find(key)
+    // Those behind it move up when the hole would keep them from being found.
+    for (let at = (hole + 1) & mask, entry; (entry = this.#table[at]!); at = (at + 1) & mask) {
+      if (((at - this.#home(this.#keys[entry - 1]!)) & mask) < ((at - hole) & mask)) continue
+      this.#table[hole] = entry
+      hole = at
+    }
+    this.#table[hole] = 0
   }
 }
 
@@ -211,6 +280,12 @@ export class Hosts {
   isFree (address: number): boolean {
     const ip = Math.floor(address / 65536)
     return !this.#busy.has(ip) && (this.#resting.get(ip) ?? 0) <= performance.now()
+  }
+
+  /** The earliest that an address which isn't free can be: one in use rests first. */
+  freeFrom (address: number): number {
+    const ip = Math.floor(address / 65536)
+    return this.#busy.has(ip) ? performance.now() + this.#restMs : this.#resting.get(ip) ?? 0
   }
 
   take (address: number): void {
@@ -531,6 +606,8 @@ interface Waiting {
   source: Seed
   /** Those not tried yet. */
   peers: number[]
+  /** None of them can be contacted earlier, so there is no need to look. */
+  notBefore: number
 }
 
 interface Candidate extends Near {
@@ -569,8 +646,10 @@ function merge (filters: Filters | undefined, reply: Value): Filters | undefined
 }
 
 export function startCrawler (options: CrawlerOptions, testing: Testing = {}): Crawler {
+  const { connections = CONNECTIONS } = options
+  const limits = limitsOf(connections)
   const {
-    port = 0, packetsPerSecond = 150, lookups = 40, connections = 60, bootstrap = BOOTSTRAP, unknown, stalest, found,
+    port = 0, packetsPerSecond = limits.packetsPerSecond, lookups = limits.lookups, bootstrap = BOOTSTRAP, unknown, stalest, found,
   } = options
   const { loopback = false, queryMs = 3000, retryMs = 10_000, hostRest = HOST_REST, perHost = PER_HOST, recountMs = RECOUNT_EVERY_MS } = testing
   const stats: CrawlerStats = {
@@ -610,13 +689,15 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   const connectionSlots = semaphore(Math.max(connections, 1))
   const hosts = new Hosts(hostRest)
   const samples: Array<{ hash: string, source: Seed }> = []
-  const sampleRoom = semaphore(HASH_QUEUE)
+  const sampleRoom = semaphore(limits.hashQueue)
   const sampleReady = semaphore(0)
   const refreshes = new Set<Hash>()
   /** Indexed torrents that were just listed, the newest last. */
   let seenAgain: Hash[] = []
   const waiting: Waiting[] = []
-  const waitingRoom = semaphore(CONNECT_QUEUE)
+  /** How many of their peers are at each IP address. Counting them again for each torrent that joins takes 1.7 ms at 2,000 connections. */
+  const inLine = new Map<number, number>()
+  const waitingRoom = semaphore(limits.connectQueue)
   let wakeConnect = (): void => {}
   signal.addEventListener('abort', () => wakeConnect(), { once: true })
   /** Torrents that were fetched and wait for a count slot, each with the function that hands it over. */
@@ -721,21 +802,36 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
 
   /** Those of the peers that may join the line: the first ones at addresses that few in it are waiting for. */
   function admitted (peers: number[]): number[] {
-    const inLine = new Map<number, number>()
-    for (const address of peers) inLine.set(Math.floor(address / 65536), 0)
-    const add = (address: number): number => {
-      const ip = Math.floor(address / 65536)
-      const count = inLine.get(ip)
-      if (count === undefined) return 0
-      inLine.set(ip, count + 1)
-      return count + 1
-    }
-    for (const torrent of waiting) torrent.peers.forEach(add)
+    const counts = new Map<number, number>()
     const out: number[] = []
     for (const address of peers) {
-      if (out.length < PEERS_PER_TORRENT && add(address) <= perHost) out.push(address)
+      if (out.length === PEERS_PER_TORRENT) break
+      const ip = Math.floor(address / 65536)
+      const count = (counts.get(ip) ?? inLine.get(ip) ?? 0) + 1
+      counts.set(ip, count)
+      if (count <= perHost) out.push(address)
     }
     return out
+  }
+
+  function joinLine (torrent: Waiting): void {
+    waiting.push(torrent)
+    for (const address of torrent.peers) {
+      const ip = Math.floor(address / 65536)
+      inLine.set(ip, (inLine.get(ip) ?? 0) + 1)
+    }
+    wakeConnect()
+  }
+
+  function leaveLine (at: number): Waiting {
+    const [torrent] = waiting.splice(at, 1) as [Waiting]
+    for (const address of torrent.peers) {
+      const ip = Math.floor(address / 65536)
+      const left = inLine.get(ip)! - 1
+      if (left) inLine.set(ip, left)
+      else inLine.delete(ip)
+    }
+    return torrent
   }
 
   /**
@@ -760,8 +856,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         stats.failed++
         return
       }
-      waiting.push({ hash, source, peers: admittedPeers })
-      wakeConnect()
+      joinLine({ hash, source, peers: admittedPeers, notBefore: 0 })
     } finally {
       lookupSlots.release()
     }
@@ -771,8 +866,14 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   async function nextWaiting (): Promise<Waiting> {
     for (;;) {
       signal.throwIfAborted()
-      const at = waiting.findIndex(({ peers }) => peers.some(address => hosts.isFree(address)))
-      if (at >= 0) return waiting.splice(at, 1)[0]!
+      const now = performance.now()
+      const at = waiting.findIndex(torrent => {
+        if (torrent.notBefore > now) return false
+        if (torrent.peers.some(address => hosts.isFree(address))) return true
+        torrent.notBefore = torrent.peers.reduce((first, address) => Math.min(first, hosts.freeFrom(address)), Infinity)
+        return false
+      })
+      if (at >= 0) return leaveLine(at)
       // Nothing tells when an address has rested.
       let timer: NodeJS.Timeout | undefined
       await new Promise<void>(resolve => {
@@ -794,8 +895,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       if (!info) {
         goesBack = peers.length > 0
         if (goesBack) {
-          waiting.push(torrent)
-          wakeConnect()
+          joinLine(torrent)
         } else {
           stats.failed++
         }
@@ -844,7 +944,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
    * has takes a full count: the node that listed it knows a small part of them.
    */
   async function recountSeenAgain (choose: NonNullable<CrawlerOptions['stalest']>): Promise<void> {
-    const recounted = new Recent<number>(RECOUNTED)
+    const recounted = new Recent(RECOUNTED)
     for (;;) {
       await sleep(recountMs, undefined, { signal })
       const hashes = seenAgain.filter(hash => !recounted.has(triedKey(hash)))
@@ -880,21 +980,21 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   async function discover (): Promise<void> {
     const queue: number[] = []
     const queued = new Set<number>()
-    const asked = new Recent<number>(ASKED_NODES)
-    const tried = new Recent<number>(TRIED_HASHES)
+    const asked = new Recent(limits.askedNodes)
+    const tried = new Recent(limits.triedHashes)
     const queries = joinSet<{ address: number, reply: Value | undefined }>()
     const resolver = new Resolver({ timeout: queryMs, tries: 2 })
     signal.addEventListener('abort', () => resolver.cancel(), { once: true })
     const push = (address: number): void => {
-      if (queue.length >= NODE_QUEUE || asked.has(address) || queued.has(address)) return
+      if (queue.length >= NODE_QUEUE || asked.has(nodeKey(address)) || queued.has(address)) return
       queued.add(address)
       queue.push(address)
     }
     for (;;) {
-      while (queries.size < SAMPLING && queue.length) {
+      while (queries.size < limits.sampling && queue.length) {
         const address = queue.shift()!
         queued.delete(address)
-        asked.add(address, DULL_NODE)
+        asked.add(nodeKey(address), DULL_NODE)
         queries.add(dht.query(address, 'sample_infohashes', randomBytes(20)).then(reply => ({ address, reply })))
       }
       const finished = await queries.next()
@@ -908,7 +1008,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       if (!reply) continue
       const sampled = bytes(get(reply, 'samples'))
       // BEP 51 allows 0 to 6 hours.
-      if (sampled) asked.add(address, Math.min(Math.max(int(get(reply, 'interval')) ?? 60, 10), 21_600))
+      if (sampled) asked.add(nodeKey(address), Math.min(Math.max(int(get(reply, 'interval')) ?? 60, 10), 21_600))
       for (const node of nodes(reply, loopback)) push(node.address)
       if (!sampled) continue
       const source = { id: latin1(bytes(get(reply, 'id'))!), address }

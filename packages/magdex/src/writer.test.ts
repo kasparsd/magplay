@@ -26,6 +26,27 @@ test('a full batch is written at once, the rest on close', async () => {
   assert.deepEqual(index.calls, ['insert 500', 'insert 1', 'counts 1'])
 })
 
+test('a batch can be larger, but not in megabytes of text', async () => {
+  const index = fakeIndex()
+  const writer = createWriter(index, 60_000, 2000)
+  for (let n = 0; n < 2001; n++) await writer.add(torrent(n))
+  assert.deepEqual(index.calls, ['insert 2000'])
+  await writer.add({ ...torrent(1), paths: ['x'.repeat(5e6), 'y'.repeat(4e6)] })
+  assert.deepEqual(index.calls, ['insert 2000', 'insert 2'])
+  await writer.add(torrent(2))
+  assert.equal(index.calls.length, 2)
+  await writer.close()
+})
+
+test('says how many torrents were new to the index, also after the last write', async () => {
+  const index = { ...fakeIndex(), insert: (batch: Torrent[]) => Promise.resolve(batch.length - 1) }
+  const writer = createWriter(index, 60_000, 3)
+  for (let n = 0; n < 5; n++) await writer.add(torrent(n))
+  assert.equal(writer.added(), 2)
+  await writer.close()
+  assert.equal(writer.added(), 3)
+})
+
 test('a small batch is written after the interval', async () => {
   const index = fakeIndex()
   const writer = createWriter(index, 5)
