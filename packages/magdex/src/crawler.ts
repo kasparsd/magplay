@@ -1,5 +1,5 @@
-// A read-only DHT node (BEP 43) that finds info hashes (BEP 51), then their peers and swarm size (BEP 5, BEP 33),
-// then their metadata. It never answers queries, so it needs no open port or routing table.
+// A read-only DHT node (BEP 43) that finds info hashes (BEP 51), then their peers (BEP 5), their
+// metadata and their swarm size (BEP 33). It never answers queries, so it needs no open port or routing table.
 //
 // Inside, an info hash or node id is a 20 character latin1 string and an address is the number ip * 65536 + port:
 // both are compact as keys of the large sets.
@@ -29,16 +29,22 @@ const DULL_NODE = 600
 const SAMPLING = 16
 const HASH_QUEUE = 200
 const REFRESH_QUEUE = 1000
-/** get_peers queries in flight per lookup, and the most one lookup sends. */
+/** Queries in flight per count, and the most one count sends. */
 const ALPHA = 3
 const LOOKUP_QUERIES = 24
-/** The Kademlia bucket size: a lookup ends when this many closest nodes have been asked. */
+/** The Kademlia bucket size: a count ends when this many closest nodes have been asked. */
 const K = 8
 const SHORTLIST = 64
 const MAX_PEERS = 200
 /** Peers tried for one torrent's metadata, and how many at once. */
 const PEERS_PER_TORRENT = 24
 const PARALLEL_PEERS = 6
+/** Seconds between two connections to one IP address. A seedbox is a peer of many torrents. */
+const HOST_REST = 5
+/** Torrents waiting for a connection or using one. When it is full, no more peers are asked for. */
+const CONNECT_QUEUE = 200
+/** How long a torrent may wait while all its peers are at addresses in use or resting. */
+const CONNECT_WAIT_MS = 60_000
 const BLOOM = 256
 const BOOTSTRAP = [
   'router.bittorrent.com:6881',
@@ -69,9 +75,9 @@ export interface CrawlerStats {
   sampled: number
   /** Those that were new to us. */
   unknown: number
-  /** get_peers lookups finished. */
+  /** New hashes whose peers were asked for. */
   lookups: number
-  /** New hashes whose lookup found peers. */
+  /** Those that had peers. */
   withPeers: number
   fetched: number
   /** New hashes with peers, none of which gave the metadata. */
@@ -91,10 +97,9 @@ export interface Crawler {
 export interface Testing extends Timeouts {
   loopback?: boolean
   queryMs?: number
-  /** A lookup ends this long after its first peers. */
-  graceMs?: number
   /** Wait before asking the bootstrap nodes again. */
   retryMs?: number
+  hostRest?: number
 }
 
 const latin1 = (data: Buffer): string => data.toString('latin1')
@@ -159,6 +164,45 @@ export class Recent<K> {
   }
 }
 
+/**
+ * Allows one connection at a time to each IP address, with a rest after it. It only holds the addresses connected to and
+ * those of the last few seconds: each release drops the ones whose rest is over, so it needs no timer or limit.
+ */
+export class Hosts {
+  readonly #busy = new Set<number>()
+  /** When each may be used again. All rest equally long, so the first to finish is first. */
+  readonly #resting = new Map<number, number>()
+  readonly #restMs: number
+
+  constructor (restSeconds: number) {
+    this.#restMs = restSeconds * 1000
+  }
+
+  get size (): number {
+    return this.#busy.size + this.#resting.size
+  }
+
+  isFree (address: number): boolean {
+    const ip = Math.floor(address / 65536)
+    return !this.#busy.has(ip) && (this.#resting.get(ip) ?? 0) <= performance.now()
+  }
+
+  take (address: number): void {
+    this.#busy.add(Math.floor(address / 65536))
+  }
+
+  release (address: number): void {
+    const ip = Math.floor(address / 65536)
+    const now = performance.now()
+    this.#busy.delete(ip)
+    for (const [rested, until] of this.#resting) {
+      if (until > now) break
+      this.#resting.delete(rested)
+    }
+    this.#resting.set(ip, now + this.#restMs)
+  }
+}
+
 function semaphore (free: number) {
   const waiting: Array<() => void> = []
   return {
@@ -202,18 +246,11 @@ function joinSet<T> () {
         value => settle({ status: 'fulfilled', value }),
         (reason: unknown) => settle({ status: 'rejected', reason }))
     },
-    /** Undefined when nothing is left, or `until` (on the performance clock) has passed. */
-    async next (until?: number): Promise<T | undefined> {
+    /** Undefined when nothing is left. */
+    async next (): Promise<T | undefined> {
       while (!finished.length) {
-        const left = until === undefined ? undefined : until - performance.now()
-        if (!running || (left !== undefined && left <= 0)) return
-        await new Promise<void>(resolve => {
-          const timer = left === undefined ? undefined : setTimeout(resolve, left)
-          wake = () => {
-            clearTimeout(timer)
-            resolve()
-          }
-        })
+        if (!running) return
+        await new Promise<void>(resolve => { wake = resolve })
       }
       const result = finished.shift()!
       if (result.status === 'rejected') throw result.reason
@@ -227,15 +264,20 @@ interface Seed {
   address: number
 }
 
-type QueryName = 'find_node' | 'get_peers' | 'sample_infohashes'
+/**
+ * `scrape` is a get_peers that asks for the swarm's size (BEP 33). libtorrent, and with it most of the network, then leaves
+ * out the peers, so the two are always asked apart.
+ */
+type QueryName = 'find_node' | 'get_peers' | 'sample_infohashes' | 'scrape'
 
 /** Encodes one kind of query. Only the target and transaction id differ between two, so the rest is encoded once. */
 export function queryEncoder (id: Buffer, name: QueryName): (transaction: number, target: Buffer) => Buffer {
   const blank = Buffer.alloc(20)
-  const args = name === 'get_peers' ? { id, info_hash: blank, scrape: 1 } : { id, target: blank }
+  const ofHash = name === 'get_peers' || name === 'scrape'
+  const args = ofHash ? { id, info_hash: blank, ...(name === 'scrape' && { scrape: 1 }) } : { id, target: blank }
   // `ro` marks us read-only (BEP 43).
-  const template = encode({ a: args, q: name, ro: 1, t: Buffer.alloc(4), y: 'q' })
-  const label = name === 'get_peers' ? '9:info_hash20:' : '6:target20:'
+  const template = encode({ a: args, q: name === 'scrape' ? 'get_peers' : name, ro: 1, t: Buffer.alloc(4), y: 'q' })
+  const label = ofHash ? '9:info_hash20:' : '6:target20:'
   const targetAt = template.lastIndexOf(label) + label.length
   const transactionAt = template.lastIndexOf('1:t4:') + 5
   return (transaction, target) => {
@@ -251,7 +293,6 @@ interface Query {
   to: number
   name: QueryName
   target: Buffer
-  over: { value: boolean } | undefined
   resolve: (reply: Value | undefined) => void
   reject: (reason: Error) => void
   /** Set when it is sent. */
@@ -285,6 +326,7 @@ class Dht {
       find_node: queryEncoder(id, 'find_node'),
       get_peers: queryEncoder(id, 'get_peers'),
       sample_infohashes: queryEncoder(id, 'sample_infohashes'),
+      scrape: queryEncoder(id, 'scrape'),
     }
     this.#gap = 1000 / Math.max(packetsPerSecond, 1)
     this.#queryMs = queryMs
@@ -292,14 +334,14 @@ class Dht {
     this.socket.on('message', (message, from) => this.#receive(message, from))
   }
 
-  /** The reply's `r` dictionary. `over` tells that nobody waits for the answer any more. */
-  query (to: number, name: QueryName, target: Buffer, over?: { value: boolean }): Promise<Value | undefined> {
+  /** The reply's `r` dictionary. */
+  query (to: number, name: QueryName, target: Buffer): Promise<Value | undefined> {
     return new Promise((resolve, reject) => {
       if (this.#signal.aborted) {
         reject(this.#signal.reason as Error)
         return
       }
-      this.#waiting.push({ to, name, target, over, resolve, reject, deadline: 0 })
+      this.#waiting.push({ to, name, target, resolve, reject, deadline: 0 })
       if (!this.#sendTimer) this.#sendDue()
     })
   }
@@ -309,7 +351,7 @@ class Dht {
     this.#sendTimer = undefined
     while (this.#waiting.length) {
       const query = this.#waiting[0]!
-      if (query.over?.value || this.#pending.size >= MAX_PENDING) {
+      if (this.#pending.size >= MAX_PENDING) {
         this.#waiting.shift()
         query.resolve(undefined)
         continue
@@ -457,41 +499,56 @@ function closest (seeds: Seed[], hash: string): Seed[] {
   return best.map(({ seed }) => seed)
 }
 
+/** A torrent whose peers are known, waiting for a connection. */
+interface Waiting {
+  hash: string
+  source: Seed
+  /** Those not tried yet. */
+  peers: number[]
+  /** On the performance clock. */
+  until: number
+}
+
 interface Candidate extends Near {
   address: number
   asked: boolean
 }
 
-interface Peers {
-  peers: Set<number>
-  /** The OR of every BEP 33 filter seen: seeds (BFsd) and peers (BFpe). */
-  filters: { seeds: Buffer, peers: Buffer } | null
-}
-
-const swarmOf = ({ filters }: Peers): Swarm | null =>
-  filters && { seeders: estimate(filters.seeds), leechers: estimate(filters.peers) }
-
-function addReply (result: Peers, reply: Value, loopback: boolean): void {
+/** The peers of a get_peers reply. */
+function peersOf (reply: Value, loopback: boolean): Set<number> {
+  const peers = new Set<number>()
   for (const value of list(get(reply, 'values')) ?? []) {
     const compact = bytes(value)
-    if (compact?.length !== 6 || result.peers.size >= MAX_PEERS) continue
+    if (compact?.length !== 6 || peers.size >= MAX_PEERS) continue
     const address = compact.readUIntBE(0, 6)
-    if (isUsable(address, loopback)) result.peers.add(address)
+    if (isUsable(address, loopback)) peers.add(address)
   }
+  return peers
+}
+
+/** The OR of every BEP 33 filter seen: seeds (BFsd) and peers (BFpe). */
+interface Filters {
+  seeds: Buffer
+  peers: Buffer
+}
+
+function merge (filters: Filters | undefined, reply: Value): Filters | undefined {
   const replied = [bytes(get(reply, 'BFsd')), bytes(get(reply, 'BFpe'))]
-    .map(filter => filter?.length === BLOOM ? filter : undefined)
-  if (!replied[0] && !replied[1]) return
-  result.filters ??= { seeds: Buffer.alloc(BLOOM), peers: Buffer.alloc(BLOOM) }
-  for (const [into, from] of [[result.filters.seeds, replied[0]], [result.filters.peers, replied[1]]] as const) {
+    // A full filter says nothing: it would count as 7806, and hide what other nodes know.
+    .map(filter => filter?.length === BLOOM && filter.some(byte => byte !== 0xff) ? filter : undefined)
+  if (!replied[0] && !replied[1]) return filters
+  filters ??= { seeds: Buffer.alloc(BLOOM), peers: Buffer.alloc(BLOOM) }
+  for (const [into, from] of [[filters.seeds, replied[0]], [filters.peers, replied[1]]] as const) {
     if (from) for (let i = 0; i < BLOOM; i++) into[i]! |= from[i]!
   }
+  return filters
 }
 
 export function startCrawler (options: CrawlerOptions, testing: Testing = {}): Crawler {
   const {
     port = 0, packetsPerSecond = 150, lookups = 40, connections = 60, bootstrap = BOOTSTRAP, unknown, found,
   } = options
-  const { loopback = false, queryMs = 3000, graceMs = 2000, retryMs = 10_000 } = testing
+  const { loopback = false, queryMs = 3000, retryMs = 10_000, hostRest = HOST_REST } = testing
   const stats: CrawlerStats = {
     sent: 0, received: 0, sampled: 0, unknown: 0, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0,
   }
@@ -524,17 +581,25 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   }
 
   const lookupSlots = semaphore(Math.max(lookups, 1))
-  // Refreshes have lookups of their own: one search can ask for a hundred, which would otherwise hold up new hashes
-  // for minutes.
-  const refreshSlots = semaphore(Math.ceil(Math.max(lookups, 1) / 4))
+  // Counts have slots of their own: one search can ask for a hundred, which would otherwise hold up new hashes.
+  const countSlots = semaphore(Math.ceil(Math.max(lookups, 1) / 2))
   const connectionSlots = semaphore(Math.max(connections, 1))
+  const hosts = new Hosts(hostRest)
   const samples: Array<{ hash: string, source: Seed }> = []
   const sampleRoom = semaphore(HASH_QUEUE)
   const sampleReady = semaphore(0)
   const refreshes = new Set<Hash>()
-  const refreshReady = semaphore(0)
+  const waiting: Waiting[] = []
+  const waitingRoom = semaphore(CONNECT_QUEUE)
+  let wakeConnect = (): void => {}
+  signal.addEventListener('abort', () => wakeConnect(), { once: true })
+  /** Torrents that were fetched and wait for a count slot, each with the function that hands it over. */
+  const uncounted: Array<() => void> = []
+  /** One for each of `uncounted` and `refreshes`. */
+  const countReady = semaphore(0)
 
-  async function getPeers (hash: string, source?: Seed): Promise<Peers> {
+  /** Asks the nodes closest to the hash, where its peers announce themselves. One node alone knows few of them. */
+  async function count (hash: string, source?: Seed): Promise<Swarm | null> {
     // Right after the start no node has answered yet.
     if (!source) {
       for (let i = 0; i < 20 && !dht.seeds.length; i++) await sleep(Math.min(500, retryMs), undefined, { signal })
@@ -555,12 +620,10 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     // The node that listed the hash is asked first, wherever it lies.
     let first = source && consider(source)
 
-    const result: Peers = { peers: new Set(), filters: null }
+    let filters: Filters | undefined
     const queries = joinSet<{ candidate: Candidate, reply: Value | undefined }>()
-    const over = { value: false }
     const target = Buffer.from(hash, 'latin1')
     let sent = 0
-    let deadline: number | undefined
     for (;;) {
       while (queries.size < ALPHA && sent < LOOKUP_QUERIES) {
         const next = first && shortlist.includes(first) ? first : shortlist.slice(0, K).find(candidate => !candidate.asked)
@@ -568,10 +631,9 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         if (!next) break
         next.asked = true
         sent++
-        queries.add(dht.query(next.address, 'get_peers', target, over).then(reply => ({ candidate: next, reply })))
+        queries.add(dht.query(next.address, 'scrape', target).then(reply => ({ candidate: next, reply })))
       }
-      // Waiting out dead nodes holds a lookup slot for longer than the late replies are worth.
-      const finished = await queries.next(deadline)
+      const finished = await queries.next()
       if (!finished) break
       const { candidate, reply } = finished
       if (!reply) {
@@ -580,35 +642,42 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         if (at >= 0) shortlist.splice(at, 1)
         continue
       }
-      addReply(result, reply, loopback)
-      if (result.peers.size) deadline ??= performance.now() + graceMs
+      filters = merge(filters, reply)
       for (const node of nodes(reply, loopback)) {
         if (known.size < 4 * SHORTLIST && !known.has(node.address)) consider(node)
       }
       shortlist.length = Math.min(shortlist.length, SHORTLIST)
     }
-    over.value = true
     signal.throwIfAborted()
-    stats.lookups++
-    return result
+    return filters ? { seeders: estimate(filters.seeds), leechers: estimate(filters.peers) } : null
   }
 
-  /** The metadata from the first of the peers that has it. */
+  /**
+   * The metadata from the first of the peers that has it. Takes those it tried out of `peers`: what is left is at addresses
+   * that are in use or resting.
+   */
   async function getInfo (hash: Buffer, peers: number[]): Promise<Info | undefined> {
     const cancel = new AbortController()
     const stopAll = (): void => cancel.abort()
     signal.addEventListener('abort', stopAll, { once: true })
     const attempts = joinSet<Info | undefined>()
+    let ownInUse = false
     try {
-      let next = 0
       for (;;) {
-        while (attempts.size < PARALLEL_PEERS && next < peers.length) {
-          // The first attempt uses the torrent's own connection; more run only if others are spare.
-          const extra = attempts.size > 0
+        while (attempts.size < PARALLEL_PEERS) {
+          const at = peers.findIndex(address => hosts.isFree(address))
+          if (at < 0) break
+          // One attempt uses the torrent's own connection; more run only if others are spare.
+          const extra = ownInUse
           if (extra && !connectionSlots.tryAcquire()) break
-          const address = peers[next++]!
-          const attempt = fetchInfo({ host: host(address), port: address % 65536 }, hash, cancel.signal, testing)
-          attempts.add(extra ? attempt.finally(() => connectionSlots.release()) : attempt)
+          ownInUse = true
+          const [address] = peers.splice(at, 1) as [number]
+          hosts.take(address)
+          attempts.add(fetchInfo({ host: host(address), port: address % 65536 }, hash, cancel.signal, testing).finally(() => {
+            hosts.release(address)
+            if (extra) connectionSlots.release()
+            else ownInUse = false
+          }))
         }
         if (!attempts.size) return
         const info = await attempts.next()
@@ -620,47 +689,93 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     }
   }
 
-  /** Holds a lookup slot until this torrent has its own connection, which it keeps until the report is taken. */
-  async function index (hash: string, source: Seed): Promise<void> {
-    let looking = true
+  /**
+   * Only the node that listed the hash is asked for peers. A search of the network finds more of them, but there are always
+   * more hashes than can be fetched, and the next one is cheaper.
+   */
+  async function askForPeers (hash: string, source: Seed): Promise<void> {
     try {
-      const result = await getPeers(hash, source)
-      if (!result.peers.size) return
+      const reply = await dht.query(source.address, 'get_peers', Buffer.from(hash, 'latin1'))
+      stats.lookups++
+      const peers = reply ? [...peersOf(reply, loopback)] : []
+      if (!peers.length) return
       stats.withPeers++
-      const peers = [...result.peers]
       for (let i = peers.length - 1; i > 0; i--) {
         const j = randomInt(i + 1)
         ;[peers[i], peers[j]] = [peers[j]!, peers[i]!]
       }
-      await connectionSlots.acquire()
-      try {
-        lookupSlots.release()
-        looking = false
-        const info = await getInfo(Buffer.from(hash, 'latin1'), peers.slice(0, PEERS_PER_TORRENT))
-        signal.throwIfAborted()
-        if (!info) {
-          stats.failed++
-          return
-        }
-        stats.fetched++
-        if (info.private) return
-        await found({ type: 'torrent', hash: info.hash, hashV2: info.hashV2, name: info.name, files: info.files, swarm: swarmOf(result) })
-      } finally {
-        connectionSlots.release()
-      }
+      await waitingRoom.acquire()
+      waiting.push({ hash, source, peers: peers.slice(0, PEERS_PER_TORRENT), until: performance.now() + CONNECT_WAIT_MS })
+      wakeConnect()
     } finally {
-      if (looking) lookupSlots.release()
+      lookupSlots.release()
+    }
+  }
+
+  /** The first in line with a peer that may be contacted now. */
+  async function nextWaiting (): Promise<Waiting> {
+    for (;;) {
+      signal.throwIfAborted()
+      const now = performance.now()
+      for (let i = waiting.length - 1; i >= 0; i--) {
+        if (waiting[i]!.until > now) continue
+        waiting.splice(i, 1)
+        waitingRoom.release()
+        stats.failed++
+      }
+      const at = waiting.findIndex(({ peers }) => peers.some(address => hosts.isFree(address)))
+      if (at >= 0) return waiting.splice(at, 1)[0]!
+      // Nothing tells when an address has rested.
+      let timer: NodeJS.Timeout | undefined
+      await new Promise<void>(resolve => {
+        wakeConnect = resolve
+        if (waiting.length) timer = setTimeout(resolve, Math.min(500, retryMs))
+      })
+      clearTimeout(timer)
+    }
+  }
+
+  /** Holds its connection slot until the torrent has a count slot, and that until its report is taken. */
+  async function fetchAndCount (torrent: Waiting): Promise<void> {
+    const { hash, source, peers } = torrent
+    let slot = connectionSlots
+    let goesBack = false
+    try {
+      const info = await getInfo(Buffer.from(hash, 'latin1'), peers)
+      signal.throwIfAborted()
+      if (!info) {
+        goesBack = peers.length > 0
+        if (goesBack) {
+          waiting.push(torrent)
+          wakeConnect()
+        } else {
+          stats.failed++
+        }
+        return
+      }
+      stats.fetched++
+      if (info.private) return
+      await new Promise<void>(resolve => {
+        uncounted.push(resolve)
+        countReady.release()
+      })
+      connectionSlots.release()
+      slot = countSlots
+      await found({ type: 'torrent', hash: info.hash, hashV2: info.hashV2, name: info.name, files: info.files, swarm: await count(hash, source) })
+    } finally {
+      slot.release()
+      if (!goesBack) waitingRoom.release()
     }
   }
 
   async function recount (hash: Hash): Promise<void> {
     try {
-      const swarm = swarmOf(await getPeers(latin1(Buffer.from(hash, 'hex'))))
+      const swarm = await count(latin1(Buffer.from(hash, 'hex')))
       if (!swarm) return
       await found({ type: 'counts', hash, swarm })
       stats.refreshed++
     } finally {
-      refreshSlots.release()
+      countSlots.release()
     }
   }
 
@@ -744,15 +859,28 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       signal.throwIfAborted()
       const { hash, source } = samples.shift()!
       sampleRoom.release()
-      spawn(index(hash, source))
+      spawn(askForPeers(hash, source))
     }
   }
 
-  async function refreshCounts (): Promise<void> {
+  async function connect (): Promise<void> {
     for (;;) {
-      await refreshSlots.acquire()
-      await refreshReady.acquire()
+      await connectionSlots.acquire()
+      spawn(fetchAndCount(await nextWaiting()))
+    }
+  }
+
+  /** New torrents and refreshes take turns, so neither holds up the other. */
+  async function giveCountSlots (): Promise<void> {
+    for (let newTorrent = true; ; newTorrent = !newTorrent) {
+      await countReady.acquire()
+      await countSlots.acquire()
       signal.throwIfAborted()
+      const handOver = newTorrent || !refreshes.size ? uncounted.shift() : undefined
+      if (handOver) {
+        handOver()
+        continue
+      }
       const [hash] = refreshes
       refreshes.delete(hash!)
       spawn(recount(hash!))
@@ -764,7 +892,8 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     await once(dht.socket, 'listening', { signal })
     spawn(discover())
     spawn(dispatch())
-    spawn(refreshCounts())
+    spawn(connect())
+    spawn(giveCountSlots())
   })())
 
   return {
@@ -774,7 +903,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         if (signal.aborted || refreshes.size >= REFRESH_QUEUE) return
         if (refreshes.has(hash) || !isHash(hash)) continue
         refreshes.add(hash)
-        refreshReady.release()
+        countReady.release()
       }
     },
     done,

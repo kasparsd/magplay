@@ -6,14 +6,14 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { bytes, get, parse } from './bencode.ts'
-import { addressOf, compareDistance, estimate, isPublic, isUsable, nearness, queryEncoder, Recent, startCrawler } from './crawler.ts'
-import type { CrawlerOptions } from './crawler.ts'
+import { addressOf, compareDistance, estimate, isPublic, isUsable, Hosts, nearness, queryEncoder, Recent, startCrawler } from './crawler.ts'
+import type { CrawlerOptions, Testing } from './crawler.ts'
 import { encode } from './bencode.ts'
 import { bloomInsert, fakeNode, fakePeer, sampleInfo, sha1 } from './crawler-test-helpers.ts'
 import type { Behaviour, NodeOptions } from './crawler-test-helpers.ts'
 import type { Found, Hash } from './types.ts'
 
-const TESTING = { loopback: true, queryMs: 300, connectMs: 500, exchangeMs: 1000, graceMs: 100, retryMs: 100 }
+const TESTING = { loopback: true, queryMs: 300, connectMs: 500, exchangeMs: 1000, retryMs: 100, hostRest: 0 }
 const HASH = sha1(sampleInfo())
 const OTHER = '03'.repeat(20)
 const all = (hashes: Hash[]): Promise<Hash[]> => Promise.resolve(hashes)
@@ -25,7 +25,7 @@ async function until (condition: () => boolean, message: string): Promise<void> 
 }
 
 /** A crawler against a fake node, which lists the sample torrent and knows one peer that has it. */
-async function crawl (t: TestContext, options: Partial<CrawlerOptions> = {}, behaviour: Behaviour = 'good', node: NodeOptions = {}, info = sampleInfo()) {
+async function crawl (t: TestContext, options: Partial<CrawlerOptions> = {}, behaviour: Behaviour = 'good', node: NodeOptions = {}, info = sampleInfo(), testing: Testing = TESTING) {
   const peer = await fakePeer(t, behaviour, [info])
   const dht = await fakeNode(t, { samples: [HASH], peerPort: peer.port, ...node })
   const found: Found[] = []
@@ -38,7 +38,7 @@ async function crawl (t: TestContext, options: Partial<CrawlerOptions> = {}, beh
       return Promise.resolve()
     },
     ...options,
-  }, TESTING)
+  }, testing)
   t.after(crawler.stop)
   return { crawler, found, peer, dht }
 }
@@ -71,7 +71,8 @@ test('queries are read-only bencode', () => {
   const t = Buffer.from([0, 0, 0, 7])
   const getPeers = queryEncoder(id, 'get_peers')
   const first = getPeers(7, target)
-  assert.deepEqual(first, encode({ a: { id, info_hash: target, scrape: 1 }, q: 'get_peers', ro: 1, t, y: 'q' }))
+  assert.deepEqual(first, encode({ a: { id, info_hash: target }, q: 'get_peers', ro: 1, t, y: 'q' }))
+  assert.deepEqual(queryEncoder(id, 'scrape')(7, target), encode({ a: { id, info_hash: target, scrape: 1 }, q: 'get_peers', ro: 1, t, y: 'q' }))
   for (const name of ['find_node', 'sample_infohashes'] as const) {
     assert.deepEqual(queryEncoder(id, name)(7, target), encode({ a: { id, target }, q: name, ro: 1, t, y: 'q' }))
   }
@@ -118,6 +119,50 @@ test('Recent is bounded and expires', () => {
   assert.deepEqual([recent.size, recent.has(3), recent.has(4), recent.has(5)], [2, false, true, true])
 })
 
+test('an address is free again only after its connection and a rest', () => {
+  const [first, samePlace, other] = [addressOf('8.8.8.8', 1), addressOf('8.8.8.8', 2), addressOf('8.8.4.4', 1)]
+  const hosts = new Hosts(600)
+  hosts.take(first)
+  assert.deepEqual([hosts.isFree(samePlace), hosts.isFree(other)], [false, true])
+  hosts.release(first)
+  assert.equal(hosts.isFree(samePlace), false)
+  const restless = new Hosts(0)
+  restless.take(first)
+  restless.release(first)
+  assert.ok(restless.isFree(samePlace))
+})
+
+test('addresses are forgotten once they have rested', async () => {
+  const hosts = new Hosts(0.05)
+  const use = (ip: number): void => {
+    hosts.take(ip * 65536)
+    hosts.release(ip * 65536)
+  }
+  for (let ip = 0; ip < 1000; ip++) use(ip)
+  await sleep(60)
+  use(1000)
+  assert.equal(hosts.size, 1)
+})
+
+test('peers at one address are asked one at a time, and none is lost', async t => {
+  const infos = Array.from({ length: 3 }, (_, i) => sampleInfo(`Sample ${i}`))
+  const peer = await fakePeer(t, 'good', infos)
+  const { found } = await crawl(t, {}, 'good', { samples: infos.map(sha1), peerPort: peer.port })
+  await until(() => found.length === 3, 'a torrent was dropped')
+  assert.deepEqual([peer.accepted, peer.most], [3, 1])
+})
+
+test('waits for an address that rests', async t => {
+  const infos = [sampleInfo('One'), sampleInfo('Two')]
+  const peer = await fakePeer(t, 'good', infos)
+  const { crawler, found } = await crawl(t, {}, 'good', { samples: infos.map(sha1), peerPort: peer.port }, infos[0], { ...TESTING, hostRest: 2 })
+  await until(() => found.length === 1, 'nothing found')
+  await sleep(500)
+  assert.equal(peer.accepted, 1)
+  await until(() => found.length === 2, 'the second was dropped')
+  assert.equal(crawler.stats.failed, 0)
+})
+
 test('crawls to a torrent', async t => {
   const { crawler, found, dht } = await crawl(t)
   await until(() => found.length > 0, 'nothing found')
@@ -131,6 +176,34 @@ test('crawls to a torrent', async t => {
   }])
   assert.equal(crawler.stats.fetched, 1)
   assert.ok(dht.readOnly)
+  assert.equal(dht.queries.filter(name => name === 'get_peers').length, 1)
+})
+
+test('a torrent nobody counts is still found', async t => {
+  const { found } = await crawl(t, {}, 'good', { silent: ['scrape'] })
+  await until(() => found.length > 0, 'nothing found')
+  assert.equal(found[0]!.swarm, null)
+})
+
+test('a torrent goes back in line until its other peers may be asked', async t => {
+  // Nobody listens at these, and one address may be used every 100 ms
+  const { found, peer } = await crawl(t, {}, 'good', { otherPorts: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, sampleInfo(), { ...TESTING, hostRest: 0.1 })
+  await until(() => found.length > 0, 'given up')
+  assert.equal(peer.accepted, 1)
+})
+
+test('a full filter is no count', async t => {
+  const { found } = await crawl(t, {}, 'good', { fullFilters: true })
+  await until(() => found.length > 0, 'nothing found')
+  // The empty filter of the peers still counts
+  assert.deepEqual(found[0]!.swarm, { seeders: 0, leechers: 0 })
+})
+
+test('a torrent that was not fetched is not counted', async t => {
+  const { crawler, dht } = await crawl(t, {}, 'wrong-data')
+  await until(() => crawler.stats.failed > 0, 'not tried')
+  await sleep(50)
+  assert.ok(!dht.queries.includes('scrape'))
 })
 
 test('a private torrent is left out, and not asked of more peers', async t => {
@@ -172,8 +245,32 @@ test('endless refreshes do not stop discovery', async t => {
   await until(() => found.some(item => item.type === 'torrent'), 'discovery starved')
 })
 
+test('new torrents are counted while refreshes wait', async t => {
+  // One count at a time
+  const { crawler, found } = await crawl(t, {
+    lookups: 1,
+    unknown: hashes => {
+      crawler.refresh(Array.from({ length: 900 }, (_, i) => i.toString(16).padStart(40, '0')))
+      return all(hashes)
+    },
+  })
+  await until(() => found.some(item => item.type === 'torrent'), 'the torrent was held up')
+  assert.ok(crawler.stats.refreshed < 450, `after ${crawler.stats.refreshed} refreshes`)
+})
+
+test('opens no connection after a stop', async t => {
+  const infos = Array.from({ length: 20 }, (_, i) => sampleInfo(`Sample ${i}`))
+  const peer = await fakePeer(t, 'stall')
+  const { crawler } = await crawl(t, { connections: 1 }, 'good', { samples: infos.map(sha1), peerPort: peer.port })
+  await until(() => peer.open.size === 1 && crawler.stats.withPeers === 20, 'nothing waits')
+  const { accepted } = peer
+  await crawler.stop()
+  await sleep(200)
+  assert.deepEqual([peer.accepted, peer.open.size], [accepted, 0])
+})
+
 test('a found() that never resolves bounds the work done', async t => {
-  const infos = Array.from({ length: 300 }, (_, i) => sampleInfo(`Sample ${i}`))
+  const infos = Array.from({ length: 440 }, (_, i) => sampleInfo(`Sample ${i}`))
   const peer = await fakePeer(t, 'good', infos)
   let calls = 0
   const { crawler } = await crawl(t, {
@@ -185,13 +282,15 @@ test('a found() that never resolves bounds the work done', async t => {
       await new Promise(() => {})
     },
   }, 'good', { samples: infos.map(sha1), peerPort: peer.port })
-  await until(() => calls === 2 && crawler.stats.unknown > 200, 'did not fill up')
+  // The one address they all share is used by one at a time
+  await until(() => calls === 2 && crawler.stats.fetched === 4 && crawler.stats.unknown > 200, 'did not fill up')
   await sleep(300)
-  // Two torrents stuck in found(), four lookups waiting for their connection, a full queue and one hash waiting for room.
-  assert.deepEqual([calls, crawler.stats.lookups, crawler.stats.unknown], [2, 6, 207])
+  // Two torrents stuck in found(), two waiting to be counted, 196 for a connection and four for room to do so, a full queue
+  // of hashes and one waiting for room in that.
+  assert.deepEqual([calls, crawler.stats.fetched, crawler.stats.lookups, crawler.stats.unknown], [2, 4, 204, 405])
 })
 
-test('a found() that never resolves holds the connection slots', async t => {
+test('a found() that never resolves is not called again for the same torrent', async t => {
   let calls = 0
   const { crawler, peer } = await crawl(t, {
     connections: 1,
@@ -306,6 +405,10 @@ test('stops while unknown() is pending', async t => {
 
 test('stops during a lookup', async t => {
   await stopsDuring(t, { node: { silent: ['get_peers'] }, reached: ({ dht }) => dht.queries.includes('get_peers') })
+})
+
+test('stops during a count', async t => {
+  await stopsDuring(t, { node: { silent: ['scrape'] }, reached: ({ dht }) => dht.queries.includes('scrape') })
 })
 
 test('stops during a metadata fetch', async t => {

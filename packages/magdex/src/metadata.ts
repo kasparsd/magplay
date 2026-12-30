@@ -48,8 +48,12 @@ export function extensionMessage (id: number, payload: Buffer): Buffer {
   return Buffer.concat([header, payload])
 }
 
-/** Resolves with undefined for any failure, including an abort: there are always other peers. */
-export async function fetchInfo (peer: Peer, hash: Buffer, signal: AbortSignal, { connectMs = 4000, exchangeMs = 15_000 }: Timeouts = {}): Promise<Info | undefined> {
+/**
+ * Resolves with undefined for any failure, including an abort: there are always other peers.
+ * Nearly all peers that have the metadata connect within 1.5 s; 2 s also leaves room for one lost packet, which is sent
+ * again after a second.
+ */
+export async function fetchInfo (peer: Peer, hash: Buffer, signal: AbortSignal, { connectMs = 2000, exchangeMs = 15_000 }: Timeouts = {}): Promise<Info | undefined> {
   if (signal.aborted) return
   const socket = new Socket()
   const destroy = (): void => { socket.destroy() }

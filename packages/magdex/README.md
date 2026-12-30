@@ -20,4 +20,4 @@ await magdex.close()
 - With `titlesEveryDays: 30` it downloads [IMDb's data files](https://developer.imdb.com/non-commercial-datasets/) that often (about 800 MB, never written to disk; for personal, non-commercial use) and finds the film or series of each torrent with [`title-matcher`](../title-matcher/README.md), in the background. `browse`, `titleCounts`, `title` and `latest` then list them, and `status().titles` says how far it is. `setTitles(days)` changes it while it runs; 0 stops it and keeps the titles.
 - `importBitmagnet({ dataDir }, stream)` and `importBitmagnetFiles({ dataDir }, stream)` read BitMagnet exports and block while they run.
 
-SQLite runs in a worker thread. The crawler runs on the calling thread and uses a few percent of a core.
+SQLite runs in a worker thread. The crawler runs on the calling thread and uses a few percent of a core. It opens one connection at a time to each IP address, with a rest of about five seconds before the next, because a seedbox is a peer of many torrents.
