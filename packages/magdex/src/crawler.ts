@@ -15,7 +15,7 @@ import type { Value } from './bencode.ts'
 import { fetchInfo } from './metadata.ts'
 import type { Info, Timeouts } from './metadata.ts'
 import { isHash } from './types.ts'
-import type { Found, Hash, Swarm } from './types.ts'
+import type { Count, Found, Hash } from './types.ts'
 
 const MAX_DATAGRAM = 16 << 10
 const MAX_PENDING = 4096
@@ -29,6 +29,17 @@ const DULL_NODE = 600
 const SAMPLING = 16
 const HASH_QUEUE = 200
 const REFRESH_QUEUE = 1000
+/**
+ * Every so often one of the indexed torrents that nodes listed since is counted again. What limits this is the disk: a new count
+ * rewrites a row, and often the torrent's entry in the full-text index too.
+ */
+const RECOUNT_EVERY_MS = 4000
+/** How many of them to choose from, and at most from one node. Each costs a read. */
+const SEEN_AGAIN = 20
+const SEEN_AGAIN_PER_REPLY = 5
+/** A day of recounts isn't repeated, also when nobody answered and the index knows of nothing. */
+const RECOUNTED = 25_000
+const RECOUNTED_FOR = 24 * 3600
 /** Queries in flight per count, and the most one count sends. */
 const ALPHA = 3
 const LOOKUP_QUERIES = 24
@@ -67,6 +78,8 @@ export interface CrawlerOptions {
   bootstrap?: string[]
   /** The hashes that are not indexed yet. */
   unknown: (hashes: Hash[]) => Promise<Hash[]>
+  /** Of these indexed torrents, the one to count again, with the seeders it has now. Without it none are. */
+  stalest?: (hashes: Hash[]) => Promise<{ hash: Hash, seeders: number | null } | null>
   /** Awaited before the crawler's slot is freed, so a slow writer slows the crawler down. */
   found: (item: Found) => Promise<void>
 }
@@ -88,6 +101,12 @@ export interface CrawlerStats {
   /** New hashes with peers, none of which gave the metadata. */
   failed: number
   refreshed: number
+  /** Listed hashes that were indexed already. The same one counts each time. */
+  seenAgain: number
+  /** Those of them that were counted again. */
+  recounted: number
+  /** Those of them that turned out to have seeders, and had none in the index. */
+  revived: number
 }
 
 export interface Crawler {
@@ -106,6 +125,7 @@ export interface Testing extends Timeouts {
   retryMs?: number
   hostRest?: number
   perHost?: number
+  recountMs?: number
 }
 
 const latin1 = (data: Buffer): string => data.toString('latin1')
@@ -550,11 +570,11 @@ function merge (filters: Filters | undefined, reply: Value): Filters | undefined
 
 export function startCrawler (options: CrawlerOptions, testing: Testing = {}): Crawler {
   const {
-    port = 0, packetsPerSecond = 150, lookups = 40, connections = 60, bootstrap = BOOTSTRAP, unknown, found,
+    port = 0, packetsPerSecond = 150, lookups = 40, connections = 60, bootstrap = BOOTSTRAP, unknown, stalest, found,
   } = options
-  const { loopback = false, queryMs = 3000, retryMs = 10_000, hostRest = HOST_REST, perHost = PER_HOST } = testing
+  const { loopback = false, queryMs = 3000, retryMs = 10_000, hostRest = HOST_REST, perHost = PER_HOST, recountMs = RECOUNT_EVERY_MS } = testing
   const stats: CrawlerStats = {
-    sent: 0, received: 0, sampled: 0, unknown: 0, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0,
+    sent: 0, received: 0, sampled: 0, unknown: 0, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, seenAgain: 0, recounted: 0, revived: 0,
   }
   const abort = new AbortController()
   const { signal } = abort
@@ -593,6 +613,8 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   const sampleRoom = semaphore(HASH_QUEUE)
   const sampleReady = semaphore(0)
   const refreshes = new Set<Hash>()
+  /** Indexed torrents that were just listed, the newest last. */
+  let seenAgain: Hash[] = []
   const waiting: Waiting[] = []
   const waitingRoom = semaphore(CONNECT_QUEUE)
   let wakeConnect = (): void => {}
@@ -603,7 +625,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   const countReady = semaphore(0)
 
   /** Asks the nodes closest to the hash, where its peers announce themselves. One node alone knows few of them. */
-  async function count (hash: string, source?: Seed): Promise<Swarm | null> {
+  async function count (hash: string, source?: Seed): Promise<Count | null> {
     // Right after the start no node has answered yet.
     if (!source) {
       for (let i = 0; i < 20 && !dht.seeds.length; i++) await sleep(Math.min(500, retryMs), undefined, { signal })
@@ -625,6 +647,8 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     let first = source && consider(source)
 
     let filters: Filters | undefined
+    // Nodes that don't know BEP 33 answer with peers, which says that somebody is there.
+    const peers = new Set<number>()
     const queries = joinSet<{ candidate: Candidate, reply: Value | undefined }>()
     const target = Buffer.from(hash, 'latin1')
     let sent = 0
@@ -647,13 +671,15 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         continue
       }
       filters = merge(filters, reply)
+      for (const address of peersOf(reply, loopback)) peers.add(Math.floor(address / 65536))
       for (const node of nodes(reply, loopback)) {
         if (known.size < 4 * SHORTLIST && !known.has(node.address)) consider(node)
       }
       shortlist.length = Math.min(shortlist.length, SHORTLIST)
     }
     signal.throwIfAborted()
-    return filters ? { seeders: estimate(filters.seeds), leechers: estimate(filters.peers) } : null
+    if (filters) return { seeders: estimate(filters.seeds), leechers: estimate(filters.peers) }
+    return peers.size ? { seeders: null, leechers: peers.size } : null
   }
 
   /**
@@ -783,21 +809,53 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       })
       connectionSlots.release()
       slot = countSlots
-      await found({ type: 'torrent', hash: info.hash, hashV2: info.hashV2, name: info.name, files: info.files, swarm: await count(hash, source) })
+      const swarm = await count(hash, source)
+      await found({ type: 'torrent', hash: info.hash, hashV2: info.hashV2, name: info.name, files: info.files, swarm: swarm?.seeders == null ? null : swarm })
     } finally {
       slot.release()
       if (!goesBack) waitingRoom.release()
     }
   }
 
-  async function recount (hash: Hash): Promise<void> {
+  /** Needs a count slot, which it frees. */
+  async function recount (hash: Hash): Promise<Count | null> {
     try {
       const swarm = await count(latin1(Buffer.from(hash, 'hex')))
-      if (!swarm) return
-      await found({ type: 'counts', hash, swarm })
-      stats.refreshed++
+      if (swarm) await found({ type: 'counts', hash, swarm })
+      return swarm
     } finally {
       countSlots.release()
+    }
+  }
+
+  async function refreshOne (hash: Hash): Promise<void> {
+    if (await recount(hash)) stats.refreshed++
+  }
+
+  async function recountSeen (hash: Hash, before: number | null): Promise<void> {
+    const swarm = await recount(hash)
+    if (!swarm) return
+    stats.recounted++
+    if (!before && swarm.seeders) stats.revived++
+  }
+
+  /**
+   * A listed torrent was announced in the last hours, so it is worth counting again when its count is old. How many seeders it
+   * has takes a full count: the node that listed it knows a small part of them.
+   */
+  async function recountSeenAgain (choose: NonNullable<CrawlerOptions['stalest']>): Promise<void> {
+    const recounted = new Recent<number>(RECOUNTED)
+    for (;;) {
+      await sleep(recountMs, undefined, { signal })
+      const hashes = seenAgain.filter(hash => !recounted.has(triedKey(hash)))
+      seenAgain = []
+      // New torrents and those that somebody searched for go first.
+      if (!hashes.length || uncounted.length || refreshes.size) continue
+      const chosen = await choose(hashes)
+      signal.throwIfAborted()
+      if (!chosen || !countSlots.tryAcquire()) continue
+      recounted.add(triedKey(chosen.hash), RECOUNTED_FOR)
+      spawn(recountSeen(chosen.hash, chosen.seeders))
     }
   }
 
@@ -863,6 +921,11 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       fresh.length = Math.min(fresh.length, PER_REPLY)
       const added = await unknown(fresh)
       signal.throwIfAborted()
+      if (added.length < fresh.length) {
+        const known = fresh.filter(hash => !added.includes(hash))
+        stats.seenAgain += known.length
+        seenAgain = [...seenAgain, ...known.slice(0, SEEN_AGAIN_PER_REPLY)].slice(-SEEN_AGAIN)
+      }
       for (const hex of added) {
         const key = triedKey(hex)
         if (tried.has(key)) continue
@@ -906,7 +969,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       }
       const [hash] = refreshes
       refreshes.delete(hash!)
-      spawn(recount(hash!))
+      spawn(refreshOne(hash!))
     }
   }
 
@@ -917,6 +980,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     spawn(dispatch())
     spawn(connect())
     spawn(giveCountSlots())
+    if (stalest) spawn(recountSeenAgain(stalest))
   })())
 
   return {

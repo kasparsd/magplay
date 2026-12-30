@@ -149,6 +149,25 @@ test('categories', () => {
   assert.deepEqual(found('y', { categories: [5000] }), [])
 })
 
+test('the torrent to count again has no seeders, or the oldest count', () => {
+  const at = (n: number, seeders: number | null, checked: number) => ({ ...torrent(n, `film ${n}`), swarm: seeders === null ? null : { seeders, leechers: 0 }, checked })
+  store.insert([at(1, 9, 50), at(2, 9, 0), at(3, 0, 60), at(4, null, 40), at(5, 0, 200)])
+  const pick = (...ns: number[]) => store.stalest(ns.map(hash), 100)
+  assert.deepEqual(pick(1, 2, 3, 4, 5), { hash: hash(4), seeders: null })
+  assert.deepEqual(pick(1, 2, 3, 5), { hash: hash(3), seeders: 0 })
+  assert.deepEqual(pick(1, 2), { hash: hash(2), seeders: 9 })
+  assert.equal(pick(5, 999), null, 'counted lately, or unknown')
+})
+
+test('peers without a count keep the seeders there were', () => {
+  store.insert([torrent(1, 'film'), { ...torrent(2, 'film'), swarm: null }])
+  store.updateCounts([{ hash: hash(1), swarm: { seeders: 7, leechers: 3 } }])
+  store.updateCounts([1, 2].map(n => ({ hash: hash(n), swarm: { seeders: null, leechers: 5 } })))
+  assert.deepEqual(store.get(hash(1))?.swarm, { seeders: 7, leechers: 5 })
+  assert.equal(store.get(hash(2))?.swarm, null)
+  assert.ok(store.get(hash(2))!.checked > 0)
+})
+
 test('count updates move tiers', () => {
   // More than the cap, so the order comes from the tier tokens.
   store.insert(range(510).map(n => torrent(n, 'film', 5040)))

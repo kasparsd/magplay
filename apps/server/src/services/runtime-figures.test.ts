@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createRuntimeFigures } from './runtime-figures.ts'
 
 type Counts = NonNullable<ReturnType<Parameters<typeof createRuntimeFigures>[0]['crawler']>>
-const counts = (sent: number): Counts => ({ sent, received: sent / 2, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, blocked: 0 })
+const counts = (sent: number): Counts => ({ sent, received: sent / 2, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, seenAgain: 0, recounted: sent / 10, revived: 0, blocked: 0 })
 
 function setup (available = 4) {
   const state = { at: 0, cpu: 0, full: 0, sent: null as number | null, working: false }
@@ -52,6 +52,7 @@ test('crawler rates cover only the time it ran, through a restart', () => {
   run(1, 0, () => { state.sent! += 100 })
   assert.equal(Math.round(figures.figures().crawler!.queries), 600)
   assert.equal(Math.round(figures.figures().crawler!.replies), 300)
+  assert.equal(Math.round(figures.figures().crawler!.recounted), 60)
   state.sent = null
   run(1, 0)
   assert.equal(figures.figures().crawler, null)

@@ -82,7 +82,7 @@ export interface DebugRuntime {
   youngBytes: number
   fullCollectionsPerMin: number | null
   /** The built-in index's crawler, per minute; null while it is off. */
-  crawler: { queries: number, replies: number, lookups: number, withPeers: number, found: number, metadataFailed: number } | null
+  crawler: { queries: number, replies: number, lookups: number, withPeers: number, found: number, metadataFailed: number, seenAgain: number, recounted: number, revived: number } | null
 }
 
 export interface DebugInfo {

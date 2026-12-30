@@ -88,6 +88,7 @@ export async function openIndex (path: string, cacheMb: number): Promise<IndexCl
     search: method('search'),
     get: method('get'),
     unknown: method('unknown'),
+    stalest: method('stalest'),
     insert: method('insert'),
     updateCounts: method('updateCounts'),
     count: method('count'),

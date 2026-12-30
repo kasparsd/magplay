@@ -11,6 +11,9 @@ export interface Swarm {
   leechers: number
 }
 
+/** A new count. `seeders` is null when nodes know peers of the torrent and none could say how many there are. */
+export type Count = Swarm | { seeders: null, leechers: number }
+
 /** What a torrent's file list says about it. */
 export interface Contents {
   videos: number
@@ -69,7 +72,7 @@ export interface TorrentFile {
 /** What the crawler reports. */
 export type Found =
   | { type: 'torrent', hash: Hash, hashV2: string | null, name: string, files: TorrentFile[], swarm: Swarm | null }
-  | { type: 'counts', hash: Hash, swarm: Swarm }
+  | { type: 'counts', hash: Hash, swarm: Count }
 
 export const isHash = (s: string): boolean => /^[0-9a-f]{40}$/.test(s)
 

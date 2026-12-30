@@ -11,7 +11,7 @@ import type { ImdbTitle } from 'title-matcher'
 import { MAX_ENTRIES, canonical, contentsOf, fileTexts, fileWords, searchText, searchable } from './text.ts'
 import { TITLE_SCHEMA, TitleStore } from './title-store.ts'
 import type { TitleState } from './title-store.ts'
-import type { BrowseQuery, Hash, NewTorrent, SearchPage, SearchQuery, Swarm, Title, TitleCounts, TitleFilter, TitlePage, Torrent, TorrentFile } from './types.ts'
+import type { BrowseQuery, Count, Hash, NewTorrent, SearchPage, SearchQuery, Title, TitleCounts, TitleFilter, TitlePage, Torrent, TorrentFile } from './types.ts'
 import { now } from './types.ts'
 
 /** A query with at most this many matches is sorted by seeders exactly. That reads every matching row, and each may be
@@ -195,8 +195,9 @@ function prepare (db: DatabaseSync) {
     findFiles: db.prepare('SELECT id, name, category, videos, largest_video AS largest, flags, entries FROM torrents WHERE hash = ?'),
     setFiles: write('UPDATE torrents SET videos = ?, largest_video = ?, flags = ?, entries = ? WHERE id = ?'),
     matchingFiles: db.prepare('SELECT rowid AS id FROM file_fts WHERE file_fts MATCH ? ORDER BY rowid DESC'),
-    find: db.prepare('SELECT id, seeders, category, name, title FROM torrents WHERE hash = ?'),
+    find: db.prepare('SELECT id, seeders, leechers, category, name, title FROM torrents WHERE hash = ?'),
     update: write('UPDATE torrents SET seeders = ?, leechers = ?, checked = ? WHERE id = ?'),
+    counted: db.prepare('SELECT seeders, checked FROM torrents WHERE hash = ?'),
     known: db.prepare('SELECT 1 FROM torrents WHERE hash = ?'),
     byHash: db.prepare(`SELECT ${COLUMNS} FROM torrents WHERE hash = ?`),
     byId: db.prepare(`SELECT ${COLUMNS} FROM torrents WHERE id = ?`),
@@ -278,6 +279,21 @@ export class Store {
     return hashes.filter(hash => this.#sql.known.get(blob(hash)) === undefined)
   }
 
+  /**
+   * Of these torrents, the one that gains most from a new count; null when all were counted since `before` or are unknown. Those
+   * without seeders come first, because they are the ones a search hides, and then those counted longest ago.
+   */
+  stalest (hashes: Hash[], before: number): { hash: Hash, seeders: number | null } | null {
+    let best: { hash: Hash, seeders: number | null, checked: number } | null = null
+    for (const hash of hashes) {
+      const row = this.#sql.counted.get(blob(hash)) as { seeders: number | null, checked: number } | undefined
+      if (!row || row.checked >= before) continue
+      const order = best && (Number(!!row.seeders) - Number(!!best.seeders) || row.checked - best.checked)
+      if (order === null || order < 0) best = { hash, ...row }
+    }
+    return best && { hash: best.hash, seeders: best.seeders }
+  }
+
   /** Adds a batch in one transaction, ignoring known hashes. Returns the number added. */
   insert (batch: NewTorrent[]): number {
     const added = this.#transaction('BEGIN IMMEDIATE', () => {
@@ -306,13 +322,17 @@ export class Store {
     return added
   }
 
-  /** Records fresh swarm counts. Unknown hashes are ignored. */
-  updateCounts (batch: Array<{ hash: Hash, swarm: Swarm }>): void {
+  /** Records fresh swarm counts. Unknown hashes are ignored, and seeders nobody could count stay as they were. */
+  updateCounts (batch: Array<{ hash: Hash, swarm: Count }>): void {
     const checked = now()
     this.#transaction('BEGIN IMMEDIATE', () => {
       for (const { hash, swarm } of batch) {
-        const found = this.#sql.find.get(blob(hash)) as Pick<Row, 'seeders' | 'category' | 'name'> & { id: number, title: number | null } | undefined
+        const found = this.#sql.find.get(blob(hash)) as Pick<Row, 'seeders' | 'leechers' | 'category' | 'name'> & { id: number, title: number | null } | undefined
         if (!found) continue
+        if (swarm.seeders === null) {
+          this.#sql.update.run(found.seeders, Math.max(found.leechers ?? 0, clamp(swarm.leechers, MAX_U32)), checked, found.id)
+          continue
+        }
         const seeders = clamp(swarm.seeders, MAX_U32)
         this.#sql.update.run(seeders, clamp(swarm.leechers, MAX_U32), checked, found.id)
         if (found.title !== null) this.#titles.counted(found.id, found.title, found.seeders, seeders)

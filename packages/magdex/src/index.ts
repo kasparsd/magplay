@@ -118,6 +118,9 @@ export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<Magd
   }
 }
 
+/** Seconds after which a torrent that is seen again is counted again. */
+const RECOUNT_AFTER = 30 * 24 * 3600
+
 export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, saveIntervalS = 60, titlesEveryDays = 0, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
   const index = await openIndex(indexFile(dataDir), cacheMb)
   const writer = createWriter(index, saveIntervalS * 1000)
@@ -126,6 +129,7 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
     ? startCrawler({
       packetsPerSecond,
       unknown: async hashes => await index.unknown(hashes),
+      stalest: async hashes => await index.stalest(hashes, now() - RECOUNT_AFTER),
       async found (item) {
         if (item.type === 'counts') await writer.add({ hash: item.hash, swarm: item.swarm })
         else if (banned(item.name, item.files)) blocked++

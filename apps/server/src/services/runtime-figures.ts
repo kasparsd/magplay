@@ -63,7 +63,7 @@ export function createRuntimeFigures ({ fullCollections, crawler, working, now =
   /** Averages only the time the crawler ran, which may have been started again meanwhile. */
   function crawlerRates (recent: Sample[]): DebugRuntime['crawler'] {
     let minutes = 0
-    const rates = { queries: 0, replies: 0, lookups: 0, withPeers: 0, found: 0, metadataFailed: 0 }
+    const rates = { queries: 0, replies: 0, lookups: 0, withPeers: 0, found: 0, metadataFailed: 0, seenAgain: 0, recounted: 0, revived: 0 }
     if (!recent.at(-1)!.crawler) return null
     for (let i = 1; i < recent.length; i++) {
       const [a, b] = [recent[i - 1]!, recent[i]!]
@@ -75,6 +75,9 @@ export function createRuntimeFigures ({ fullCollections, crawler, working, now =
       rates.withPeers += growth(a.crawler.withPeers, b.crawler.withPeers)
       rates.found += growth(a.crawler.fetched, b.crawler.fetched)
       rates.metadataFailed += growth(a.crawler.failed, b.crawler.failed)
+      rates.seenAgain += growth(a.crawler.seenAgain, b.crawler.seenAgain)
+      rates.recounted += growth(a.crawler.recounted, b.crawler.recounted)
+      rates.revived += growth(a.crawler.revived, b.crawler.revived)
     }
     if (!minutes) return null
     for (const key of Object.keys(rates) as Array<keyof typeof rates>) rates[key] /= minutes
