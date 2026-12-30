@@ -49,7 +49,6 @@ If you already use [BitMagnet's Gluetun Compose deployment](https://github.com/b
         condition: service_healthy
     environment:
       TORZNAB_URL: "http://127.0.0.1:3333/torznab/api"
-      TORZNAB_NAME: "BitMagnet"
       TORRENT_PORT: "6881"
       LSD_ENABLED: "false"
     volumes:

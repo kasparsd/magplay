@@ -69,7 +69,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^
 const server = spawn(process.execPath, ['apps/server/src/main.ts'], {
   cwd: root,
   stdio: 'inherit',
-  env: { ...env, PORT: String(port), TORRENT_PORT: '0', CACHE_DIR: cache, TORZNAB_URL: `http://127.0.0.1:${indexer.address().port}/api`, TORZNAB_NAME: 'Free films', EXTRA_TRACKERS: '', DHT_ENABLED: 'false', LSD_ENABLED: 'false' },
+  env: { ...env, PORT: String(port), TORRENT_PORT: '0', CACHE_DIR: cache, TORZNAB_URL: `http://127.0.0.1:${indexer.address().port}/api`, EXTRA_TRACKERS: '', DHT_ENABLED: 'false', LSD_ENABLED: 'false' },
 })
 
 const desktopView = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'dark' }

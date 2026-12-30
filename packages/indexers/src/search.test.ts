@@ -25,6 +25,15 @@ test('merges duplicates across sources: best seeders, all source names', async (
   assert.deepEqual(sources.map(s => [s.name, s.ok, s.ok && s.count]), [['bitmagnet', true, 1], ['jackett', true, 2]])
 })
 
+test('a hash written as base32 in one source and hex in another is one torrent', async () => {
+  const hex = '0102030405060708090a0b0c0d0e0f1011121314'
+  const base32 = r({ magnet: 'magnet:?xt=urn:btih:AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYU' }, 'a')
+  assert.equal(base32.infoHash, hex)
+  const searcher = createSearch([fakeSource('a', () => [base32]), fakeSource('b', () => [r({ infoHash: hex }, 'b')])])
+  const { results } = await searcher.search('x')
+  assert.deepEqual(results.map(x => [x.infoHash, x.sources]), [[hex, ['a', 'b']]])
+})
+
 test('one failing and one hanging source still return the others, with reasons', async t => {
   // AbortSignal.timeout is unref'ed. Unlike a real socket, the mock alone does
   // not keep Node 22's event loop alive long enough for its timeout to fire.

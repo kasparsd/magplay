@@ -86,6 +86,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci
       - run: docker build --target core -t magplay-core:head .
+      # Smoke test of the image: serving, playback decisions, status checks, metrics, logs and shutdown
+      - run: node tools/scripts/check-docker.mjs magplay-core:head
       # This commit's script measures both on one runner. A base that fails is reported and does not fail the job.
       - name: Measure the base commit
         if: env.BASE_SHA != ''

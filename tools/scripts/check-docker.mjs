@@ -73,11 +73,13 @@ try {
     const decision = await play(remuxIdx, 30)
     assert.equal(decision.mode, 'browser-remux')
     assert.equal(decision.offset, undefined) // the whole-file timeline, like every mode
-    assert.equal(decision.url, `/raw/${ih}/${remuxIdx}`)
+    assert.equal(decision.url, `/raw/${ih}/${remuxIdx}?r=docker-check`) // tagged with the tab, for playback status
     assert.equal(decision.session, undefined)
     const status = await get('/api/status').then(r => r.json())
-    assert.equal(status.checks.find(c => c.id === 'ffmpeg')?.level, 'warn', JSON.stringify(status.checks))
-    report.checks.push('core image: AC3 MKV repackages in the browser from /raw; missing ffmpeg is a warning')
+    const ffmpeg = status.checks.find(c => c.id === 'ffmpeg')
+    assert.equal(ffmpeg?.level, 'ok', JSON.stringify(status.checks)) // a supported mode, not a fault
+    assert.equal(ffmpeg?.value, 'Not installed', JSON.stringify(status.checks))
+    report.checks.push('core image: AC3 MKV repackages in the browser from /raw; ffmpeg reads as ok, not installed')
   }
   for (const start of serverConversion ? [0, 30] : []) {
     const at = performance.now()

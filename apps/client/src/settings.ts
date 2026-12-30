@@ -281,7 +281,7 @@ function builtInSource (): HTMLElement {
   const problem = check && check.level !== 'ok' && check.message
   setting.querySelector('.row-text')!.append(...(problem ? [el('p', { className: 'help', textContent: problem })] : []))
   setting.classList.add('wide')
-  return el('fieldset', { className: 'list-item' },
+  return el('fieldset', { className: 'list-item', id: 'built-in-source' },
     el('div', { className: 'list-head' },
       el('span', { className: 'list-title' }, setting.querySelector('.row-label')),
       el('span', { className: 'list-extras' }, indicator, setting.querySelector('.row-control'))),
@@ -356,6 +356,7 @@ function editServer (def: ValueDef, next: unknown, committed: boolean): void {
 
 /** Apply schema dependencies to existing controls so edits keep focus and values. */
 function syncPresentation (): void {
+  if (saving) return // it would re-enable controls the save has locked; save() applies the rules again when done
   for (const def of SETTINGS) {
     if (!def.rules?.length) continue
     const row = document.getElementById(`row-setting-${def.key.replace(/\./g, '-')}`)
@@ -498,6 +499,7 @@ async function save (): Promise<void> {
   } finally {
     saving = false
     unlock()
+    syncPresentation()
     button.disabled = false
   }
 }
@@ -516,8 +518,10 @@ async function refresh (): Promise<void> {
   for (const def of SETTINGS) {
     if (def.scope !== 'server' || !isValueDef(def) || def.key in draft) continue
     if (same(before.values[def.key], next.values[def.key]) && same(before.meta[def.key], next.meta[def.key])) continue
-    const old = document.getElementById(`row-setting-${def.key.replace(/\./g, '-')}`)
-    if (old && !old.contains(document.activeElement)) old.replaceWith(row(def))
+    // The built-in index's label and switch sit in its card, outside its row, so the whole card is redrawn
+    const builtIn = def.key === BUILT_IN.key
+    const old = document.getElementById(builtIn ? 'built-in-source' : `row-setting-${def.key.replace(/\./g, '-')}`)
+    if (old && !old.contains(document.activeElement)) old.replaceWith(builtIn ? builtInSource() : row(def))
   }
   syncPresentation()
   renderSaveBar()
@@ -558,7 +562,7 @@ onStatus(next => {
   renderSectionStatus()
   // Source status follows the latest checks; re-render the list only when nothing is being edited there
   const section = document.getElementById('sources')
-  if (section && !('sources' in draft) && !section.contains(document.activeElement)) {
+  if (section && !saving && !('sources' in draft) && !section.contains(document.activeElement)) {
     section.replaceWith(renderSection('sources'))
     renderSectionStatus()
     syncPresentation()

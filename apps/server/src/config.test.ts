@@ -76,7 +76,6 @@ test('reads numbered Torznab feeds, Jackett and Prowlarr presets', () => {
     TORZNAB_URL: 'http://bitmagnet:3333/torznab/api',
     TORZNAB_URL_2: 'http://hydra:5076/torznab/api',
     TORZNAB_APIKEY_2: 'h',
-    TORZNAB_NAME_2: 'NZBHydra2',
     JACKETT_URL: 'http://jackett:9117',
     JACKETT_APIKEY: 'j',
     JACKETT_INDEXER: 'tag:tv,!type:private',
@@ -92,7 +91,7 @@ test('reads numbered Torznab feeds, Jackett and Prowlarr presets', () => {
   assert.deepEqual(configs[3]?.type === 'prowlarr' && configs[3].indexerIds, ['3', '7'])
 })
 
-test('settings items become source configs with default names and indexers', () => {
+test('settings items become source configs with default indexers', () => {
   assert.deepEqual(sourceConfigs([
     { id: 'a', type: 'torznab', url: 'http://bitmagnet:3333/torznab/api', apiKey: '' },
     { id: 'b', type: 'prowlarr', url: 'http://prowlarr:9696', apiKey: 'k', indexer: '' },
