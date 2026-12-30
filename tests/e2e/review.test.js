@@ -199,3 +199,73 @@ test('returning through Title after playback retains the filtered Explore destin
   await expect(page).toHaveURL(`${app.origin}/explore?genre=Drama`)
   await expect(page.getByRole('button', { name: 'Genre: Drama' })).toBeVisible()
 })
+
+test('Settings keeps one built-in index switch when it changes elsewhere', async ({ page, app }) => {
+  let enabled = false
+  await page.route('**/api/status', () => {}) // a status answer would redraw the section and hide the duplicate
+  await page.route('**/api/settings', async route => {
+    const json = await (await route.fetch()).json()
+    json.values['magdex.enabled'] = enabled
+    json.meta['magdex.enabled'] = { ...json.meta['magdex.enabled'], source: 'default' } // the test server locks it by env
+    await route.fulfill({ json })
+  })
+  await page.goto(`${app.origin}/settings`)
+  const toggle = page.locator('[id="setting-magdex-enabled"]')
+  await expect(toggle).not.toBeChecked()
+  enabled = true
+  const refreshed = page.waitForResponse('**/api/settings')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await refreshed
+  await expect(page.locator('#setting-magdex-titles')).toBeEnabled() // the new value is applied
+  await expect(toggle).toHaveCount(1)
+  await expect(toggle).toBeChecked()
+})
+
+test('Settings controls stay locked when debug and status answer during a save', async ({ page, app }) => {
+  const gate = () => {
+    let release
+    const promise = new Promise(resolve => { release = resolve })
+    return { promise, release }
+  }
+  const debug = gate()
+  const status = gate()
+  const patch = gate()
+  let patching = false
+  let fail = true
+  await page.route('**/api/debug', async route => { await debug.promise; await route.continue() })
+  await page.route('**/api/status', async route => { await status.promise; await route.continue() })
+  await page.route('**/api/settings', async route => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    patching = true
+    await patch.promise
+    if (fail) return route.fulfill({ status: 400, json: { error: 'Rejected', fields: {} } })
+    await route.continue()
+  })
+  await page.goto(`${app.origin}/settings`)
+  const ratio = page.getByRole('radio', { name: '2×', exact: true })
+  const add = page.getByRole('button', { name: '+ Add source' })
+  const ruledOff = page.locator('#setting-magdex-titles')
+  await expect(ratio).toBeEnabled()
+  await page.getByLabel('Search timeout (s)', { exact: true }).fill('41')
+  await page.locator('#savebar-save').click()
+  await expect.poll(() => patching).toBe(true)
+  await expect(ratio).toBeDisabled()
+  debug.release()
+  await expect(page.locator('#row-setting-debug-server')).toContainText('Uptime') // drawn in the same task that applies the rules
+  await expect(ratio).toBeDisabled()
+  status.release()
+  await expect(page.getByLabel(/^Status: (all good|\d+ problem)/)).toBeVisible() // every status listener runs in the same task
+  await expect(add).toBeDisabled()
+
+  patch.release()
+  await expect(page.locator('#savebar-status')).toContainText('Rejected')
+  await expect(ratio).toBeEnabled()
+  await expect(add).toBeEnabled()
+  await expect(ruledOff).toBeDisabled()
+
+  fail = false
+  await page.locator('#savebar-save').click()
+  await expect(page.locator('.snack')).toContainText('Saved:')
+  await expect(ratio).toBeEnabled()
+  await expect(ruledOff).toBeDisabled()
+})

@@ -29,7 +29,6 @@ services:
         condition: service_healthy
     environment:
       TORZNAB_URL: "http://192.168.1.50:3333/torznab/api"
-      TORZNAB_NAME: "BitMagnet"
       TORRENT_PORT: "6881"
       LSD_ENABLED: "false"
       CACHE_MAX_GB: "50"

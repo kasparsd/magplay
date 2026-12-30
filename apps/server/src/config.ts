@@ -109,7 +109,7 @@ const field = (item: ListItem, key: string): string => {
 }
 
 /**
- * Source configs from the `sources` setting's items ({ id, type, name, url, apiKey, indexer }).
+ * Source configs from the `sources` setting's items ({ id, type, url, apiKey, indexer }).
  * `indexer` is Jackett's indexer id or filter, or Prowlarr's comma-separated indexer ids.
  */
 export function sourceConfigs (items: readonly ListItem[]): SourceConfig[] {

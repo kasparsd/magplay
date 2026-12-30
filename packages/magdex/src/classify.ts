@@ -168,8 +168,8 @@ function withResolution (group: number, name: string[]): number {
   return group + (resolution(name) ?? 0)
 }
 
-/** The category for a video: TV or movie, at the resolution the name states. */
-const video = (name: string[]): number => withResolution(isTv(name) ? 5000 : 2000, name)
+/** The category for a video: TV or movie, at the resolution the name states. "S1" is a season here; elsewhere it may be a phone. */
+const video = (name: string[]): number => withResolution(isTv(name) || anyWord(name, /^s\d$/) ? 5000 : 2000, name)
 
 /** Newznab id from a torrent's name and its files. */
 export function classify (name: string, files: readonly TorrentFile[]): number {

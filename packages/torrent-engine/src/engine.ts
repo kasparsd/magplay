@@ -462,10 +462,12 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
     // Metadata saved on an earlier visit: no need to wait for peers to send it again
     const folder = path.join(dir, ih)
     const metaFile = path.join(folder, 'meta.torrent')
-    const saved = await fs.readFile(metaFile).catch(() => null)
+    // A part of the file, left by a crash, counts as none. A very short one even parses, as a bare info hash.
+    const stored = await fs.readFile(metaFile).then(bytes => parseTorrent(bytes)).catch(() => null)
+    const saved = stored?.infoHash === ih ? stored : null
     const savedUploaded = await fs.readFile(path.join(folder, 'seed.json'))
       .then(b => (JSON.parse(b.toString()) as { uploaded?: unknown }).uploaded).catch(() => 0)
-    if (saved && !existing) parsed = await parseTorrent(saved)
+    if (saved && !existing) parsed = saved
     const bitfield = saved && !existing ? await resumable(folder, parsed.files ?? []) : undefined
     const { extraTrackers, metadataTimeoutMs, checkingTimeoutMs } = live()
     const announce = announceList(parsed, extraTrackers)
@@ -517,7 +519,8 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
     // Both finish before the load does: a torrent that can be deleted must already have the metadata that deleting keeps
     if (!saved) {
       await fs.mkdir(folder, { recursive: true })
-        .then(() => fs.writeFile(metaFile, torrent.torrentFile))
+        .then(() => fs.writeFile(`${metaFile}.tmp`, torrent.torrentFile))
+        .then(() => fs.rename(`${metaFile}.tmp`, metaFile))
         .catch((err: unknown) => logger.error('torrent.metadata.save.failed', { err }))
     }
     await saveResume(folder, snapshot(torrent))

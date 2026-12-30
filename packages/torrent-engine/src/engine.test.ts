@@ -92,6 +92,23 @@ test('a torrent whose data is on disk loads without peers, reads byte ranges and
   assert.deepEqual(await collect(restored.read(0, 9, AbortSignal.timeout(5000))), data.subarray(0, 10))
 })
 
+test('a truncated meta.torrent is treated as absent and saved again', async t => {
+  const { dir, engine } = await setup(t)
+  // Cut at 40 bytes the file doesn't parse; at 20 it parses as a bare info hash, of the wrong torrent
+  for (const length of [40, 20]) {
+    const data = Buffer.alloc(PIECE, length)
+    const { bytes, infoHash } = await torrentFor(`cut-${length}.bin`, data)
+    const folder = path.join(dir, infoHash)
+    await fs.mkdir(folder)
+    await fs.writeFile(path.join(folder, `cut-${length}.bin`), data)
+    await fs.writeFile(path.join(folder, 'meta.torrent'), bytes.subarray(0, length))
+
+    await engine.add(bytes)
+    assert.equal((await parseTorrent(await fs.readFile(path.join(folder, 'meta.torrent')))).infoHash, infoHash)
+    assert.deepEqual((await fs.readdir(folder)).filter(entry => entry.startsWith('meta.')), ['meta.torrent'])
+  }
+})
+
 test('a long read lets go of the bytes it has already yielded', async t => {
   const { dir, engine } = await setup(t)
   const data = Buffer.alloc(32 * PIECE, 1)

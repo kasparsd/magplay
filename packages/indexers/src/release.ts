@@ -1,5 +1,5 @@
 // The common shape every source adapter returns, so search, dedupe and the UI don't care where a result came from.
-import { badges } from '@magplay/release-info'
+import { badges, magnetInfoHash } from '@magplay/release-info'
 import type { PlaybackEffort, TitleBadges } from '@magplay/release-info'
 import { SourceError, fetchFailure, isAbort } from './errors.ts'
 
@@ -51,7 +51,7 @@ export function release ({ title: rawTitle, infoHash: rawHash, magnet: rawMagnet
   if (!title) return null
   // A magnet with only a BitTorrent v2 hash (btmh) can't be played.
   let magnet = typeof rawMagnet === 'string' && /^magnet:.*btih:/is.test(rawMagnet) ? rawMagnet : null
-  let infoHash: string | null = (text(rawHash) || /btih:([a-f0-9]{40})/i.exec(magnet ?? '')?.[1] || '').toLowerCase()
+  let infoHash: string | null = (text(rawHash) || magnetInfoHash(magnet ?? '') || '').toLowerCase()
   if (!/^[a-f0-9]{40}$/.test(infoHash)) infoHash = null
   if (!magnet && infoHash) magnet = `magnet:?xt=urn:btih:${infoHash}&dn=${encodeURIComponent(title)}`
   const link = !magnet && typeof rawLink === 'string' && /^https?:\/\//.test(rawLink) ? rawLink : null

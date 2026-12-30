@@ -87,8 +87,9 @@ export function createExplore ({ builtIn = () => null, urls, timeoutMs, logger =
   function cached<T> (key: string, load: () => Promise<T>, ttl = 60_000): Promise<T> {
     const hit = cache.get(key)
     if (hit && Date.now() - hit.at < ttl) return hit.value as Promise<T>
-    const value = observeJob(logger, metrics, 'explore', async () => await load()).catch((err: unknown) => {
-      cache.delete(key)
+    const value: Promise<T> = observeJob(logger, metrics, 'explore', async () => await load()).catch((err: unknown) => {
+      // A rebuild may have put a newer answer under this key
+      if (cache.get(key)?.value === value) cache.delete(key)
       throw err
     })
     cache.set(key, { at: Date.now(), value })

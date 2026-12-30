@@ -233,18 +233,18 @@ const POLICY = {
   PasswordResetProviderId: 'Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider',
 }
 
+/** Sets an entry as the newest, dropping the oldest past ITEMS_KEPT. */
+function remember<T> (map: Map<string, T>, key: string, value: T): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > ITEMS_KEPT) map.delete(map.keys().next().value!)
+}
+
 export function jellyfinRoutes ({ engine, search, play, users, history, logger = noopLogger }: JellyfinDeps): Route[] {
   // What has been listed, so that an app can ask for it by id. Oldest first out.
   const items = new Map<string, Item>()
   const keep = (list: Item[]): Item[] => {
-    for (const item of list) {
-      items.delete(item.id)
-      items.set(item.id, item)
-    }
-    for (const id of items.keys()) {
-      if (items.size <= ITEMS_KEPT) break
-      items.delete(id)
-    }
+    for (const item of list) remember(items, item.id, item)
     return list
   }
   const found = (id: string): Item => {
@@ -278,7 +278,7 @@ export function jellyfinRoutes ({ engine, search, play, users, history, logger =
     if (!file) throw new HttpError(404, 'This torrent has no video')
     release.infoHash = torrent.infoHash
     history.see({ infoHash: torrent.infoHash, idx: file.idx, name: file.name, torrentName: torrent.name ?? release.label, season: file.season, episode: file.episode })
-    if (!playing.has(playingKey(item, release.id))) playing.set(playingKey(item, release.id), { ih: torrent.infoHash, idx: file.idx, duration: null })
+    if (!playing.has(playingKey(item, release.id))) remember(playing, playingKey(item, release.id), { ih: torrent.infoHash, idx: file.idx, duration: null })
     return { ih: torrent.infoHash, idx: file.idx, name: file.name, size: file.size }
   }
   // A pack's episodes are separate items that share a release
@@ -453,7 +453,7 @@ export function jellyfinRoutes ({ engine, search, play, users, history, logger =
         logger.warn('jellyfin.probe.failed', { reason: err instanceof Error ? err.name : 'unknown' })
         return null
       })
-      playing.set(playingKey(item, release.id), { ih: file.ih, idx: file.idx, duration: probe?.duration ?? null })
+      remember(playing, playingKey(item, release.id), { ih: file.ih, idx: file.idx, duration: probe?.duration ?? null })
       const source = mediaSource({ ...release, size: file.size }, probe, file.name.split('.').pop()?.toLowerCase())
       json(res, 200, { MediaSources: [source], PlaySessionId: hexId(`${release.id}:${Date.now()}`) })
     }),
@@ -461,7 +461,9 @@ export function jellyfinRoutes ({ engine, search, play, users, history, logger =
     route('GET|HEAD', '/videos/:id/:file', async ({ req, res, params, query }) => {
       if (!/^stream(\.\w+)?$/.test(params.file)) throw new HttpError(404, 'Only direct play is supported')
       const item = found(params.id)
-      const file = await video(item, releaseOf(item, query.get('mediasourceid')))
+      const release = releaseOf(item, query.get('mediasourceid'))
+      // A player asks for many ranges; only the first needs the torrent looked up and the file recorded
+      const file = playing.get(playingKey(item, release.id)) ?? await video(item, release)
       await serveRaw(req, res, engine, file.ih, file.idx, { download: false })
     }),
   ]

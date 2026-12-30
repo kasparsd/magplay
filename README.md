@@ -112,7 +112,6 @@ services:
       CACHE_MAX_GB: "50"
       # To search by name, add one or more indexers you have set up:
       # TORZNAB_URL: "http://bitmagnet:3333/torznab/api"   # BitMagnet
-      # TORZNAB_NAME: "BitMagnet"
       # JACKETT_URL: "http://jackett:9117"
       # JACKETT_APIKEY: "…"
       # PROWLARR_URL: "http://prowlarr:9696"
@@ -147,7 +146,7 @@ Both build for `linux/arm64` and `linux/amd64`, run as `node`, and have a
 healthcheck on `GET /health`. From a checkout, `docker build .` builds the full
 image and `docker build --target core .` the core one.
 
-Both images cap the Node heap at 128 MiB (`NODE_OPTIONS=--max-old-space-size=128`), because Node 24 would otherwise keep a 259 MiB heap ceiling in a container of 512 MiB or less. Give a small host's container 384 MiB and no extra swap. The measurement is in [Container memory](docs/resources.md#container-memory).
+Both images cap the Node heap at 128 MiB (`NODE_OPTIONS="--max-old-space-size=128 --max-semi-space-size=1"`), because Node 24 would otherwise keep a 259 MiB heap ceiling in a container of 512 MiB or less. If you set `NODE_OPTIONS` yourself, keep both options: without the second, a large host can spend whole cores collecting garbage. Give a small host's container 384 MiB and no extra swap. The measurement is in [Container memory](docs/resources.md#container-memory).
 
 Publishing a GitHub release `vX.Y.Z` tags both images `X.Y.Z`, `X.Y` and `X`;
 a prerelease (such as `vX.Y.Z-rc.1`) gets only its exact version. Every push to
@@ -184,9 +183,9 @@ such as "Jackett timed out after 30 s".
 | **BitMagnet** | `TORZNAB_URL` | Torznab |
 | **Jackett** | `JACKETT_URL`, `JACKETT_APIKEY`, `JACKETT_INDEXER` | Torznab |
 | **Prowlarr** | `PROWLARR_URL`, `PROWLARR_APIKEY`, `PROWLARR_INDEXERS` | REST |
-| **Any Torznab feed** | `TORZNAB_URL_2` … `TORZNAB_URL_9`, `TORZNAB_APIKEY_n`, `TORZNAB_NAME_n` | Torznab |
+| **Any Torznab feed** | `TORZNAB_URL_2` … `TORZNAB_URL_9`, `TORZNAB_APIKEY_n` | Torznab |
 
-Sources can also be added in **Settings**.
+Sources can also be added in **Settings**. Each source is shown by the host name of its URL.
 
 magplay can also find torrents by itself: set `MAGDEX_ENABLED=true`, or turn on **Built-in index** in Settings. It crawls the BitTorrent DHT into `magdex/index.db` in the data folder and is searched with the other sources. It uses the network and disk all the time and starts empty, so results appear as it finds them. It runs only while the data folder's disk has `MIN_FREE_GB` free, and continues by itself once space is back. Turning it off keeps the database, which the cache limit never deletes. On a NAS, running [magdex-server](apps/magdex/README.md) in its own container keeps a crawler problem away from playback.
 
@@ -234,7 +233,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 |---|---|---|
 | `PORT` | `8080` | HTTP port |
 | `TORZNAB_URL` | — | Torznab feed. `TORZNAB_URL_2` … `_9` add more feeds. With no indexer env vars set, there are no sources and the server says so at startup. |
-| `TORZNAB_APIKEY`, `TORZNAB_NAME` | empty, host name | API key (sent as `apikey=`) and display name; also `_2` … `_9` |
+| `TORZNAB_APIKEY` | empty | API key (sent as `apikey=`); also `_2` … `_9` |
 | `JACKETT_URL`, `JACKETT_APIKEY` | — | Jackett base URL and key |
 | `JACKETT_INDEXER` | `all` | Jackett indexer id, `all`, or a filter expression |
 | `PROWLARR_URL`, `PROWLARR_APIKEY` | — | Prowlarr base URL and key |
