@@ -67,6 +67,23 @@ export const problems = (checks: readonly StatusCheck[]): StatusCheck[] => check
 /** A busy-slot count or cache size on the Debug page; a limit of 0 means unbounded. */
 export interface DebugResource { id: string, label: string, used: number, limit: number, unit?: 'bytes' }
 
+/** What magplay itself uses, without ffmpeg. Rates are averages over `windowS`, and null until there is something to average. */
+export interface DebugRuntime {
+  windowS: number
+  /** Processor cores in use; 1 is one full core. */
+  cpuCores: number | null
+  hostCores: number
+  residentBytes: number
+  /** The main thread's JavaScript heap. */
+  heapUsedBytes: number
+  heapLimitBytes: number
+  /** The part of it for new objects. */
+  youngBytes: number
+  fullCollectionsPerMin: number | null
+  /** The built-in index's crawler, per minute; null while it is off. */
+  crawler: { queries: number, replies: number, lookups: number, withPeers: number, found: number, metadataFailed: number } | null
+}
+
 export interface DebugInfo {
   version: string
   node: string
@@ -81,6 +98,7 @@ export interface DebugInfo {
   transcodeEncoder?: string
   /** Busy slots and limits for each kind of heavy work. */
   resources: DebugResource[]
+  runtime: DebugRuntime
   disk: { free: number, size: number, cacheBytes: number, cacheMaxBytes: number } | null
   log: LogRecord[]
   logging: { level: LogLevel | 'silent', dropped: number }

@@ -84,6 +84,30 @@ function infoList (cells: Array<[string, ReadoutValue]>): HTMLElement {
   }))
 }
 
+/** Rates below 10 keep a decimal, so a rare event isn't shown as none. */
+const perMinute = (n: number): string => `${n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 1 : 0 })} per minute`
+
+function performanceList (r: DebugInfo['runtime']): HTMLElement {
+  const { crawler } = r
+  const measuring = 'Measuring…'
+  return infoList([
+    ['Processor', r.cpuCores === null ? measuring : { text: `${r.cpuCores.toFixed(2)} of ${r.hostCores} ${r.hostCores === 1 ? 'core' : 'cores'}`, fraction: r.cpuCores / r.hostCores }],
+    ['Memory', size(r.residentBytes)],
+    ['JavaScript memory', { text: `${size(r.heapUsedBytes)} of ${size(r.heapLimitBytes)}`, fraction: r.heapUsedBytes / r.heapLimitBytes }],
+    ['Space for new objects', size(r.youngBytes)],
+    ['Full memory clean-ups', r.fullCollectionsPerMin === null ? measuring : perMinute(r.fullCollectionsPerMin)],
+    ...(crawler
+      ? [
+        ['Index queries', `${perMinute(crawler.queries)}${crawler.queries ? `, ${Math.min(100, Math.round(crawler.replies / crawler.queries * 100))}% answered` : ''}`],
+        ['Index lookups', perMinute(crawler.lookups)],
+        ['New torrents with peers', perMinute(crawler.withPeers)],
+        ['New torrents added', perMinute(crawler.found)],
+        ['New torrents without details', perMinute(crawler.metadataFailed)],
+      ] satisfies Array<[string, string]>
+      : []),
+  ])
+}
+
 const READOUTS: Record<string, () => ReadoutValue> = {
   'connection.result': () => {
     const r = readConnection()
@@ -108,6 +132,7 @@ const READOUTS: Record<string, () => ReadoutValue> = {
   'debug.server': () => debug
     ? infoList([['Version', debug.version], ['Uptime', uptime(debug.uptimeS)], ['Node', debug.node], ['ffmpeg', debug.ffmpeg ?? 'not installed'], ['Conversion', debug.serverConversion ? 'on the server (ffmpeg)' : 'in the browser when it can and this browser allows it, otherwise in Node; nothing is re-encoded'], ['Encoders', (debug.encoders ?? []).join(', ') || 'none'], ['Transcode encoder', debug.transcodeEncoder ?? 'auto']])
     : loading('Loading…'),
+  'debug.runtime': () => debug ? performanceList(debug.runtime) : loading('Loading…'),
   'debug.resources': () => {
     if (!debug) return loading('Loading…')
     const resources = debug.resources
@@ -183,7 +208,7 @@ async function loadDebug (): Promise<void> {
   } catch {
     return
   }
-  for (const key of ['cache.usage', 'debug.server', 'debug.resources', 'debug.log']) refreshReadout(key)
+  for (const key of ['cache.usage', 'debug.server', 'debug.runtime', 'debug.resources', 'debug.log']) refreshReadout(key)
   syncPresentation() // the transcode settings depend on whether this server has ffmpeg
 }
 

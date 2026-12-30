@@ -11,7 +11,7 @@ import { freeHeadroom } from '@magplay/torrent-engine'
 import { BUILT_IN_INDEX } from '@magplay/api-contract'
 import type { DebugResource } from '@magplay/api-contract'
 import type * as magdex from 'magdex'
-import type { Magdex } from 'magdex'
+import type { Magdex, MagdexActivity } from 'magdex'
 import { createMagdexBrowser } from './magdex-browser.ts'
 import type { CheckResult } from './status.ts'
 
@@ -36,6 +36,8 @@ export interface MagdexService {
   /** Explore's status check; null while it isn't filled from here. */
   checkTitles: () => Promise<CheckResult | null>
   resources: () => Promise<DebugResource[]>
+  /** What it is doing, cheap enough to ask every second. `working`: opening, or fetching or matching films and series. */
+  activity: () => { crawler: MagdexActivity['crawler'], working: boolean }
   /** Stops the index for good, giving up after `closeTimeoutMs` so shutdown is never held up. */
   close: () => Promise<void>
 }
@@ -230,6 +232,10 @@ export function createMagdexService ({
         { id: 'magdexTorrents', label: 'Built-in index torrents', used: status.torrents, limit: 0 },
         ...(status.crawler ? [{ id: 'magdexFetched', label: 'Built-in index found since start', used: status.crawler.fetched, limit: 0 }] : []),
       ]
+    },
+    activity () {
+      const now = running?.activity()
+      return { crawler: now?.crawler ?? null, working: now ? now.titles : wanted && !failure && !lowSpace }
     },
     async close () {
       closed = true

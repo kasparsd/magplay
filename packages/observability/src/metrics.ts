@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { Counter, Gauge, Histogram, Registry } from '@prometheus-io/client'
 import { collectRuntime } from './runtime.ts'
+import type { Runtime } from './runtime.ts'
 import { noopLogger } from './logger.ts'
 import type { Logger, Fields } from './logger.ts'
 
 export type Outcome = 'success' | 'failure' | 'timeout' | 'rejected' | 'cancelled'
 export type JobKind = 'source' | 'explore' | 'torrent' | 'verification' | 'probe' | 'subtitle' | 'conversion'
 export type Resource = 'hls' | 'torrent' | 'probe' | 'subtitle' | 'disk'
+/** What the built-in index's crawler has done since it started. */
+export type CrawlerEvent = 'sent' | 'received' | 'lookups' | 'withPeers' | 'fetched' | 'failed' | 'refreshed' | 'blocked'
+export type CrawlerCounts = Record<CrawlerEvent, number>
 export interface OperationContext { logger: Logger }
 export interface Metrics {
   http: (route: string, method: string, status: number, seconds: number) => void
@@ -24,6 +28,9 @@ export function outcome (err: unknown): Outcome {
   return 'failure'
 }
 const oneOf = (value: string, values: readonly string[]): string => values.includes(value) ? value : 'other'
+const CRAWLER_EVENTS: Record<CrawlerEvent, string> = { sent: 'query', received: 'reply', lookups: 'lookup', withPeers: 'lookup_with_peers', fetched: 'found', failed: 'metadata_failed', refreshed: 'recounted', blocked: 'blocked' }
+/** How much a counter grew; one below its last reading was started again from zero. */
+export const growth = (before: number, after: number): number => after >= before ? after - before : after
 const GROUPS = ['health', 'static', 'control', 'status', 'raw', 'tar', 'hls', 'subs', 'other']
 export function routeGroup (route: string): string {
   if (route === '/health') return 'health'
@@ -34,7 +41,7 @@ export function routeGroup (route: string): string {
 }
 export function createMetrics ({ version = 'unknown', runtime = true }: { version?: string, runtime?: boolean } = {}) {
   const registry = new Registry()
-  let stopRuntime: (() => void) | undefined = runtime ? collectRuntime(registry) : undefined
+  let running: Runtime | undefined = runtime ? collectRuntime(registry) : undefined
   const registers = [registry]
   new Gauge({ name: 'magplay_build_info', help: 'Application version', labelNames: ['version'], registers }).set({ version }, 1)
   const requests = new Counter({ name: 'magplay_http_requests_total', help: 'Terminal HTTP responses', labelNames: ['group', 'method', 'status_class'], registers })
@@ -49,6 +56,8 @@ export function createMetrics ({ version = 'unknown', runtime = true }: { versio
   const storage = new Gauge({ name: 'magplay_storage_bytes', help: 'Latest storage snapshot', labelNames: ['kind'], registers })
   const freshness = new Gauge({ name: 'magplay_storage_observed_timestamp_seconds', help: 'Time of the latest successful disk snapshot', registers })
   const entries = new Gauge({ name: 'magplay_cache_entries', help: 'Cached entries', labelNames: ['kind'], registers })
+  const crawled = new Counter({ name: 'magplay_index_crawler_events_total', help: 'What the crawler of the built-in index did; absent while it never ran', labelNames: ['event'], registers })
+  let previousCrawl: CrawlerCounts | null = null
   let previousDrops = 0
   const drops = new Counter({ name: 'magplay_telemetry_dropped_total', help: 'Cumulative application logging losses', registers })
   const metrics: Metrics = {
@@ -74,8 +83,14 @@ export function createMetrics ({ version = 'unknown', runtime = true }: { versio
     observed (at: number) { freshness.set(at / 1000) },
     cache (kind: 'probe' | 'subtitle' | 'links' | 'explore', count: number) { entries.set({ kind }, count) },
     drops (count: number) { drops.inc(Math.max(0, count - previousDrops)); previousDrops = count },
-    startRuntime () { stopRuntime ??= collectRuntime(registry) },
-    close () { stopRuntime?.(); stopRuntime = undefined; registry.clear() },
+    /** Null while the index is off. */
+    crawler (counts: CrawlerCounts | null) {
+      if (counts) for (const key of Object.keys(CRAWLER_EVENTS) as CrawlerEvent[]) crawled.inc({ event: CRAWLER_EVENTS[key] }, growth(previousCrawl?.[key] ?? 0, counts[key]))
+      previousCrawl = counts && { ...counts }
+    },
+    startRuntime () { running ??= collectRuntime(registry) },
+    fullCollections: () => running?.fullCollections() ?? 0,
+    close () { running?.stop(); running = undefined; registry.clear() },
   }
 }
 

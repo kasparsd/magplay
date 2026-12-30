@@ -1,4 +1,6 @@
 export { createLogging, noopLogger, sanitize } from './logger.ts'
 export type { Logger, Logging, Fields, LogLevel } from './logger.ts'
-export { createMetrics, noopMetrics, outcome, observeJob, routeGroup } from './metrics.ts'
-export type { Metrics, Outcome, JobKind, Resource, OperationContext } from './metrics.ts'
+export { readMemory } from './runtime.ts'
+export type { Memory } from './runtime.ts'
+export { createMetrics, growth, noopMetrics, outcome, observeJob, routeGroup } from './metrics.ts'
+export type { CrawlerCounts, CrawlerEvent, Metrics, Outcome, JobKind, Resource, OperationContext } from './metrics.ts'

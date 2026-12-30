@@ -312,6 +312,7 @@ export const SETTINGS: readonly SettingDef[] = [
 
   // Debug
   { key: 'debug.server', section: 'debug', scope: 'server', type: 'readout', label: 'Server', group: 'Server' },
+  { key: 'debug.runtime', section: 'debug', scope: 'server', type: 'readout', label: 'Performance', help: 'Averages of the last 5 minutes, without ffmpeg.', group: 'Server' },
   { key: 'debug.resources', section: 'debug', scope: 'server', type: 'readout', label: 'In use', group: 'Server' },
   { key: 'debug.diagnostics', section: 'debug', scope: 'server', type: 'action', label: 'Diagnostics', help: 'Copy server details, settings and logs as JSON. API keys are hidden.', button: 'Copy diagnostics', group: 'Server' },
   { key: 'connection.test', section: 'debug', scope: 'browser', type: 'action', label: 'Connection to server', group: 'Speed test', help: 'Download test data for about 5 seconds. Results are saved in this browser.', button: 'Run speed test' },

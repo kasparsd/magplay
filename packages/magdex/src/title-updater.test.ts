@@ -56,6 +56,8 @@ test('fetches titles once and matches what is there', async t => {
     const magdex = await openMagdex({ dataDir, crawl: false, titlesEveryDays: 30, titlesUrl: url })
     await until(magdex, titles => titles.matched === 1)
     assert.deepEqual((await magdex.status()).titles, { known: 1, matched: 1, error: null })
+    for (let i = 0; i < 100 && magdex.activity().titles; i++) await sleep(10)
+    assert.deepEqual(magdex.activity(), { crawler: null, titles: false })
     assert.equal((await magdex.title('tt0133093', 5))?.releases.length, 1, `run ${run}`)
     await magdex.close()
   }
