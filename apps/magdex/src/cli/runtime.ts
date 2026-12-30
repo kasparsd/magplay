@@ -14,7 +14,7 @@ export interface CliRuntime {
   stdin: AsyncIterable<Buffer>
   stdout: CliOutput
   stderr: CliOutput
-  /** Emits SIGINT and SIGTERM, with the name as the argument. */
+  /** Emits SIGINT, SIGTERM and SIGHUP, with the name as the argument. */
   signals: EventEmitter
   /** Ends the process at once, as the signal would have. */
   end: (signal: NodeJS.Signals) => void

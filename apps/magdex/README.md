@@ -18,6 +18,7 @@ services:
     mem_limit: 256m
 volumes:
   magdex_data:
+    name: magdex_data
 ```
 
 The image is built for `linux/arm64` and `linux/amd64`. `edge` follows `main`; releases carry magplay's version, such as `0.10.0`. From a checkout, build it at the repository root with `docker build -t magdex-server -f apps/magdex/Dockerfile .`.
@@ -55,15 +56,20 @@ Serving finds new torrents slowly, to stay out of the way. `fill` opens ten time
 npx magdex fill --data-dir filled --for 12h
 ```
 
-Without `--for` it runs until Ctrl+C, which saves what was found; a second Ctrl+C stops it at once. Run it again to continue: torrents it knows are skipped. It saves in large batches, so a crash can lose the last five minutes. **Many connections can overload a home router:** if the network becomes slow, use a lower `--connections`.
+Without `--for` it runs until Ctrl+C, which saves what was found; a second Ctrl+C stops it at once. Run it again to continue: torrents it knows are skipped. It saves in large batches, so a crash can lose the last five minutes. **Many connections can overload a home router:** if the network becomes slow, use a lower `--connections`. A computer that sleeps finds nothing; on a Mac, `caffeinate -i npx magdex fill …` keeps it awake.
+
+The variables above also apply here: a `CRAWL_PACKETS_PER_SECOND` meant for serving slows a fill down, and the first line then says so.
 
 In Docker, raise Node's heap limit for a fill, and stop it with time to save:
 
 ```bash
-docker run -d --name magdex-fill -v magdex_data:/data -e NODE_OPTIONS="--max-old-space-size=512 --max-semi-space-size=1" ghcr.io/kasparsd/magdex-server:edge fill
+docker run -d --name magdex-fill -v magdex_filled:/data -e NODE_OPTIONS="--max-old-space-size=512 --max-semi-space-size=1" ghcr.io/kasparsd/magdex-server:edge fill
 docker logs -f magdex-fill
 docker stop -t 60 magdex-fill
+docker cp magdex-fill:/data/. filled/
 ```
+
+The last line copies the index out, for a merge elsewhere; `filled` must be new or empty. `docker start magdex-fill` continues the fill.
 
 `NODE_OPTIONS` replaces both of the image's options (`--max-old-space-size=96 --max-semi-space-size=1`), so pass both. Leave out a memory limit, or set it well above the heap's.
 
@@ -75,7 +81,9 @@ Fill on a strong computer, then add the result to the index on a NAS. Stop the f
 docker run --rm --init -v magdex_data:/data -v "$PWD/filled:/from:ro" ghcr.io/kasparsd/magdex-server:edge merge /from/index.db
 ```
 
-- The other index is only read. With an `index.db-wal` next to it, its folder must be writable: leave out `:ro`.
+- An image from before 0.11.0 has no `merge`: run `docker pull` first.
+- There must be an index to add to. `there is no index to merge into` means that the volume or folder is another one than the server's.
+- The other index is only read. With an `index.db-wal` next to it, its folder must be writable for user 1000: leave out `:ro`.
 - Torrents that are new here are added with their dates and file words. They show up as the newest, because "newest first" is the order of insertion.
 - For torrents in both, the more recent count of seeders is kept, and missing file names are filled in. Nothing is deleted.
 - It first sorts the file words of the other index, which for millions of torrents takes minutes and temporary disk space. `SQLITE_TMPDIR` says where that is.

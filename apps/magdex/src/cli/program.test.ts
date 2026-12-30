@@ -165,11 +165,12 @@ test('fill passes on its options, and only the settings that are set', async () 
   await settle()
   set.signal('SIGTERM')
   await set.code
+  assert.match(set.written.stderr, /over 2000 connections and at most 500 packets\/s;/)
   assert.deepEqual(set.fake.opened, [{ dataDir: 'other', cacheMb: 8, connections: 2000, bulk: true, packetsPerSecond: 500, saveIntervalS: 30 }])
 })
 
 test('a stop signal ends fill with exit 0 and counts what was saved last', async () => {
-  for (const name of ['SIGINT', 'SIGTERM']) {
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     const { fake, written, signals, signal, code, ended } = start(['fill', '--json'])
     await settle()
     Object.assign(fake.crawler, { fetched: 12, blocked: 2, added: 3 })
@@ -180,7 +181,7 @@ test('a stop signal ends fill with exit 0 and counts what was saved last', async
     assert.deepEqual(ended, [])
     assert.deepEqual(JSON.parse(written.stdout), { seconds: 0, added: 10, torrents: 110, blocked: 2 })
     assert.match(written.stderr, /^filling data, which has 100 torrents, over 600 connections/)
-    assert.equal(signals.listenerCount('SIGINT') + signals.listenerCount('SIGTERM'), 0)
+    assert.equal(signals.eventNames().length, 0)
   }
 })
 

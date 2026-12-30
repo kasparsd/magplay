@@ -18,6 +18,7 @@ beforeEach(() => {
   dataDir = path.join(dir, 'data')
   target = path.join(dataDir, 'index.db')
   source = path.join(dir, 'source.db')
+  fill(target, [])
 })
 
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
@@ -219,6 +220,7 @@ test('a source that cannot be written', { skip: process.getuid?.() === 0 }, asyn
 })
 
 test('refuses what is no other index, and creates nothing', async () => {
+  rmSync(dataDir, { recursive: true })
   const at = (name: string, sql?: string): string => {
     const file = path.join(dir, name)
     if (sql === undefined) return file
@@ -245,6 +247,10 @@ test('refuses what is no other index, and creates nothing', async () => {
     await assert.rejects(merge(file), message)
     assert.equal(existsSync(dataDir), false)
   }
+
+  fill(source, [torrent(1, 'film')])
+  await assert.rejects(merge(), /there is no index to merge into at .*index\.db/)
+  assert.equal(existsSync(dataDir), false)
 
   fill(target, [torrent(1, 'film')])
   symlinkSync(target, at('symlink'))

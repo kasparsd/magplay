@@ -8,6 +8,8 @@ const UNITS = { s: 1, m: 60, h: 3600, d: 86_400 }
 const PACE_WINDOW = 120
 /** npx passes on a Ctrl+C that the terminal has sent us too, so one key press arrives twice. */
 const SAME_SIGNAL_MS = 500
+/** SIGHUP is a closed terminal or a lost SSH connection. */
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
 
 function seconds (value: string): number {
   const [, digits, unit] = /^(\d{1,9})([smhd])$/.exec(value) ?? []
@@ -76,7 +78,7 @@ Environment:
         stop()
       } else if (Date.now() - firstSignal >= SAME_SIGNAL_MS) rt.end(signal)
     }
-    for (const signal of ['SIGINT', 'SIGTERM']) rt.signals.on(signal, onSignal)
+    for (const signal of STOP_SIGNALS) rt.signals.on(signal, onSignal)
 
     let timer: NodeJS.Timeout | undefined
     try {
@@ -88,7 +90,7 @@ Environment:
       let failure: unknown
       try {
         before = (await magdex.status()).torrents
-        progress.say(`filling ${options.dataDir}, which has ${count(before)} torrents, over ${connections} connections; Ctrl+C saves and stops`)
+        progress.say(`filling ${options.dataDir}, which has ${count(before)} torrents, over ${connections} connections${options.packetsPerSecond ? ` and at most ${count(options.packetsPerSecond)} packets/s` : ''}; Ctrl+C saves and stops`)
         const line = paceLine()
         line(0, crawled())
         // Looks at the clock instead of waiting for the end: a timer can't wait longer than 24 days.
@@ -114,7 +116,7 @@ Environment:
       printResult(rt, values, { seconds: took, added, torrents: before + added, blocked },
         `added ${count(added)} torrents in ${duration(took)}; the index has ${count(before + added)}, and the safety filter blocked ${count(blocked)}`)
     } finally {
-      for (const signal of ['SIGINT', 'SIGTERM']) rt.signals.off(signal, onSignal)
+      for (const signal of STOP_SIGNALS) rt.signals.off(signal, onSignal)
     }
   },
 }

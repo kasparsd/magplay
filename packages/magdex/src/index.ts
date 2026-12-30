@@ -1,5 +1,5 @@
 // The library's public API: an index that fills itself from the DHT. Nothing here speaks HTTP or reads the environment.
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { banned, classify, refine } from './classify.ts'
 import { startCrawler } from './crawler.ts'
@@ -133,10 +133,12 @@ export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<Magd
  * the torrents read so far; the first with file names that are new here takes a while.
  */
 export async function mergeIndex ({ dataDir, cacheMb = 16 }: Pick<MagdexOptions, 'dataDir' | 'cacheMb'>, source: string, onProgress?: (read: number, total: number) => void): Promise<MergeResult> {
-  // First, so that a refused merge creates nothing.
-  const from = openSource(source, path.join(dataDir, 'index.db'), cacheMb)
+  const target = path.join(dataDir, 'index.db')
+  const from = openSource(source, target, cacheMb)
   try {
-    const store = new Store(indexFile(dataDir), cacheMb)
+    // A new index would hide that the folder is the wrong one.
+    if (!existsSync(target)) throw new Error(`there is no index to merge into at ${target}; to start one there, copy ${source} to it`)
+    const store = new Store(target, cacheMb)
     try {
       return await mergeInto(store, from, onProgress)
     } finally {
