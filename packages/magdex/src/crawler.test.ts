@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import { once } from 'node:events'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
-import { bytes, get, int, parse } from './bencode.ts'
-import { addressOf, encodeQuery, estimate, isPublic, isUsable, Recent, startCrawler } from './crawler.ts'
+import { bytes, get, parse } from './bencode.ts'
+import { addressOf, compareDistance, estimate, isPublic, isUsable, nearness, queryEncoder, Recent, startCrawler } from './crawler.ts'
 import type { CrawlerOptions } from './crawler.ts'
 import { encode } from './bencode.ts'
 import { bloomInsert, fakeNode, fakePeer, sampleInfo, sha1 } from './crawler-test-helpers.ts'
@@ -64,10 +65,49 @@ test('filters local addresses', () => {
 })
 
 test('queries are read-only bencode', () => {
-  const message = parse(encodeQuery(Buffer.alloc(20, 1), 7, 'get_peers', { info_hash: Buffer.alloc(20, 2), scrape: 1 }))
-  assert.equal(int(get(message, 'ro')), 1)
-  assert.equal(int(get(get(message, 'a'), 'scrape')), 1)
-  assert.equal(bytes(get(message, 't'))!.readUInt32BE(), 7)
+  // An id that holds what the encoder looks for
+  const id = Buffer.from('6:target20:1:t4:abcd')
+  const target = Buffer.alloc(20, 2)
+  const t = Buffer.from([0, 0, 0, 7])
+  const getPeers = queryEncoder(id, 'get_peers')
+  const first = getPeers(7, target)
+  assert.deepEqual(first, encode({ a: { id, info_hash: target, scrape: 1 }, q: 'get_peers', ro: 1, t, y: 'q' }))
+  for (const name of ['find_node', 'sample_infohashes'] as const) {
+    assert.deepEqual(queryEncoder(id, name)(7, target), encode({ a: { id, target }, q: name, ro: 1, t, y: 'q' }))
+  }
+  // The first packet may still wait in the socket
+  getPeers(8, Buffer.alloc(20, 3))
+  assert.equal(bytes(get(parse(first), 't'))!.readUInt32BE(), 7)
+})
+
+test('orders ids by their whole XOR distance', () => {
+  const exact = (id: Buffer, hash: Buffer): bigint => BigInt(`0x${id.toString('hex')}`) ^ BigInt(`0x${hash.toString('hex')}`)
+  for (let i = 0; i < 2000; i++) {
+    const [hash, a, b] = [randomBytes(20), randomBytes(20), randomBytes(20)]
+    // Nodes near a hash share its first bytes, and two may share more with each other
+    hash.copy(a, 0, 0, i % 21)
+    a.copy(b, 0, 0, i % 19)
+    const text = hash.toString('latin1')
+    const near = (id: Buffer) => ({ id: id.toString('latin1'), near: nearness(id.toString('latin1'), text) })
+    const difference = exact(a, hash) - exact(b, hash)
+    assert.equal(Math.sign(compareDistance(near(a), near(b), text)), difference < 0n ? -1 : difference > 0n ? 1 : 0)
+  }
+})
+
+test('keeps to the packet rate', async t => {
+  const { crawler } = await crawl(t, { unknown: none, packetsPerSecond: 100 })
+  const started = performance.now()
+  crawler.refresh(Array.from({ length: 500 }, (_, i) => i.toString(16).padStart(40, '0')))
+  await sleep(600)
+  // Ten may be saved up
+  const most = 11 + (performance.now() - started + 50) / 10
+  assert.ok(crawler.stats.sent <= most && crawler.stats.sent > 30, `${crawler.stats.sent} sent, at most ${most}`)
+})
+
+test('gives up on silent nodes', async t => {
+  const { dht } = await crawl(t, {}, 'good', { silent: ['sample_infohashes'] })
+  // It asks the bootstrap nodes again only once the unanswered query is over
+  await until(() => dht.queries.filter(name => name === 'find_node').length > 1, 'still waiting')
 })
 
 test('Recent is bounded and expires', () => {

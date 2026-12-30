@@ -109,11 +109,25 @@ export function * entries (value: Value): Generator<[Buffer, Value]> {
   }
 }
 
+/** The value of an ASCII `key`. Compares in place: every message is read by key, and most of its fields are skipped. */
 export function get (value: Value | undefined, key: string): Value | undefined {
-  if (!value) return
-  for (const [name, found] of entries(value)) {
-    if (name.length === key.length && name.toString('latin1') === key) return found
+  if (value?.[0] !== DICT) return
+  for (let at = 1; value[at] !== END;) {
+    const from = stringEnd(value, at)
+    const end = valueEnd(value, from, 0)
+    if (isString(value, at, from, key)) return value.subarray(from, end)
+    at = end
   }
+}
+
+/** Whether the encoded string at data[at, end) is `text`. */
+function isString (data: Buffer, at: number, end: number, text: string): boolean {
+  const start = end - text.length
+  if (data[start - 1] !== COLON || natural(data, at, start - 1) !== text.length) return false
+  for (let i = 0; i < text.length; i++) {
+    if (data[start + i] !== text.charCodeAt(i)) return false
+  }
+  return true
 }
 
 export function encode (value: Encodable): Buffer {

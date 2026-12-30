@@ -11,7 +11,7 @@ import { once, setMaxListeners } from 'node:events'
 import { isIPv4 } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bytes, encode, get, int, list, parse } from './bencode.ts'
-import type { Encodable, Value } from './bencode.ts'
+import type { Value } from './bencode.ts'
 import { fetchInfo } from './metadata.ts'
 import type { Info, Timeouts } from './metadata.ts'
 import { isHash } from './types.ts'
@@ -227,11 +227,35 @@ interface Seed {
   address: number
 }
 
-export function encodeQuery (id: Buffer, transaction: number, name: string, args: Record<string, Encodable>): Buffer {
-  const t = Buffer.alloc(4)
-  t.writeUInt32BE(transaction)
+type QueryName = 'find_node' | 'get_peers' | 'sample_infohashes'
+
+/** Encodes one kind of query. Only the target and transaction id differ between two, so the rest is encoded once. */
+export function queryEncoder (id: Buffer, name: QueryName): (transaction: number, target: Buffer) => Buffer {
+  const blank = Buffer.alloc(20)
+  const args = name === 'get_peers' ? { id, info_hash: blank, scrape: 1 } : { id, target: blank }
   // `ro` marks us read-only (BEP 43).
-  return encode({ a: { id, ...args }, q: name, ro: 1, t, y: 'q' })
+  const template = encode({ a: args, q: name, ro: 1, t: Buffer.alloc(4), y: 'q' })
+  const label = name === 'get_peers' ? '9:info_hash20:' : '6:target20:'
+  const targetAt = template.lastIndexOf(label) + label.length
+  const transactionAt = template.lastIndexOf('1:t4:') + 5
+  return (transaction, target) => {
+    // A copy each time: a packet waits in the socket while others are encoded.
+    const packet = Buffer.from(template)
+    target.copy(packet, targetAt)
+    packet.writeUInt32BE(transaction, transactionAt)
+    return packet
+  }
+}
+
+interface Query {
+  to: number
+  name: QueryName
+  target: Buffer
+  over: { value: boolean } | undefined
+  resolve: (reply: Value | undefined) => void
+  reject: (reason: Error) => void
+  /** Set when it is sent. */
+  deadline: number
 }
 
 /** The UDP side: rate limited queries, and the replies to them. */
@@ -240,8 +264,12 @@ class Dht {
   /** Nodes that answered lately, where lookups start. */
   readonly seeds: Seed[] = []
   #oldestSeed = 0
-  readonly #id = randomBytes(20)
-  readonly #pending = new Map<number, { to: number, finish: (reply?: Buffer) => void }>()
+  readonly #encode: Record<QueryName, ReturnType<typeof queryEncoder>>
+  /** Queries waiting for their turn to be sent, and those sent, by transaction id. Both are oldest first. */
+  readonly #waiting: Query[] = []
+  readonly #pending = new Map<number, Query>()
+  #sendTimer: NodeJS.Timeout | undefined
+  #expiryTimer: NodeJS.Timeout | undefined
   /** Token bucket: one packet per `gap` ms, saving up at most ten. */
   readonly #gap: number
   #nextSend = 0
@@ -252,46 +280,86 @@ class Dht {
   constructor (stats: CrawlerStats, signal: AbortSignal, packetsPerSecond: number, queryMs: number) {
     this.#stats = stats
     this.#signal = signal
+    const id = randomBytes(20)
+    this.#encode = {
+      find_node: queryEncoder(id, 'find_node'),
+      get_peers: queryEncoder(id, 'get_peers'),
+      sample_infohashes: queryEncoder(id, 'sample_infohashes'),
+    }
     this.#gap = 1000 / Math.max(packetsPerSecond, 1)
     this.#queryMs = queryMs
     this.socket.on('error', () => {}) // Only a failed bind matters, and once() sees that.
     this.socket.on('message', (message, from) => this.#receive(message, from))
   }
 
-  async #throttle (): Promise<void> {
-    const now = performance.now()
-    // Turns are fixed points in time, so a late timer doesn't lower the rate.
-    const at = Math.max(this.#nextSend, now - this.#gap * 10)
-    this.#nextSend = at + this.#gap
-    if (at > now) await sleep(at - now, undefined, { signal: this.#signal })
+  /** The reply's `r` dictionary. `over` tells that nobody waits for the answer any more. */
+  query (to: number, name: QueryName, target: Buffer, over?: { value: boolean }): Promise<Value | undefined> {
+    return new Promise((resolve, reject) => {
+      if (this.#signal.aborted) {
+        reject(this.#signal.reason as Error)
+        return
+      }
+      this.#waiting.push({ to, name, target, over, resolve, reject, deadline: 0 })
+      if (!this.#sendTimer) this.#sendDue()
+    })
   }
 
-  /** The reply's `r` dictionary. `over` tells that nobody waits for the answer any more. */
-  async query (to: number, name: string, args: Record<string, Encodable>, over?: { value: boolean }): Promise<Value | undefined> {
-    await this.#throttle()
-    this.#signal.throwIfAborted()
-    if (over?.value || this.#pending.size >= MAX_PENDING) return
+  /** Sends the waiting queries whose turn has come. One timer wakes it for the next, however many wait. */
+  #sendDue (): void {
+    this.#sendTimer = undefined
+    while (this.#waiting.length) {
+      const query = this.#waiting[0]!
+      if (query.over?.value || this.#pending.size >= MAX_PENDING) {
+        this.#waiting.shift()
+        query.resolve(undefined)
+        continue
+      }
+      const now = performance.now()
+      // Turns are fixed points in time, so a late timer doesn't lower the rate.
+      const at = Math.max(this.#nextSend, now - this.#gap * 10)
+      if (at > now) {
+        this.#sendTimer = setTimeout(() => this.#sendDue(), at - now)
+        return
+      }
+      this.#nextSend = at + this.#gap
+      this.#waiting.shift()
+      this.#send(query, now)
+    }
+  }
+
+  #send (query: Query, now: number): void {
     let transaction: number
     do transaction = randomInt(2 ** 32)
     while (this.#pending.has(transaction))
-    const message = await new Promise<Buffer | undefined>(resolve => {
-      const finish = (reply?: Buffer): void => {
-        clearTimeout(timer)
-        this.#pending.delete(transaction)
-        resolve(reply)
-      }
-      const timer = setTimeout(finish, this.#queryMs)
-      this.#pending.set(transaction, { to, finish })
-      this.socket.send(encodeQuery(this.#id, transaction, name, args), to % 65536, host(to), error => {
-        if (error) finish()
-        else this.#stats.sent++
-      })
+    query.deadline = now + this.#queryMs
+    this.#pending.set(transaction, query)
+    this.#expiryTimer ??= setTimeout(() => this.#expire(), this.#queryMs)
+    this.socket.send(this.#encode[query.name](transaction, query.target), query.to % 65536, host(query.to), error => {
+      if (!error) this.#stats.sent++
+      else if (this.#pending.delete(transaction)) query.resolve(undefined)
     })
-    this.#signal.throwIfAborted()
-    const reply = message && get(message, 'r')
+  }
+
+  /** Gives up on the queries out of time. All get the same time, so the oldest are first and one timer does. */
+  #expire (): void {
+    this.#expiryTimer = undefined
+    const now = performance.now()
+    for (const [transaction, query] of this.#pending) {
+      if (query.deadline > now) {
+        this.#expiryTimer = setTimeout(() => this.#expire(), query.deadline - now)
+        return
+      }
+      this.#pending.delete(transaction)
+      query.resolve(undefined)
+    }
+  }
+
+  /** Remembers who answered, and returns the reply's `r`. */
+  #accept (message: Value, address: number): Value | undefined {
+    const reply = get(message, 'r')
     const id = bytes(get(reply, 'id'))
     if (id?.length !== 20) return
-    const seed = { id: latin1(id), address: to }
+    const seed = { id: latin1(id), address }
     if (this.seeds.length < SEED_NODES) {
       this.seeds.push(seed)
     } else {
@@ -311,14 +379,21 @@ class Dht {
     if (!message || bytes(get(message, 'y'))?.toString('latin1') !== 'r') return
     const transaction = bytes(get(message, 't'))
     if (transaction?.length !== 4) return
-    const waiting = this.#pending.get(transaction.readUInt32BE())
-    if (waiting?.to !== addressOf(from.address, from.port)) return
+    const key = transaction.readUInt32BE()
+    const query = this.#pending.get(key)
+    if (query?.to !== addressOf(from.address, from.port)) return
     this.#stats.received++
-    waiting.finish(message)
+    this.#pending.delete(key)
+    query.resolve(this.#accept(message, query.to))
   }
 
+  /** For after the signal has aborted. */
   async close (): Promise<void> {
-    for (const { finish } of [...this.#pending.values()]) finish()
+    clearTimeout(this.#sendTimer)
+    clearTimeout(this.#expiryTimer)
+    for (const { reject } of [...this.#waiting, ...this.#pending.values()]) reject(this.#signal.reason as Error)
+    this.#waiting.length = 0
+    this.#pending.clear()
     await new Promise<void>(resolve => this.socket.close(() => resolve()))
   }
 }
@@ -346,18 +421,27 @@ export function estimate (filter: Uint8Array): number {
   return Math.round(Math.log(zeros / m) / (2 * Math.log(1 - 1 / m))) + 0
 }
 
-/** The XOR metric as a string, whose order is the numeric one. */
-function distance (a: string, b: string): string {
-  const out = new Array<number>(20)
-  for (let i = 0; i < 20; i++) out[i] = a.charCodeAt(i) ^ b.charCodeAt(i)
-  return String.fromCharCode(...out)
-}
-
 /** The first 48 bits of the distance: enough to pick among thousands of seeds without allocating. */
-function nearness (id: string, hash: string): number {
+export function nearness (id: string, hash: string): number {
   let out = 0
   for (let i = 0; i < 6; i++) out = out * 256 + (id.charCodeAt(i) ^ hash.charCodeAt(i))
   return out
+}
+
+interface Near {
+  id: string
+  near: number
+}
+
+/** Orders two ids by their XOR distance to `hash`. The rest of the ids only counts when the first 48 bits tie. */
+export function compareDistance (a: Near, b: Near, hash: string): number {
+  if (a.near !== b.near) return a.near - b.near
+  for (let i = 6; i < 20; i++) {
+    const at = hash.charCodeAt(i)
+    const difference = (a.id.charCodeAt(i) ^ at) - (b.id.charCodeAt(i) ^ at)
+    if (difference) return difference
+  }
+  return 0
 }
 
 function closest (seeds: Seed[], hash: string): Seed[] {
@@ -373,8 +457,7 @@ function closest (seeds: Seed[], hash: string): Seed[] {
   return best.map(({ seed }) => seed)
 }
 
-interface Candidate {
-  distance: string
+interface Candidate extends Near {
   address: number
   asked: boolean
 }
@@ -460,10 +543,12 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     const known = new Set<number>()
     const consider = ({ id, address }: Seed): Candidate => {
       known.add(address)
-      const candidate = { distance: distance(id, hash), address, asked: false }
-      let at = shortlist.findIndex(other => other.distance >= candidate.distance)
-      if (at < 0) at = shortlist.length
-      shortlist.splice(at, shortlist[at]?.distance === candidate.distance ? 1 : 0, candidate)
+      const candidate = { id, near: nearness(id, hash), address, asked: false }
+      let at = 0
+      let order = -1
+      while (at < shortlist.length && (order = compareDistance(shortlist[at]!, candidate, hash)) < 0) at++
+      // The same id again takes the place of the first.
+      shortlist.splice(at, order === 0 ? 1 : 0, candidate)
       return candidate
     }
     for (const seed of closest(dht.seeds, hash)) consider(seed)
@@ -473,7 +558,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     const result: Peers = { peers: new Set(), filters: null }
     const queries = joinSet<{ candidate: Candidate, reply: Value | undefined }>()
     const over = { value: false }
-    const args = { info_hash: Buffer.from(hash, 'latin1'), scrape: 1 }
+    const target = Buffer.from(hash, 'latin1')
     let sent = 0
     let deadline: number | undefined
     for (;;) {
@@ -483,7 +568,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         if (!next) break
         next.asked = true
         sent++
-        queries.add(dht.query(next.address, 'get_peers', args, over).then(reply => ({ candidate: next, reply })))
+        queries.add(dht.query(next.address, 'get_peers', target, over).then(reply => ({ candidate: next, reply })))
       }
       // Waiting out dead nodes holds a lookup slot for longer than the late replies are worth.
       const finished = await queries.next(deadline)
@@ -590,7 +675,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
       const ip = isIPv4(name) ? name : (await resolver.resolve4(name).catch(() => []))[0]
       signal.throwIfAborted()
       if (!ip) continue
-      const reply = await dht.query(addressOf(ip, port), 'find_node', { target: randomBytes(20) })
+      const reply = await dht.query(addressOf(ip, port), 'find_node', randomBytes(20))
       if (reply) out.push(...nodes(reply, loopback))
     }
     return out
@@ -615,7 +700,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         const address = queue.shift()!
         queued.delete(address)
         asked.add(address, DULL_NODE)
-        queries.add(dht.query(address, 'sample_infohashes', { target: randomBytes(20) }).then(reply => ({ address, reply })))
+        queries.add(dht.query(address, 'sample_infohashes', randomBytes(20)).then(reply => ({ address, reply })))
       }
       const finished = await queries.next()
       signal.throwIfAborted()
