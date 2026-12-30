@@ -11,6 +11,7 @@ import type { Config } from '../config.ts'
 import type { LogRecord, LogLevel } from '@magplay/api-contract'
 import { findBitmagnet } from './explore.ts'
 import type { MagdexService } from './magdex.ts'
+import type { RuntimeFigures } from './runtime-figures.ts'
 import type { CheckResult, StatusRegistry } from './status.ts'
 
 const GB = 1024 ** 3
@@ -53,6 +54,7 @@ export interface StatusChecksOptions {
   version: string
   /** In-memory caches (count used and limit), listed under Debug after the busy slots. */
   caches?: () => DebugResource[]
+  runtime: Pick<RuntimeFigures, 'check' | 'figures'>
   /** The built-in index, when the app has one. */
   magdex?: Pick<MagdexService, 'check' | 'checkTitles' | 'resources'>
 }
@@ -70,7 +72,7 @@ export interface StatusChecks {
 }
 
 /** Registers every check on `status`. */
-export function createStatusChecks ({ status, config, engine, media, hls, logs, loggingStatus = () => ({ level: 'info', dropped: 0 }), version, caches = () => [], magdex }: StatusChecksOptions): StatusChecks {
+export function createStatusChecks ({ status, config, engine, media, hls, logs, loggingStatus = () => ({ level: 'info', dropped: 0 }), version, caches = () => [], runtime, magdex }: StatusChecksOptions): StatusChecks {
   const started = Date.now()
 
   function registerSourceChecks (): void {
@@ -114,6 +116,9 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
 
   // Hidden while the built-in index is off
   if (magdex) status.registerCheck({ id: 'magdex', label: 'Built-in index', ttl: 30_000, run: magdex.check })
+
+  // Hidden unless magplay is busy without a reason
+  status.registerCheck({ id: 'busy', label: 'Processor', ttl: 30_000, run: runtime.check })
 
   let cacheUsage = { at: 0, bytes: 0 }
   let cleared = 0
@@ -204,6 +209,7 @@ export function createStatusChecks ({ status, config, engine, media, hls, logs, 
           ...caches(),
           ...await magdex?.resources() ?? [],
         ],
+        runtime: runtime.figures(),
         disk: await diskInfo(),
         log: logs(),
         logging: loggingStatus(),

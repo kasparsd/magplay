@@ -38,6 +38,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
           search: q => { queries.push(q); return search(q) },
           get: () => Promise.resolve(null),
           status: () => Promise.resolve({ torrents: 1234, crawler: null, titles: null }),
+          activity: () => ({ crawler: null, titles: false }),
           hasTitles: () => Promise.resolve(false),
           browse: () => Promise.resolve({ items: [], hasMore: false }),
           titleCounts: () => Promise.resolve({ genres: [], years: [], resolutions: [] }),

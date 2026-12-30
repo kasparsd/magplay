@@ -23,6 +23,8 @@ export interface TitleStatus {
 
 export interface TitleUpdater {
   status: () => TitleStatus
+  /** Whether it is fetching or matching now, which takes up to about half a core. */
+  working: () => boolean
   stop: () => Promise<void>
 }
 
@@ -33,6 +35,7 @@ export function startTitleUpdater (index: Index, url: string, everyDays: () => n
   const stopping = new AbortController()
   const { signal } = stopping
   const status: TitleStatus = { known: 0, matched: 0, error: null }
+  let working = false
 
   async function load (): Promise<void> {
     const worker = new Worker(new URL('./title-worker.ts', import.meta.url), { workerData: { url }, resourceLimits })
@@ -73,6 +76,7 @@ export function startTitleUpdater (index: Index, url: string, everyDays: () => n
 
   async function run (): Promise<void> {
     for (;;) {
+      working = true
       try {
         const state = await index.titleState()
         if (!state || now() - state.fetched > everyDays() * DAY_S) await load()
@@ -83,14 +87,16 @@ export function startTitleUpdater (index: Index, url: string, everyDays: () => n
       }
       // A failed refresh leaves the titles there are, so matching goes on.
       await link()
+      working = false
       await sleep(RETRY_MS, undefined, { signal, ref: false })
     }
   }
 
   // Once stopped, what was under way fails. A broken index is reported by the index itself.
-  const done = run().catch((error: unknown) => { if (!signal.aborted) status.error = error instanceof Error ? error.message : String(error) })
+  const done = run().catch((error: unknown) => { if (!signal.aborted) status.error = error instanceof Error ? error.message : String(error) }).finally(() => { working = false })
   return {
     status: () => ({ ...status }),
+    working: () => working,
     async stop () {
       stopping.abort()
       await done

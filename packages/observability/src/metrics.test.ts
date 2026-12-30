@@ -63,7 +63,39 @@ test('the complete bounded application label space fits the series budget', asyn
   }
   for (const kind of ['free', 'torrent', 'hls'] as const) a.storage(kind, 1)
   for (const kind of ['probe', 'subtitle', 'links', 'explore'] as const) a.cache(kind, 1)
+  a.crawler({ sent: 1, received: 1, lookups: 1, withPeers: 1, fetched: 1, failed: 1, refreshed: 1, blocked: 1 })
   const count = (await a.registry.metrics()).split('\n').filter(line => line && !line.startsWith('#')).length
   assert.ok(count < 1000, `enumerated application series: ${count}`)
+  a.close()
+})
+
+test('crawler counts are absent while the index is off, and keep growing when it starts again', async () => {
+  const a = createMetrics({ runtime: false })
+  const counts = { sent: 10, received: 4, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, blocked: 0 }
+  const queries = async (): Promise<string | undefined> => /magplay_index_crawler_events_total\{event="query"\} (\d+)/.exec(await a.registry.metrics())?.[1]
+  a.crawler(null)
+  assert.equal(await queries(), undefined)
+  a.crawler(counts)
+  a.crawler({ ...counts, sent: 15 })
+  assert.equal(await queries(), '15')
+  a.crawler({ ...counts, sent: 2 }) // restarted between two readings
+  a.crawler(null)
+  a.crawler({ ...counts, sent: 3 })
+  assert.equal(await queries(), '20')
+  a.close()
+})
+
+test('memory and garbage collections are measured, full ones apart from quick ones', async () => {
+  const a = createMetrics()
+  const { Session } = await import('node:inspector/promises')
+  const session = new Session()
+  session.connect()
+  await session.post('HeapProfiler.collectGarbage')
+  session.disconnect()
+  for (let i = 0; i < 100 && !a.fullCollections(); i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(a.fullCollections() > 0)
+  const text = await a.registry.metrics()
+  assert.match(text, /nodejs_gc_duration_seconds_count\{kind="major"\} [1-9]/)
+  for (const name of ['nodejs_heap_size_used_bytes', 'nodejs_heap_size_limit_bytes', 'nodejs_heap_young_size_bytes']) assert.match(text, new RegExp(`^${name} [1-9]`, 'm'))
   a.close()
 })

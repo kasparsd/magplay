@@ -41,10 +41,20 @@ export interface MagdexStatus {
   titles: TitleStatus | null
 }
 
+/** What the index has been doing, from counters in memory. */
+export interface MagdexActivity {
+  /** Counted since the crawler started; null when not crawling. */
+  crawler: MagdexStatus['crawler']
+  /** Whether films and series are being fetched or matched now. */
+  titles: boolean
+}
+
 export interface Magdex {
   search: (q: SearchQuery) => Promise<SearchPage>
   get: (hash: Hash) => Promise<Torrent | null>
   status: () => Promise<MagdexStatus>
+  /** Cheap enough to ask every second. */
+  activity: () => MagdexActivity
   /** Whether any torrent is known to be a film or series, so there is something to browse. */
   hasTitles: () => Promise<boolean>
   /** A page of films or series that have releases. */
@@ -138,10 +148,13 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
   const failed = Promise.race([index.failed, writer.failed, crawlerFailed])
   failed.catch(() => {}) // It may fail before anyone listens
 
+  const crawled = (): MagdexStatus['crawler'] => crawler && { ...crawler.stats, blocked }
+
   return {
     search: async q => await index.search(q),
     get: async hash => await index.get(hash),
-    status: async () => ({ torrents: await index.count(), crawler: crawler && { ...crawler.stats, blocked }, titles: updater && updater.status() }),
+    status: async () => ({ torrents: await index.count(), crawler: crawled(), titles: updater && updater.status() }),
+    activity: () => ({ crawler: crawled(), titles: updater?.working() ?? false }),
     hasTitles: async () => await index.hasTitles(),
     browse: async q => await index.browse(q),
     titleCounts: async filter => await index.titleCounts(filter),

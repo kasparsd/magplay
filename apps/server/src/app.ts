@@ -25,6 +25,7 @@ import { createUsers } from './services/users.ts'
 import { createMagdexService } from './services/magdex.ts'
 import type { LoadMagdex } from './services/magdex.ts'
 import { createPlay } from './services/play.ts'
+import { createRuntimeFigures } from './services/runtime-figures.ts'
 import { createSearchService } from './services/search.ts'
 import { createStatusChecks } from './services/status-checks.ts'
 import { createStatus } from './services/status.ts'
@@ -33,6 +34,9 @@ import { createTabs } from './services/tabs.ts'
 import { version } from './version.ts'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+
+/** Bytes per second. Sharing faster than this may keep a small processor busy, which is no fault. */
+const BUSY_UPLOAD = 1024 ** 2
 
 export interface AppOptions {
   config: AppConfig
@@ -142,7 +146,17 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       { id: 'exploreCache', label: 'Explore answers cached', ...explore.cacheStats() },
     ]
   }
-  const checks = createStatusChecks({ status, config: current, engine, media, hls, logs: logging.tail, loggingStatus: logging.status, version, caches, magdex })
+  telemetry.startRuntime()
+  const runtime = createRuntimeFigures({
+    fullCollections: telemetry.fullCollections,
+    crawler: () => magdex.activity().crawler,
+    working () {
+      const { loads, inUse, uploadSpeed } = engine.stats()
+      const { probes, subtitles: tracks } = media.stats()
+      return hls.summary().active + loads.used + inUse + probes.used + tracks.used > 0 || uploadSpeed > BUSY_UPLOAD || magdex.activity().working
+    },
+  })
+  const checks = createStatusChecks({ status, config: current, engine, media, hls, logs: logging.tail, loggingStatus: logging.status, version, caches, runtime, magdex })
 
   // Saved settings apply without a restart: rebuild what was built from them
   const unsubscribe = config.onChange((next, changed) => {
@@ -231,7 +245,6 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
       res.end(body)
     }, () => { res.writeHead(500); res.end() })
   })
-  telemetry.startRuntime()
   const snapshot = (): void => {
     const h = hls.summary()
     const e = engine.stats()
@@ -246,6 +259,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
     telemetry.cache('links', search.linkStats().used)
     telemetry.cache('explore', explore.cacheStats().used)
     telemetry.drops(logging.status().dropped)
+    telemetry.crawler(magdex.activity().crawler)
     const disk = checks.diskSnapshot()
     if (disk) {
       telemetry.storage('free', disk.free)
@@ -256,6 +270,8 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
   snapshot()
   const sampler = setInterval(snapshot, 1000)
   sampler.unref()
+  const runtimeSampler = setInterval(runtime.sample, 10_000)
+  runtimeSampler.unref()
   // Shares the existing bounded disk measurement, never a scan on scrape.
   const sampleDisk = (): void => { checks.refreshDisk().catch(() => {}) }
   sampleDisk()
@@ -300,6 +316,7 @@ export function createApp ({ config, logging: suppliedLogging, pagesDir = path.j
         unsubscribe()
         clearInterval(sampler)
         clearInterval(diskSampler)
+        clearInterval(runtimeSampler)
         const stoppedMetrics = new Promise<void>(resolve => management.close(() => resolve()))
         management.closeAllConnections()
         const stopped = new Promise<void>(resolve => server.close(() => resolve()))

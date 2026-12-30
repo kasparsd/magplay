@@ -147,7 +147,8 @@ export interface TorrentEngine {
   /** Counts a stream of a torrent's bytes, which keeps it loaded; call the returned function when it ends. */
   openStream: (infoHash: string) => () => void
   /** Busy loading slots, loaded and seeded torrents and total upload speed (bytes/s), for the Debug page. */
-  stats: () => { loads: { used: number, limit: number }, loaded: number, seeded: number, uploadSpeed: number }
+  /** `inUse`: loaded torrents that are read now or were in the last 2 minutes. */
+  stats: () => { loads: { used: number, limit: number }, loaded: number, inUse: number, seeded: number, uploadSpeed: number }
   /** Bytes the torrent cache holds on disk. */
   cacheBytes: () => Promise<number>
   /**
@@ -687,6 +688,7 @@ export function createTorrentEngine ({ dir, port, dht, lsd, live = () => DEFAULT
     stats: () => ({
       loads: runLoad.stats(),
       loaded: client.torrents.length,
+      inUse: client.torrents.filter(t => inUse(t.infoHash)).length,
       seeded: seeded.size,
       uploadSpeed: client.torrents.reduce((sum, t) => sum + t.uploadSpeed, 0),
     }),

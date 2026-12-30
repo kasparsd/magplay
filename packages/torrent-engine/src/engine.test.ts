@@ -190,7 +190,7 @@ test('invalid ids and unknown torrents fail clearly; status never loads a torren
   await assert.rejects(engine.get('bad'), InvalidTorrentError)
   assert.deepEqual(engine.status('a'.repeat(40)), { loaded: false })
   assert.equal(engine.knownWarning('a'.repeat(40)), null)
-  assert.deepEqual(engine.stats(), { loads: { used: 0, limit: DEFAULT_LIVE.maxLoads }, loaded: 0, seeded: 0, uploadSpeed: 0 })
+  assert.deepEqual(engine.stats(), { loads: { used: 0, limit: DEFAULT_LIVE.maxLoads }, loaded: 0, inUse: 0, seeded: 0, uploadSpeed: 0 })
 })
 
 const exists = (p: string): Promise<boolean> => fs.stat(p).then(() => true, () => false)
