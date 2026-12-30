@@ -23,7 +23,7 @@ To make less of it:
 - **Share timers.** One timer that checks a queue of deadlines replaces a timer, a closure and a promise per item.
 - **Leave object pools for last.** They turn garbage into held memory and make reuse bugs possible.
 
-The first three, tried on the crawler's message code, cut what it allocates per packet from 27.7 to 16.6 KB with identical results. Its CPU use didn't measurably change ([checkpoint](checkpoints/2026-12-30-young-heap.md#what-the-crawler-allocates)).
+The first five, applied to the magdex crawler one at a time, cut what it allocates per query from 25.4 to 7.8 KB and its CPU time by 29%, most of that from sharing timers ([checkpoint](checkpoints/2026-12-30-magdex-allocations.md)).
 
 ### Measure first
 
