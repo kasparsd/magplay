@@ -13,7 +13,7 @@ import { bloomInsert, fakeNode, fakePeer, sampleInfo, sha1 } from './crawler-tes
 import type { Behaviour, NodeOptions } from './crawler-test-helpers.ts'
 import type { Found, Hash } from './types.ts'
 
-const TESTING = { loopback: true, queryMs: 300, connectMs: 500, exchangeMs: 1000, retryMs: 100, hostRest: 0 }
+const TESTING = { loopback: true, queryMs: 300, connectMs: 500, exchangeMs: 1000, retryMs: 100, hostRest: 0, perHost: 1000 }
 const HASH = sha1(sampleInfo())
 const OTHER = '03'.repeat(20)
 const all = (hashes: Hash[]): Promise<Hash[]> => Promise.resolve(hashes)
@@ -185,6 +185,25 @@ test('a torrent nobody counts is still found', async t => {
   assert.equal(found[0]!.swarm, null)
 })
 
+test('a node that lists made-up torrents at one address does not hold up others', async t => {
+  const liar = await fakeNode(t, { samples: Array.from({ length: 440 }, () => randomBytes(20)), peerPort: 1, dead: true })
+  const honest = await fakeNode(t, { samples: [HASH], peerPort: (await fakePeer(t, 'good')).port })
+  const found: Found[] = []
+  const crawler = startCrawler({
+    bootstrap: [liar.address, honest.address],
+    packetsPerSecond: 1000,
+    unknown: all,
+    found: item => {
+      found.push(item)
+      return Promise.resolve()
+    },
+  }, { ...TESTING, hostRest: 5, perHost: 10 })
+  t.after(crawler.stop)
+  await until(() => found.length === 1 && crawler.stats.withPeers === 101, 'held up')
+  assert.equal(crawler.stats.unknown, 101, 'no more than 100 of one reply')
+  assert.ok(crawler.stats.failed >= 89 && crawler.stats.failed <= 91, 'only ten wait for the address')
+})
+
 test('a torrent goes back in line until its other peers may be asked', async t => {
   // Nobody listens at these, and one address may be used every 100 ms
   const { found, peer } = await crawl(t, {}, 'good', { otherPorts: [1, 2, 3, 4, 5, 6, 7, 8, 9] }, sampleInfo(), { ...TESTING, hostRest: 0.1 })
@@ -272,8 +291,10 @@ test('opens no connection after a stop', async t => {
 test('a found() that never resolves bounds the work done', async t => {
   const infos = Array.from({ length: 440 }, (_, i) => sampleInfo(`Sample ${i}`))
   const peer = await fakePeer(t, 'good', infos)
+  const nodes = await Promise.all(Array.from({ length: 5 }, async (_, i) => await fakeNode(t, { samples: infos.slice(i * 88, (i + 1) * 88).map(sha1), peerPort: peer.port })))
   let calls = 0
   const { crawler } = await crawl(t, {
+    bootstrap: nodes.map(node => node.address),
     lookups: 4,
     connections: 2,
     packetsPerSecond: 10_000,
@@ -281,7 +302,7 @@ test('a found() that never resolves bounds the work done', async t => {
       calls++
       await new Promise(() => {})
     },
-  }, 'good', { samples: infos.map(sha1), peerPort: peer.port })
+  })
   // The one address they all share is used by one at a time
   await until(() => calls === 2 && crawler.stats.fetched === 4 && crawler.stats.unknown > 200, 'did not fill up')
   await sleep(300)

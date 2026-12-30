@@ -43,8 +43,13 @@ const PARALLEL_PEERS = 6
 const HOST_REST = 5
 /** Torrents waiting for a connection or using one. When it is full, no more peers are asked for. */
 const CONNECT_QUEUE = 200
-/** How long a torrent may wait while all its peers are at addresses in use or resting. */
-const CONNECT_WAIT_MS = 60_000
+/**
+ * Peers at one IP address that may wait in line. Each takes a turn of a few seconds, so all of them get one within about a
+ * minute, and one address, real or made up by a node, can't fill the line.
+ */
+const PER_HOST = 10
+/** Hashes taken from one reply. Honest nodes send fewer; a full datagram of made-up ones would keep others waiting. */
+const PER_REPLY = 100
 const BLOOM = 256
 const BOOTSTRAP = [
   'router.bittorrent.com:6881',
@@ -100,6 +105,7 @@ export interface Testing extends Timeouts {
   /** Wait before asking the bootstrap nodes again. */
   retryMs?: number
   hostRest?: number
+  perHost?: number
 }
 
 const latin1 = (data: Buffer): string => data.toString('latin1')
@@ -505,8 +511,6 @@ interface Waiting {
   source: Seed
   /** Those not tried yet. */
   peers: number[]
-  /** On the performance clock. */
-  until: number
 }
 
 interface Candidate extends Near {
@@ -548,7 +552,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   const {
     port = 0, packetsPerSecond = 150, lookups = 40, connections = 60, bootstrap = BOOTSTRAP, unknown, found,
   } = options
-  const { loopback = false, queryMs = 3000, retryMs = 10_000, hostRest = HOST_REST } = testing
+  const { loopback = false, queryMs = 3000, retryMs = 10_000, hostRest = HOST_REST, perHost = PER_HOST } = testing
   const stats: CrawlerStats = {
     sent: 0, received: 0, sampled: 0, unknown: 0, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0,
   }
@@ -689,6 +693,25 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
     }
   }
 
+  /** Those of the peers that may join the line: the first ones at addresses that few in it are waiting for. */
+  function admitted (peers: number[]): number[] {
+    const inLine = new Map<number, number>()
+    for (const address of peers) inLine.set(Math.floor(address / 65536), 0)
+    const add = (address: number): number => {
+      const ip = Math.floor(address / 65536)
+      const count = inLine.get(ip)
+      if (count === undefined) return 0
+      inLine.set(ip, count + 1)
+      return count + 1
+    }
+    for (const torrent of waiting) torrent.peers.forEach(add)
+    const out: number[] = []
+    for (const address of peers) {
+      if (out.length < PEERS_PER_TORRENT && add(address) <= perHost) out.push(address)
+    }
+    return out
+  }
+
   /**
    * Only the node that listed the hash is asked for peers. A search of the network finds more of them, but there are always
    * more hashes than can be fetched, and the next one is cheaper.
@@ -705,7 +728,13 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         ;[peers[i], peers[j]] = [peers[j]!, peers[i]!]
       }
       await waitingRoom.acquire()
-      waiting.push({ hash, source, peers: peers.slice(0, PEERS_PER_TORRENT), until: performance.now() + CONNECT_WAIT_MS })
+      const admittedPeers = admitted(peers)
+      if (!admittedPeers.length) {
+        waitingRoom.release()
+        stats.failed++
+        return
+      }
+      waiting.push({ hash, source, peers: admittedPeers })
       wakeConnect()
     } finally {
       lookupSlots.release()
@@ -716,13 +745,6 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
   async function nextWaiting (): Promise<Waiting> {
     for (;;) {
       signal.throwIfAborted()
-      const now = performance.now()
-      for (let i = waiting.length - 1; i >= 0; i--) {
-        if (waiting[i]!.until > now) continue
-        waiting.splice(i, 1)
-        waitingRoom.release()
-        stats.failed++
-      }
       const at = waiting.findIndex(({ peers }) => peers.some(address => hosts.isFree(address)))
       if (at >= 0) return waiting.splice(at, 1)[0]!
       // Nothing tells when an address has rested.
@@ -838,6 +860,7 @@ export function startCrawler (options: CrawlerOptions, testing: Testing = {}): C
         if (!tried.has(sampled.readInt32BE(at))) fresh.push(sampled.toString('hex', at, at + 20))
       }
       if (!fresh.length) continue
+      fresh.length = Math.min(fresh.length, PER_REPLY)
       const added = await unknown(fresh)
       signal.throwIfAborted()
       for (const hex of added) {

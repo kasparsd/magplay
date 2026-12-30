@@ -26,6 +26,8 @@ The finished version against `main` for 95 s: 110 torrents against 30, 57 querie
 
 In the version without a line, 17 of the 56 connections in use were held by torrents whose peers were all in use or resting, and 68 of 634 failures were such torrents giving up.
 
+A review then found that torrents gave up after a minute in line even when only connections were short, and that one node listing hundreds of made-up torrents at one dead address filled the line: in a simulation none of 20 real torrents was found in 80 s. The time limit was replaced by a limit of ten waiting peers for each address, and of 100 hashes from one reply.
+
 ## Tried and left out
 
 - **A list of good peers.** Peers that had worked before were reachable again 84% of the time, but torrents with one were fetched no more often (8% against 7%).

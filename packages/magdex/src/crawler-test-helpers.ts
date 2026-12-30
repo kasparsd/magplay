@@ -94,7 +94,7 @@ export function bloomInsert (filter: Buffer, ip: number[]): void {
   }
 }
 
-const compact = (port: number): Buffer => Buffer.from([127, 0, 0, 1, port >> 8, port & 255])
+const compact = (port: number, last = 1): Buffer => Buffer.from([127, 0, 0, last, port >> 8, port & 255])
 
 export interface NodeOptions {
   /** Hashes it lists. */
@@ -102,6 +102,8 @@ export interface NodeOptions {
   peerPort?: number
   /** More peers, at the same address. */
   otherPorts?: number[]
+  /** Its peers are at an address where nobody is. */
+  dead?: boolean
   /** Query names it never answers; `scrape` is a get_peers that asks for counts. */
   silent?: string[]
   /** It counts with filters that have every bit set. */
@@ -109,7 +111,7 @@ export interface NodeOptions {
 }
 
 /** A DHT node that knows some hashes, one peer and itself. Like libtorrent, it gives counts or peers, never both. */
-export async function fakeNode (t: TestContext, { samples = [], peerPort, otherPorts = [], silent = [], fullFilters = false }: NodeOptions = {}) {
+export async function fakeNode (t: TestContext, { samples = [], peerPort, otherPorts = [], silent = [], fullFilters = false, dead = false }: NodeOptions = {}) {
   const socket = createSocket('udp4')
   const node = { address: '', queries: [] as string[], readOnly: true }
   const id = Buffer.alloc(20, 9)
@@ -126,7 +128,7 @@ export async function fakeNode (t: TestContext, { samples = [], peerPort, otherP
     if (silent.includes(name)) return
     let r: Record<string, Encodable> = { id, nodes: Buffer.concat([id, compact(port)]) }
     if (name === 'sample_infohashes') r.samples = Buffer.concat(samples)
-    if (name === 'get_peers') r = { id, values: [...peerPort ? [peerPort] : [], ...otherPorts].map(compact) }
+    if (name === 'get_peers') r = { id, values: [...peerPort ? [peerPort] : [], ...otherPorts].map(peer => compact(peer, dead ? 2 : 1)) }
     if (scrape) {
       const seeds = Buffer.alloc(256, fullFilters ? 0xff : 0)
       bloomInsert(seeds, [1, 2, 3, 4])
