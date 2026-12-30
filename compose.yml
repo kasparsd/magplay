@@ -23,7 +23,6 @@ services:
     environment:
       TORRENT_PORT: "${TORRENT_PORT:-6881}"
       TORZNAB_URL: "${BITMAGNET_URL:-http://bitmagnet:3333/torznab/api}"
-      TORZNAB_NAME: "BitMagnet"
       JACKETT_URL: "http://jackett:9117"
       JACKETT_APIKEY: "${JACKETT_APIKEY:-}"
       PROWLARR_URL: "http://prowlarr:9696"

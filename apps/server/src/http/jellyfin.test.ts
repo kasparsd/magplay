@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
+import { createRouter } from '@magplay/http-kit'
 import { createApp } from '../app.ts'
 import { loadConfig } from '../config.ts'
-import { groupReleases } from './jellyfin.ts'
+import { toHttpError } from './errors.ts'
+import { groupReleases, jellyfinRoutes } from './jellyfin.ts'
+import type { JellyfinDeps } from './jellyfin.ts'
 import { parseTitle } from '../services/works.ts'
 
 async function start (t: { after: (fn: () => Promise<void>) => void }, env: Record<string, string>): Promise<string> {
@@ -82,4 +88,43 @@ test('each user signs in by name and keeps their own favorites and display prefe
   assert.equal((await call(preferences, one, { SortBy: 'DateCreated', CustomPrefs: { a: 'b' } })).status, 204)
   assert.equal((await answer<{ SortBy: string }>(preferences, one)).SortBy, 'DateCreated')
   assert.equal((await answer<{ SortBy: string }>(preferences, two)).SortBy, 'SortName')
+})
+
+test('the ranges an app asks for while playing look the torrent up once', async t => {
+  const bytes = Buffer.from('0123456789')
+  const ih = 'd'.repeat(40)
+  let lookups = 0
+  let seen = 0
+  const engine = {
+    info: () => { lookups++; return Promise.resolve({ infoHash: ih, name: 'Sintel.2010', files: [{ idx: 0, name: 'sintel.mp4', size: bytes.length, isVideo: true }] }) },
+    file: () => Promise.resolve({ length: bytes.length, type: 'video/mp4', name: 'sintel.mp4', read: (start: number, end: number) => Readable.from([bytes.subarray(start, end + 1)]) }),
+    openStream: () => () => {},
+  }
+  const routes = jellyfinRoutes({
+    engine,
+    search: { search: () => Promise.resolve({ results: [{ title: 'Sintel.2010', infoHash: ih, magnet: null, linkId: null, size: 10 }] }) },
+    users: { userFor: () => null },
+    history: { see: () => { seen++ } },
+    play: {},
+  } as unknown as JellyfinDeps)
+  const match = createRouter(routes)
+  const server = http.createServer((req, res) => {
+    const { pathname, searchParams } = new URL(req.url!, 'http://localhost')
+    const route = match(req.method!, pathname)!
+    Promise.resolve()
+      .then(() => route.handler({ req, res, params: route.params, query: searchParams }))
+      .catch((err: unknown) => { res.writeHead(toHttpError(err).status).end() })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+  const { Items: [item] } = await (await fetch(`${origin}/items?searchterm=sintel`)).json() as { Items: Array<{ Id: string }> }
+  for (const [start, end] of [[0, 3], [4, 7], [8, 9]] as const) {
+    const res = await fetch(`${origin}/videos/${item!.Id}/stream.mp4`, { headers: { Range: `bytes=${start}-${end}` } })
+    assert.equal(res.status, 206)
+    assert.equal(await res.text(), bytes.subarray(start, end + 1).toString())
+  }
+  assert.deepEqual({ lookups, seen }, { lookups: 1, seen: 1 })
+  assert.equal((await fetch(`${origin}/videos/${'0'.repeat(32)}/stream`)).status, 404)
 })

@@ -68,3 +68,34 @@ test('the built-in index goes before BitMagnet while it is on', async t => {
   explore.rebuild()
   assert.deepEqual(await explore.browse(explore.params(movies)), { titles: [], hasMore: false })
 })
+
+test('a request that fails after a rebuild leaves the newer cached answer alone', async () => {
+  const answer = { titles: [], hasMore: false }
+  let fail = (_err: Error): void => {}
+  const first = new Promise<typeof answer>((_resolve, reject) => { fail = reject })
+  let started = (): void => {}
+  const asked = new Promise<void>(resolve => { started = resolve })
+  let calls = 0
+  const own = createMagdexBrowser(() => { throw new Error('not asked') })
+  const explore = createExplore({
+    urls: () => ['http://bitmagnet'],
+    timeoutMs: () => 5000,
+    createBrowser: () => ({
+      ...own,
+      check: () => Promise.resolve(),
+      browse: () => {
+        if (++calls > 1) return Promise.resolve(answer)
+        started()
+        return first
+      }
+    })
+  })
+  const failing = assert.rejects(explore.browse(explore.params(movies)), /went away/)
+  await asked
+  explore.rebuild()
+  await explore.browse(explore.params(movies))
+  fail(new Error('went away'))
+  await failing
+  await explore.browse(explore.params(movies))
+  assert.equal(calls, 2)
+})

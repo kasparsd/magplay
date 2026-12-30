@@ -9,6 +9,9 @@ test('by files', () => {
     ['Show.S01E02.1080p', [['a.mkv', 900], ['b.zip', 1]], 5040],
     ['Show 1x02', [['a.avi', 1]], 5000],
     ['Show Season 2 480p', [['a.mp4', 1]], 5030],
+    ['Show S1 1080p', [['a.mkv', 1]], 5040],
+    ['Some Album S1', [['01.flac', 50]], 3000],
+    ['Tool S1', [['setup.exe', 5]], 4000],
     ['Show Complete Series 2160p', [['a.mp4', 1]], 5045],
     ['Film.2008.1920x1080.3D', [['a.mkv', 1]], 2060],
     ['Film UHD BluRay 1080p', [['a.mkv', 1]], 2040],
@@ -33,6 +36,8 @@ test('by name alone', () => {
     ['Film.2008.BluRay.x264', 2000],
     ['Film (2021) 1080p WEB-DL H264.AAC', 2040],
     ['Film.avi', 2000],
+    ['Show S1 1080p', 5040],
+    ['Galaxy S9 Holder', 8000], // one digit names a season only in a video
     ['Some.Album.2001.FLAC', 3000],
     ['VA - Hits', 3000],
     ['A Story (Unabridged)', 3030],
