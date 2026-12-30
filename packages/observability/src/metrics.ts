@@ -9,7 +9,7 @@ export type Outcome = 'success' | 'failure' | 'timeout' | 'rejected' | 'cancelle
 export type JobKind = 'source' | 'explore' | 'torrent' | 'verification' | 'probe' | 'subtitle' | 'conversion'
 export type Resource = 'hls' | 'torrent' | 'probe' | 'subtitle' | 'disk'
 /** What the built-in index's crawler has done since it started. */
-export type CrawlerEvent = 'sent' | 'received' | 'lookups' | 'withPeers' | 'fetched' | 'failed' | 'refreshed' | 'blocked'
+export type CrawlerEvent = 'sent' | 'received' | 'lookups' | 'withPeers' | 'fetched' | 'failed' | 'refreshed' | 'seenAgain' | 'recounted' | 'revived' | 'blocked'
 export type CrawlerCounts = Record<CrawlerEvent, number>
 export interface OperationContext { logger: Logger }
 export interface Metrics {
@@ -28,7 +28,7 @@ export function outcome (err: unknown): Outcome {
   return 'failure'
 }
 const oneOf = (value: string, values: readonly string[]): string => values.includes(value) ? value : 'other'
-const CRAWLER_EVENTS: Record<CrawlerEvent, string> = { sent: 'query', received: 'reply', lookups: 'lookup', withPeers: 'lookup_with_peers', fetched: 'found', failed: 'metadata_failed', refreshed: 'recounted', blocked: 'blocked' }
+const CRAWLER_EVENTS: Record<CrawlerEvent, string> = { sent: 'query', received: 'reply', lookups: 'lookup', withPeers: 'lookup_with_peers', fetched: 'found', failed: 'metadata_failed', refreshed: 'refreshed', seenAgain: 'seen_again', recounted: 'recounted', revived: 'revived', blocked: 'blocked' }
 /** How much a counter grew; one below its last reading was started again from zero. */
 export const growth = (before: number, after: number): number => after >= before ? after - before : after
 const GROUPS = ['health', 'static', 'control', 'status', 'raw', 'tar', 'hls', 'subs', 'other']

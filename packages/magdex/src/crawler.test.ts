@@ -253,6 +253,52 @@ test('the refresh queue is bounded and refresh() does not block', async t => {
   assert.equal(crawler.stats.refreshed, 1000)
 })
 
+test('an indexed torrent that is listed again is counted again, once', async t => {
+  const asked: Hash[][] = []
+  const nodes = [await fakeNode(t, { samples: [HASH] }), await fakeNode(t, { samples: [HASH] })]
+  let listed = 0
+  const { crawler, found } = await crawl(t, {
+    bootstrap: nodes.map(node => node.address),
+    // The second node lists it when the first recount is long over
+    unknown: async () => {
+      if (++listed > 1) await sleep(200)
+      return []
+    },
+    stalest: hashes => {
+      asked.push(hashes)
+      return Promise.resolve({ hash: hashes[0]!, seeders: 0 })
+    },
+  }, 'good', {}, sampleInfo(), { ...TESTING, recountMs: 20 })
+  await until(() => crawler.stats.seenAgain === 2, 'not listed twice')
+  await sleep(200)
+  assert.deepEqual(found, [{ type: 'counts', hash: HASH.toString('hex'), swarm: { seeders: 2, leechers: 0 } }])
+  assert.deepEqual(asked, [[HASH.toString('hex')]])
+  const { seenAgain, recounted, revived, refreshed, unknown } = crawler.stats
+  assert.deepEqual([seenAgain, recounted, revived, refreshed, unknown], [2, 1, 1, 0, 0])
+})
+
+test('one node offers few of the torrents to count again, and none is counted when the index says so', async t => {
+  let asked: Hash[] = []
+  const { crawler, dht } = await crawl(t, {
+    unknown: none,
+    stalest: hashes => {
+      asked = hashes
+      return Promise.resolve(null)
+    },
+  }, 'good', { samples: Array.from({ length: 50 }, () => randomBytes(20)) }, sampleInfo(), { ...TESTING, recountMs: 20 })
+  await until(() => asked.length > 0, 'not asked')
+  await sleep(100)
+  assert.deepEqual([asked.length, crawler.stats.seenAgain, crawler.stats.recounted], [5, 50, 0])
+  assert.ok(!dht.queries.includes('scrape'))
+})
+
+test('peers from nodes that cannot count say that somebody is there', async t => {
+  const { crawler, found } = await crawl(t, { unknown: none }, 'good', { noCounts: true, otherPorts: [1, 2] })
+  crawler.refresh([OTHER])
+  await until(() => found.length > 0, 'not refreshed')
+  assert.deepEqual(found, [{ type: 'counts', hash: OTHER, swarm: { seeders: null, leechers: 1 } }], 'one address, whatever its ports')
+})
+
 /** Every search asks for up to a hundred refreshes, so a busy index has them waiting all the time. */
 test('endless refreshes do not stop discovery', async t => {
   const { crawler, found } = await crawl(t, { lookups: 4 })

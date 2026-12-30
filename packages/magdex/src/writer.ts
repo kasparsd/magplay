@@ -1,14 +1,14 @@
 // Collects what the crawler finds and writes it in batches: torrents saved together change many of the same pages, so fewer batches
 // write less to the disk (docs/checkpoints/2026-12-30-magdex-save-interval.md).
 import type { IndexClient } from './index-client.ts'
-import type { Hash, NewTorrent, Swarm } from './types.ts'
+import type { Count, Hash, NewTorrent } from './types.ts'
 
 /** Written at once when this many wait, which bounds the memory they take whatever the interval. */
 const BATCH = 500
 
 export interface Writer {
   /** Resolves at once, or when the write it filled a batch for is done, which slows the crawler down. */
-  add: (item: NewTorrent | { hash: Hash, swarm: Swarm }) => Promise<void>
+  add: (item: NewTorrent | { hash: Hash, swarm: Count }) => Promise<void>
   /** Whether this torrent's new count is still waiting to be written. */
   hasCount: (hash: Hash) => boolean
   /** Changes how long finds wait. Those that wait now are written. */
@@ -21,7 +21,7 @@ export interface Writer {
 
 export function createWriter (index: Pick<IndexClient, 'insert' | 'updateCounts'>, everyMs: number): Writer {
   let torrents: NewTorrent[] = []
-  let counts = new Map<Hash, Swarm>()
+  let counts = new Map<Hash, Count>()
   let timer: NodeJS.Timeout | undefined
   let writing = Promise.resolve()
   let fail!: (err: unknown) => void

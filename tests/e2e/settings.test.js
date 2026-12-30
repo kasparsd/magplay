@@ -206,7 +206,7 @@ test('environment labels stay beside source names and empty API keys remain inpu
 })
 
 test('Debug shows processor and memory use, and crawler rates while the index runs', async ({ page, app }) => {
-  const crawler = { queries: 8940.4, replies: 3933, lookups: 300, withPeers: 41, found: 12, metadataFailed: 0.4 }
+  const crawler = { queries: 8940.4, replies: 3933, lookups: 300, withPeers: 41, found: 12, metadataFailed: 0.4, seenAgain: 1040, recounted: 14, revived: 3 }
   const runtime = { windowS: 300, cpuCores: 0.08, availableCores: 2, residentBytes: 134e6, heapUsedBytes: 40e6, heapLimitBytes: 131e6, youngBytes: 3e6, fullCollectionsPerMin: 0.2, crawler }
   await page.route('**/api/debug', async route => {
     const response = await route.fetch()
@@ -217,6 +217,7 @@ test('Debug shows processor and memory use, and crawler rates while the index ru
   await expect(box).toContainText('0.08 of 2 cores')
   await expect(box).toContainText('0.2 per minute')
   await expect(box).toContainText('8,940 per minute, 44% answered')
+  await expect(box).toContainText('Seen again and recounted14 per minute')
   runtime.crawler = null
   runtime.cpuCores = null
   await expect(box).toContainText('Measuring…', { timeout: 10_000 })

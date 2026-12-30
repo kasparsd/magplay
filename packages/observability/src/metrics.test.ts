@@ -63,7 +63,7 @@ test('the complete bounded application label space fits the series budget', asyn
   }
   for (const kind of ['free', 'torrent', 'hls'] as const) a.storage(kind, 1)
   for (const kind of ['probe', 'subtitle', 'links', 'explore'] as const) a.cache(kind, 1)
-  a.crawler({ sent: 1, received: 1, lookups: 1, withPeers: 1, fetched: 1, failed: 1, refreshed: 1, blocked: 1 })
+  a.crawler({ sent: 1, received: 1, lookups: 1, withPeers: 1, fetched: 1, failed: 1, refreshed: 1, seenAgain: 1, recounted: 1, revived: 1, blocked: 1 })
   const count = (await a.registry.metrics()).split('\n').filter(line => line && !line.startsWith('#')).length
   assert.ok(count < 1000, `enumerated application series: ${count}`)
   a.close()
@@ -71,7 +71,7 @@ test('the complete bounded application label space fits the series budget', asyn
 
 test('crawler counts are absent while the index is off, and keep growing when it starts again', async () => {
   const a = createMetrics({ runtime: false })
-  const counts = { sent: 10, received: 4, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, blocked: 0 }
+  const counts = { sent: 10, received: 4, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, seenAgain: 0, recounted: 0, revived: 0, blocked: 0 }
   const queries = async (): Promise<string | undefined> => /magplay_index_crawler_events_total\{event="query"\} (\d+)/.exec(await a.registry.metrics())?.[1]
   a.crawler(null)
   assert.equal(await queries(), undefined)

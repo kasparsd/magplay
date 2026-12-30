@@ -103,6 +103,9 @@ function performanceList (r: DebugInfo['runtime']): HTMLElement {
         ['New torrents with peers', perMinute(crawler.withPeers)],
         ['New torrents added', perMinute(crawler.found)],
         ['New torrents without details', perMinute(crawler.metadataFailed)],
+        ['Known torrents seen again', perMinute(crawler.seenAgain)],
+        ['Seen again and recounted', perMinute(crawler.recounted)],
+        ['Found to have seeders again', perMinute(crawler.revived)],
       ] satisfies Array<[string, string]>
       : []),
   ])
