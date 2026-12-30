@@ -86,7 +86,7 @@ docker run --rm --init -v magdex_data:/data -v "$PWD/filled:/from:ro" ghcr.io/ka
 - The other index is only read. With an `index.db-wal` next to it, its folder must be writable for user 1000: leave out `:ro`.
 - Torrents that are new here are added with their dates and file words. They show up as the newest, because "newest first" is the order of insertion.
 - For torrents in both, the more recent count of seeders is kept, and missing file names are filled in. Nothing is deleted.
-- It first sorts the file words of the other index, which for millions of torrents takes minutes and temporary disk space. `SQLITE_TMPDIR` says where that is.
+- It first sorts the file words of the other index, which for millions of torrents takes minutes. That needs temporary disk space of about three times the size of its file; `SQLITE_TMPDIR` says where.
 - Ctrl+C stops it, and running it again does no harm. In Docker that needs `--init`.
 - Both must be from the same version of magdex. Open an older one once with this version to upgrade it.
 

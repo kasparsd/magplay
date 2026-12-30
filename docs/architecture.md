@@ -72,6 +72,20 @@ Explore uses the built-in index when it is on with IMDb's titles, otherwise BitM
 - **Matching is local and a package of its own**, [`title-matcher`](../packages/title-matcher/README.md), which knows nothing of torrents, SQLite or magplay. Every run of words in a name that is a known title is a candidate, and a small network picks one or none; an IMDb id in the name wins over it. It learned how names are built, not which films exist, so it needs no regular training. Its weights were trained with BitMagnet's TMDB-based matches and IMDb's files; nobody has checked what those terms mean for weights. Weights trained on Wikidata's titles did about as well, with more false matches ([results](checkpoints/2026-12-29-explore-from-magdex.md#picking-a-match-rules-or-a-small-model)).
 - **Titles are a table of their own** in magdex, one row per film or series with its number of releases, most seeders and newest torrent, and genres and resolutions as bit masks, so pages and counts read one small index. Links go both ways: `torrents.title`, and `title_torrents` for a title's releases. An index on a column of `torrents` would read the whole table when an upgrade opens it.
 
+### Filling an index on another computer
+
+`magdex-server` has [commands](../apps/magdex/README.md#commands) next to serving: `fill` crawls about ten times faster on a computer with a connection to spare, and `merge` adds the result to another index, such as the one on a NAS ([measured](checkpoints/2026-12-30-magdex-fill-and-merge.md)).
+
+- **The commands belong to `apps/magdex`, not magplay.** They work on magplay's own index by pointing them at its folder. magplay has no setting for connections, so nobody leaves a router running at 600 by accident.
+- **The work belongs to `packages/magdex`; the app parses arguments and prints.** `cli/runtime.ts` is the only place that touches `process`, commands are loaded on demand, and `parseArgs` is enough, because the image installs no npm packages. Results go to stdout and progress to stderr.
+- **One process with more connections, not several processes.** The crawler waits for the network, not the processor. Its limits follow `connections`; those for each IP address never do, because they are what makes it polite.
+- **What was asked is remembered as 32-bit keys in typed arrays**, 14 to 20 bytes each and outside the heap. In a `Map`, what 600 connections need didn't fit in the image's 96 MB heap.
+- **Torrents still being counted when a fill stops are dropped.** Saved without a count they would be known, and no later fill would count them.
+- **A merge recovers file words from the full-text index**, which stores no text but can list its terms (`fts5vocab`). SQLite sorts them all first, in temporary files.
+- **A merge deletes nothing.** The more recent count wins, but an unknown number of seeders never replaces a known one. New torrents get the highest ids, so they show up as newest; titles are matched again by the index merged into.
+- **Both indexes must have the same schema version, and nothing else may have the target open**, as for the imports. The source is opened read-only, so it can't be upgraded on the way.
+- **Neither ends with `optimize`**, which rewrites both full-text indexes and would make Ctrl+C take minutes.
+
 ### Upstream requests and secrets
 
 - Indexer adapters fetch through `request()` in `packages/indexers/src/release.ts`. It follows redirects itself, only on the same server (an http → https upgrade included) and at most three times, so an `X-Api-Key` header or `apikey=` query never reaches another host. A redirect elsewhere is a `SourceError` asking for the new address. Bodies go through `readBytes`/`readText`/`readJson`, capped at 16 MiB by `Content-Length` and while streaming.

@@ -121,6 +121,7 @@ Before public/untrusted exposure, authentication, media/API access protection an
 These items are planned for later and are not part of the active sequence above. Reprioritize explicitly before starting implementation.
 
 - [ ] **Electron desktop distribution for Windows, macOS and Linux** ([finalized plan](plans/desktop-packaging.md), [architecture](architecture.md#desktop-distribution-direction)). Package the existing UI in its own application window with a supervised Node backend and bundled FFmpeg; retain the headless/Docker distribution. First prove packaged playback and native torrent dependencies on each OS, then implement portable paths, Windows throttling/process cleanup, desktop behavior, installers and signing. No implementation has started; no release date is scheduled. Automatic updates, tray/background mode and a browser-only launcher are outside the first release scope.
+- [ ] **A `magplay` command that plays a magnet link** (considered 2026-12-30). `npx magplay "magnet:…"` would start the server on a free port with a temporary cache, open the player and clean up at Ctrl+C. It is worth doing only once magplay is published to npm, which needs the server built to JavaScript, because Node doesn't strip types inside `node_modules`; desktop packaging needs the same build. A command for running the server is not planned: settings, users and diagnostics are in the web interface and environment variables, and the index has `magdex-server`'s commands.
 
 ## Boundaries to preserve
 
