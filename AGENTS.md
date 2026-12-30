@@ -12,4 +12,6 @@
 
 - **Browser Support:** Target current evergreen browsers. Prefer Baseline-newly-available platform features over libraries, and use a Limited-availability feature only as a progressive enhancement that degrades to working behavior (for example Speculation Rules, `closedby`). Do not add polyfills.
 
+- In code that runs per packet, chunk or row, avoid holding memory and creating short-lived objects, and measure before optimizing. [docs/contributing.md](docs/contributing.md#memory-in-busy-code) explains how.
+
 - Add a release note with every change (`npm run release -- note --patch -m "..."`, or `npm run release -- note --empty` when users see no difference). [docs/releases.md](docs/releases.md) explains what to write and which bump to pick.
