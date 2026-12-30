@@ -1,4 +1,4 @@
-import { noopLogger, noopMetrics } from '@magplay/observability'
+import { availableCores, noopLogger, noopMetrics } from '@magplay/observability'
 import type { Logger, Metrics, OperationContext } from '@magplay/observability'
 // HLS sessions: one per player, each a full-length playlist on the file's own timeline whose segments are made on
 // demand. One ffmpeg run at a time writes fragmented MP4 from some segment onward; segments it completes are
@@ -9,7 +9,6 @@ import { spawn } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { SessionStats } from '@magplay/api-contract'
 import { PlaybackBusyError } from './errors.ts'
@@ -270,7 +269,7 @@ export function createHlsSessions ({
   live = () => DEFAULT_HLS_LIVE,
   spawnProcess = spawnFfmpeg,
   readCpu = readProcCpu,
-  cores = os.availableParallelism(),
+  cores = availableCores(),
   idleMs = 45_000,
   onStop = () => {},
   logger = noopLogger,

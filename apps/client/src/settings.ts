@@ -91,7 +91,7 @@ function performanceList (r: DebugInfo['runtime']): HTMLElement {
   const { crawler } = r
   const measuring = 'Measuring…'
   return infoList([
-    ['Processor', r.cpuCores === null ? measuring : { text: `${r.cpuCores.toFixed(2)} of ${r.hostCores} ${r.hostCores === 1 ? 'core' : 'cores'}`, fraction: r.cpuCores / r.hostCores }],
+    ['Processor', r.cpuCores === null ? measuring : { text: `${r.cpuCores.toFixed(2)} of ${+r.availableCores.toFixed(2)} ${r.availableCores === 1 ? 'core' : 'cores'}`, fraction: r.cpuCores / r.availableCores }],
     ['Memory', size(r.residentBytes)],
     ['JavaScript memory', { text: `${size(r.heapUsedBytes)} of ${size(r.heapLimitBytes)}`, fraction: r.heapUsedBytes / r.heapLimitBytes }],
     ['Space for new objects', size(r.youngBytes)],

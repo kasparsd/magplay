@@ -1,5 +1,6 @@
 export { createLogging, noopLogger, sanitize } from './logger.ts'
 export type { Logger, Logging, Fields, LogLevel } from './logger.ts'
+export { availableCores } from './cores.ts'
 export { readMemory } from './runtime.ts'
 export type { Memory } from './runtime.ts'
 export { createMetrics, growth, noopMetrics, outcome, observeJob, routeGroup } from './metrics.ts'

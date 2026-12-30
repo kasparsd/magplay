@@ -1,8 +1,7 @@
 // What magplay itself uses over the last minutes: processor, memory, full garbage collections and what the built-in
 // index's crawler does. The Debug page shows it, and the status menu warns when magplay stays busy without a reason.
-import os from 'node:os'
 import type { DebugRuntime } from '@magplay/api-contract'
-import { growth, readMemory } from '@magplay/observability'
+import { availableCores, growth, readMemory } from '@magplay/observability'
 import type { CrawlerCounts } from '@magplay/observability'
 import type { CheckResult } from './status.ts'
 
@@ -32,6 +31,7 @@ export interface RuntimeFiguresOptions {
   /** Whether there is a reason to be busy: something plays, loads, converts or is matched. */
   working: () => boolean
   now?: () => number
+  available?: number
   cpuUsage?: () => { user: number, system: number }
 }
 
@@ -45,7 +45,8 @@ export interface RuntimeFigures {
 
 const cores = (from: Sample, to: Sample): number => (to.cpu - from.cpu) / 1000 / (to.at - from.at)
 
-export function createRuntimeFigures ({ fullCollections, crawler, working, now = () => performance.now(), cpuUsage = () => process.cpuUsage() }: RuntimeFiguresOptions): RuntimeFigures {
+export function createRuntimeFigures ({ fullCollections, crawler, working, now = () => performance.now(), cpuUsage = () => process.cpuUsage(), available = availableCores() }: RuntimeFiguresOptions): RuntimeFigures {
+  const busy = BUSY_CORES * Math.min(1, available)
   /** Oldest first, never empty. */
   const samples: Sample[] = []
 
@@ -89,7 +90,7 @@ export function createRuntimeFigures ({ fullCollections, crawler, working, now =
       return {
         windowS: Math.round((last.at - first.at) / 1000),
         cpuCores: measured ? cores(first, last) : null,
-        hostCores: os.availableParallelism(),
+        availableCores: available,
         ...readMemory(),
         fullCollectionsPerMin: measured ? (last.full - first.full) / ((last.at - first.at) / MINUTE) : null,
         crawler: crawlerRates(recent),
@@ -102,7 +103,7 @@ export function createRuntimeFigures ({ fullCollections, crawler, working, now =
       const used = cores(first, last)
       const minute = since(MINUTE + SLACK_MS)
       // Something that has since finished is no longer a problem
-      if (used < BUSY_CORES || minute.length < 2 || cores(minute[0]!, last) < BUSY_CORES) return null
+      if (used < busy || minute.length < 2 || cores(minute[0]!, last) < busy) return null
       return {
         level: 'warn',
         value: `${used.toFixed(1)} ${used.toFixed(1) === '1.0' ? 'core' : 'cores'}`,

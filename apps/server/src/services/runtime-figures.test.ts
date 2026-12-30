@@ -5,10 +5,11 @@ import { createRuntimeFigures } from './runtime-figures.ts'
 type Counts = NonNullable<ReturnType<Parameters<typeof createRuntimeFigures>[0]['crawler']>>
 const counts = (sent: number): Counts => ({ sent, received: sent / 2, lookups: 0, withPeers: 0, fetched: 0, failed: 0, refreshed: 0, blocked: 0 })
 
-function setup () {
+function setup (available = 4) {
   const state = { at: 0, cpu: 0, full: 0, sent: null as number | null, working: false }
   const figures = createRuntimeFigures({
     now: () => state.at,
+    available,
     cpuUsage: () => ({ user: state.cpu, system: 0 }),
     fullCollections: () => state.full,
     crawler: () => state.sent === null ? null : counts(state.sent),
@@ -54,6 +55,15 @@ test('crawler rates cover only the time it ran, through a restart', () => {
   state.sent = null
   run(1, 0)
   assert.equal(figures.figures().crawler, null)
+})
+
+test('a container limited to less than a core is busy when it uses most of that', () => {
+  const { figures, run } = setup(0.5)
+  run(11, 0.3)
+  assert.equal(figures.check(), null)
+  run(11, 0.45)
+  assert.equal(figures.check()?.level, 'warn')
+  assert.equal(figures.figures().availableCores, 0.5)
 })
 
 test('warns only after ten busy minutes with nothing to do, until it stops', () => {
