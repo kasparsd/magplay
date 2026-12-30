@@ -27,6 +27,7 @@ async function serve (): Promise<void> {
     cacheMb,
     crawl: process.env.CRAWL !== 'false',
     packetsPerSecond: numberSetting('CRAWL_PACKETS_PER_SECOND', 150, 10_000),
+    saveIntervalS: numberSetting('SAVE_INTERVAL_S', 60, 3600),
   })
   const server = createServer({ ...magdex, status: async () => ({ version, ...await magdex.status() }) })
   const failed = new Promise<never>((_resolve, reject) => { server.once('error', reject) })

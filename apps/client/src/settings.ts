@@ -215,6 +215,7 @@ async function loadDebug (): Promise<void> {
 // ---- Rows ----
 
 const BUILT_IN = SETTINGS.find(d => d.key === 'magdex.enabled')!
+const SAVE_INTERVAL = SETTINGS.find(d => d.key === 'magdex.saveIntervalS')!
 
 const metaOf = (key: string): SettingMeta | undefined => saved?.meta[key]
 const serverValue = (key: string): unknown => key in draft ? draft[key] : saved?.values[key]
@@ -310,7 +311,8 @@ function builtInSource (): HTMLElement {
     el('div', { className: 'list-head' },
       el('span', { className: 'list-title' }, setting.querySelector('.row-label')),
       el('span', { className: 'list-extras' }, indicator, setting.querySelector('.row-control'))),
-    setting)
+    setting,
+    row(SAVE_INTERVAL))
 }
 
 function row (def: SettingDef): HTMLElement {
@@ -399,7 +401,7 @@ function syncPresentation (): void {
 // ---- Sections ----
 
 /** Drawn in the lists of search and Explore sources. */
-const inLists = new Set([BUILT_IN.key, ...EXPLORE_SOURCES.flatMap(s => s.keys)])
+const inLists = new Set([BUILT_IN.key, SAVE_INTERVAL.key, ...EXPLORE_SOURCES.flatMap(s => s.keys)])
 
 function cards (defs: SettingDef[]): HTMLElement[] {
   const groups = new Map<string, SettingDef[]>()

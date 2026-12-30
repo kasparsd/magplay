@@ -27,6 +27,8 @@ export interface MagdexService {
   setEnabled: (enabled: boolean) => void
   /** Days between downloads of IMDb's lists for Explore; 0 for none, which leaves Explore to others. */
   setTitles: (everyDays: number) => void
+  /** Seconds between saves of what it finds. */
+  setSaveInterval: (seconds: number) => void
   /** The search source, or null while off. */
   source: () => Source | null
   /** Its films and series for Explore, or null while either is off. */
@@ -87,6 +89,7 @@ export function createMagdexService ({
 }: MagdexOptions): MagdexService {
   let wanted = false
   let titlesEveryDays = 0
+  let saveIntervalS = 60
   let closed = false
   let running: Magdex | null = null
   let failure: string | null = null
@@ -142,6 +145,7 @@ export function createMagdexService ({
       if (!wanted) return
       const index = await openMagdex({ dataDir })
       index.setTitles(titlesEveryDays)
+      index.setSaveInterval(saveIntervalS)
       running = index
       index.failed.catch((err: unknown) => { queue = queue.then(async () => { if (running === index) await failed(err) }) })
       logger.info('magdex.started')
@@ -200,6 +204,10 @@ export function createMagdexService ({
       titlesEveryDays = everyDays
       running?.setTitles(everyDays)
       onChange()
+    },
+    setSaveInterval (seconds) {
+      saveIntervalS = seconds
+      running?.setSaveInterval(seconds)
     },
     source: () => wanted ? source : null,
     browser: () => wanted && titlesEveryDays ? browser : null,

@@ -33,6 +33,19 @@ test('with no sources, one click turns on the built-in index', async ({ page, ap
   await expect(first.getByRole('button', { name: /Remove/ })).toHaveCount(0)
 })
 
+test('how often the built-in index saves can be changed on its card', async ({ page, app }) => {
+  await page.request.patch(`${app.origin}/api/settings`, { data: { 'magdex.enabled': false }, headers: { 'Sec-Fetch-Site': 'same-origin' } })
+  await page.goto(`${app.origin}/settings#sources`)
+  const interval = page.locator('#built-in-source').getByLabel('Save interval')
+  await expect(interval).toBeDisabled()
+  await page.locator('#setting-magdex-enabled').check()
+  await expect(interval).toHaveValue('60')
+  await interval.fill('300')
+  await page.locator('#savebar-save').click()
+  await expect.poll(async () => (await (await page.request.get(`${app.origin}/api/settings`)).json()).values)
+    .toMatchObject({ 'magdex.enabled': true, 'magdex.saveIntervalS': 300 })
+})
+
 test('Explore can go without IMDb\'s titles, and how often they are downloaded can be chosen', async ({ page, app }) => {
   await page.request.patch(`${app.origin}/api/settings`, { data: { 'magdex.enabled': false }, headers: { 'Sec-Fetch-Site': 'same-origin' } })
   await page.goto(`${app.origin}/settings#sources`)

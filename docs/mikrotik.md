@@ -98,6 +98,7 @@ The image contains magplay's own [torrent index](../packages/magdex/README.md), 
 - It uses memory, the disk and the network all the time. It sends up to 150 small UDP packets a second to addresses all over the internet, and each address takes an entry in the router's connection tracking until it times out.
 - In a 384 MiB container on a Mac it added about 20–40 MiB, and magplay peaked at 196 MiB while remuxing a video with it on.
 - It downloads about 800 MB of IMDb's lists for Explore, and again every month. Turn off **Films and series from IMDb** in the same place if you only want search, or choose a longer time between downloads.
+- It writes to the disk all the time, which wears out a USB stick. Raise its **Save interval** in Settings to write less; about five minutes gets most of what there is to save.
 - **It has not been tried on a router yet.** Watch the router's free memory after turning it on.
 
 Leave `MAGDEX_ENABLED` unset on the app: a value there overrides Settings and makes the switch read-only.
