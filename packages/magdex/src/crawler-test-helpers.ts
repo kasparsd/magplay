@@ -28,10 +28,11 @@ export type Behaviour = 'good' | 'wrong-data' | 'oversized' | 'stall' | 'trickle
 
 export async function fakePeer (t: TestContext, behaviour: Behaviour, infos: Buffer[] = [sampleInfo()]) {
   const open = new Set<Socket>()
-  const peer = { port: 0, open, accepted: 0 }
+  const peer = { port: 0, open, accepted: 0, most: 0 }
   const server = createServer(socket => {
     peer.accepted++
     open.add(socket)
+    peer.most = Math.max(peer.most, open.size)
     socket.on('error', () => {})
     socket.on('close', () => open.delete(socket))
     answer(socket, behaviour, infos)
@@ -93,18 +94,24 @@ export function bloomInsert (filter: Buffer, ip: number[]): void {
   }
 }
 
-const compact = (port: number): Buffer => Buffer.from([127, 0, 0, 1, port >> 8, port & 255])
+const compact = (port: number, last = 1): Buffer => Buffer.from([127, 0, 0, last, port >> 8, port & 255])
 
 export interface NodeOptions {
   /** Hashes it lists. */
   samples?: Buffer[]
   peerPort?: number
-  /** Query names it never answers. */
+  /** More peers, at the same address. */
+  otherPorts?: number[]
+  /** Its peers are at an address where nobody is. */
+  dead?: boolean
+  /** Query names it never answers; `scrape` is a get_peers that asks for counts. */
   silent?: string[]
+  /** It counts with filters that have every bit set. */
+  fullFilters?: boolean
 }
 
-/** A DHT node that knows some hashes, one peer and itself. */
-export async function fakeNode (t: TestContext, { samples = [], peerPort, silent = [] }: NodeOptions = {}) {
+/** A DHT node that knows some hashes, one peer and itself. Like libtorrent, it gives counts or peers, never both. */
+export async function fakeNode (t: TestContext, { samples = [], peerPort, otherPorts = [], silent = [], fullFilters = false, dead = false }: NodeOptions = {}) {
   const socket = createSocket('udp4')
   const node = { address: '', queries: [] as string[], readOnly: true }
   const id = Buffer.alloc(20, 9)
@@ -114,17 +121,19 @@ export async function fakeNode (t: TestContext, { samples = [], peerPort, silent
   node.address = `127.0.0.1:${port}`
   socket.on('message', (data, from) => {
     const query = parse(data)
-    const name = bytes(get(query, 'q'))!.toString()
+    const scrape = int(get(get(query, 'a'), 'scrape')) === 1
+    const name = scrape ? 'scrape' : bytes(get(query, 'q'))!.toString()
     node.queries.push(name)
     node.readOnly &&= int(get(query, 'ro')) === 1
     if (silent.includes(name)) return
     let r: Record<string, Encodable> = { id, nodes: Buffer.concat([id, compact(port)]) }
     if (name === 'sample_infohashes') r.samples = Buffer.concat(samples)
-    if (name === 'get_peers') {
-      const seeds = Buffer.alloc(256)
+    if (name === 'get_peers') r = { id, values: [...peerPort ? [peerPort] : [], ...otherPorts].map(peer => compact(peer, dead ? 2 : 1)) }
+    if (scrape) {
+      const seeds = Buffer.alloc(256, fullFilters ? 0xff : 0)
       bloomInsert(seeds, [1, 2, 3, 4])
       bloomInsert(seeds, [5, 6, 7, 8])
-      r = { BFpe: Buffer.alloc(256), BFsd: seeds, id, values: peerPort ? [compact(peerPort)] : [] }
+      r = { BFpe: Buffer.alloc(256), BFsd: seeds, id, nodes: r.nodes! }
     }
     socket.send(encode({ r, t: bytes(get(query, 't'))!, y: 'r' }), from.port, from.address)
   })

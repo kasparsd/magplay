@@ -26,6 +26,8 @@ export interface MagdexOptions {
   /** False only answers searches. */
   crawl?: boolean
   packetsPerSecond?: number
+  /** Finds are saved together this often. Longer writes less to the disk; they can't be searched until then, and a crash loses them. */
+  saveIntervalS?: number
   /** Fetches the films and series of IMDb's files again after this many days, for `browse` and the others; 0, the default,
    * never does. They are for personal, non-commercial use. */
   titlesEveryDays?: number
@@ -67,6 +69,8 @@ export interface Magdex {
   latest: (category: number, limit: number) => Promise<Array<{ torrent: Torrent, title: Title | null }>>
   /** Changes `titlesEveryDays`. 0 stops fetching and matching, and keeps the titles there are. */
   setTitles: (everyDays: number) => void
+  /** Changes `saveIntervalS`. */
+  setSaveInterval: (seconds: number) => void
   /** Counts the seeders of these again, in the background. */
   refresh: (hashes: Hash[]) => void
   /** Rejects when the index or the crawler stops working. */
@@ -114,9 +118,9 @@ export async function importBitmagnetFiles ({ dataDir, cacheMb = 16 }: Pick<Magd
   }
 }
 
-export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, titlesEveryDays = 0, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
+export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsPerSecond = 150, saveIntervalS = 60, titlesEveryDays = 0, titlesUrl = IMDB_URL }: MagdexOptions): Promise<Magdex> {
   const index = await openIndex(indexFile(dataDir), cacheMb)
-  const writer = createWriter(index)
+  const writer = createWriter(index, saveIntervalS * 1000)
   let blocked = 0
   const crawler = crawl
     ? startCrawler({
@@ -161,7 +165,9 @@ export async function openMagdex ({ dataDir, cacheMb = 8, crawl = true, packetsP
     title: async (imdb, limit) => await index.title(imdb, limit),
     latest: async (category, limit) => await index.latest(category, limit),
     setTitles,
-    refresh: hashes => crawler?.refresh(hashes),
+    setSaveInterval: seconds => writer.setInterval(seconds * 1000),
+    // One counted since the last save still looks old in the index
+    refresh: hashes => crawler?.refresh(hashes.filter(hash => !writer.hasCount(hash))),
     failed,
     async close () {
       setTitles(0)

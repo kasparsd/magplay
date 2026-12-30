@@ -32,6 +32,7 @@ In magplay, set the Torznab URL to `http://<host>:3333/torznab/api`. Crawling ne
 | `CACHE_MB` | `8` | SQLite's page cache |
 | `CRAWL` | `true` | `false` only serves searches |
 | `CRAWL_PACKETS_PER_SECOND` | `150` | Limit on outgoing DHT packets |
+| `SAVE_INTERVAL_S` | `60` | How often new torrents are saved, up to `3600`. Longer writes less to the disk; they can't be searched until then, and a crash loses them |
 
 ## API
 

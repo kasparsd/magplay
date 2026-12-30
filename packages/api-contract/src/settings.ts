@@ -137,6 +137,22 @@ export const SETTINGS: readonly SettingDef[] = [
   // Sources
   { key: 'magdex.enabled', section: 'sources', scope: 'server', type: 'toggle', label: BUILT_IN_INDEX, group: 'Search', help: 'Finds torrents by itself on the BitTorrent DHT. It starts empty, takes days to fill, and uses the network and disk all the time.', env: ['MAGDEX_ENABLED'], default: false },
   {
+    key: 'magdex.saveIntervalS',
+    section: 'sources',
+    scope: 'server',
+    type: 'number',
+    label: 'Save interval',
+    group: 'Search',
+    help: 'How often new torrents are saved. A longer time writes less, which spares USB sticks and memory cards, but they can’t be searched until then.',
+    env: ['MAGDEX_SAVE_INTERVAL_S'],
+    default: 60,
+    unit: 's',
+    min: 1,
+    max: 3600,
+    integer: true,
+    rules: [{ when: { key: 'magdex.enabled', equals: false }, disabled: true }],
+  },
+  {
     key: 'sources',
     section: 'sources',
     scope: 'server',

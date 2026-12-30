@@ -255,6 +255,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | `PROWLARR_INDEXERS` | `-2` | Comma-separated Prowlarr indexer ids; `-2` is every torrent indexer |
 | `SEARCH_TIMEOUT_S` | `30` | Per-source search timeout (also Explore's) |
 | `MAGDEX_ENABLED` | `false` | Built-in DHT index as one more search source, kept in `<CACHE_DIR>/magdex`. The repository's `compose.yml` turns it on. |
+| `MAGDEX_SAVE_INTERVAL_S` | `60` | How often the built-in index saves new torrents, up to `3600`. A longer time writes less to the disk, which spares USB sticks and memory cards, but they can't be searched until then. |
 | `MAGDEX_TITLES` | `true` | Fill Explore from the built-in index: download IMDb's lists of films and series (about 800 MB, for personal, non-commercial use) and match torrents to them. |
 | `MAGDEX_TITLES_EVERY_DAYS` | `30` | How often to download those lists again: `7`, `30` or `90`. |
 | `JELLYFIN_ENABLED` | `true` | Experimental: lets Jellyfin apps search and play directly, with any user name and password. |

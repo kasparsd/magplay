@@ -64,6 +64,9 @@ test('the built-in index is off unless MAGDEX_ENABLED turns it on', t => {
   assert.equal(loadConfig({ CACHE_DIR: dir, MAGDEX_TITLES_EVERY_DAYS: '7' }).current().magdexTitlesEveryDays, 7)
   assert.equal(loadConfig({ CACHE_DIR: dir, MAGDEX_TITLES: 'false', MAGDEX_TITLES_EVERY_DAYS: '7' }).current().magdexTitlesEveryDays, 0)
   assert.throws(() => loadConfig({ CACHE_DIR: dir, MAGDEX_TITLES_EVERY_DAYS: '1' }), /MAGDEX_TITLES_EVERY_DAYS must be one of/)
+  assert.equal(on.current().magdexSaveIntervalS, 60)
+  assert.equal(loadConfig({ CACHE_DIR: dir, MAGDEX_SAVE_INTERVAL_S: '300' }).current().magdexSaveIntervalS, 300)
+  assert.throws(() => loadConfig({ CACHE_DIR: dir, MAGDEX_SAVE_INTERVAL_S: '0' }), /MAGDEX_SAVE_INTERVAL_S/)
   assert.throws(() => loadConfig({ CACHE_DIR: dir, MAGDEX_ENABLED: 'maybe' }), /MAGDEX_ENABLED must be on or off/)
 })
 

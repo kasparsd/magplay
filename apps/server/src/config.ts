@@ -26,6 +26,7 @@ export interface Config {
   magdexEnabled: boolean
   /** Days between downloads of IMDb's lists for Explore; 0 when they aren't wanted. */
   magdexTitlesEveryDays: number
+  magdexSaveIntervalS: number
   showAdult: boolean
   cacheDir: string
   ffmpegPath: string
@@ -212,6 +213,7 @@ export function deriveSettings (v: Values): Omit<Config, keyof EnvOnlyConfig> {
     searchTimeoutMs: num(v, 'search.timeoutS') * 1000,
     magdexEnabled: bool(v, 'magdex.enabled'),
     magdexTitlesEveryDays: bool(v, 'magdex.titles') ? num(v, 'magdex.titlesEveryDays') : 0,
+    magdexSaveIntervalS: num(v, 'magdex.saveIntervalS'),
     showAdult: bool(v, 'content.showAdult'),
     cacheMaxBytes: num(v, 'cache.maxGb') * GB,
     seedingEnabled: bool(v, 'seeding.enabled'),

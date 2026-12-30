@@ -19,6 +19,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
   const queries: Query[] = []
   const refreshed: string[][] = []
   const titleDays: number[] = []
+  const saveIntervals: number[] = []
   const releases: Array<() => void> = []
   let loads = 0
   let open = 0
@@ -45,6 +46,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
           title: () => Promise.resolve(null),
           latest: () => Promise.resolve([]),
           setTitles: days => { titleDays.push(days) },
+          setSaveInterval: seconds => { saveIntervals.push(seconds) },
           refresh: hashes => { refreshed.push(hashes) },
           failed: new Promise<never>((_resolve, reject) => { fail = reject }),
           async close () {
@@ -62,6 +64,7 @@ function fakeMagdex ({ openError, hold = false, items = [] }: { openError?: Erro
     queries,
     refreshed,
     titleDays,
+    saveIntervals,
     get loads () { return loads },
     get open () { return open },
     get most () { return most },
@@ -105,6 +108,18 @@ test('results become releases; old seeder counts are refreshed; cat becomes cate
   assert.deepEqual((await magdex.resources()).map(r => [r.id, r.used]), [['magdexSize', 0], ['magdexTorrents', 1234]])
   await magdex.close()
   assert.equal(fake.open, 0)
+})
+
+test('the save interval is passed on when the index opens and when it changes', async () => {
+  const fake = fakeMagdex()
+  const magdex = service(fake.load)
+  magdex.setSaveInterval(300)
+  magdex.setEnabled(true)
+  await settle()
+  magdex.setSaveInterval(10)
+  assert.deepEqual(fake.saveIntervals, [300, 10])
+  assert.deepEqual(fake.log, ['opening', 'opened'])
+  await magdex.close()
 })
 
 test('Explore is filled from here only while IMDb\'s titles are wanted, and changing that restarts nothing', async () => {
