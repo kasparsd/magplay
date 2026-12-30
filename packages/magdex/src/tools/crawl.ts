@@ -1,11 +1,13 @@
-// Crawls the real DHT for a while and prints counts: `node packages/magdex/src/tools/crawl.ts 90`.
+// Crawls the real DHT for a while and prints counts: `node packages/magdex/src/tools/crawl.ts 90`, or `… 90 600` with 600 connections.
 import { startCrawler } from '../crawler.ts'
 
 const seconds = Number(process.argv[2]) || 60
+const connections = Number(process.argv[3]) || 60
 const warmup = Math.min(30, seconds / 3)
 
 let withSwarm = 0
 const crawler = startCrawler({
+  connections,
   unknown: hashes => Promise.resolve(hashes),
   found (item) {
     if (item.type === 'torrent' && item.swarm) withSwarm++

@@ -110,6 +110,11 @@ Decided 2026-12-29: magplay can run magdex in its own process as one more search
 - [x] Status menu and debug page show it; it starts and stops with the setting, and shuts down cleanly
 - [x] Playback doesn't suffer while it crawls: on a Mac, event-loop delay p99 8.9 ms against 6.8, and at most 104 ms. Not tested on slower hardware
 
+## Fill and merge
+
+- [x] `magdex fill` and `magdex merge`: fill an index fast on one computer and add it to another ([decisions](../architecture.md#filling-an-index-on-another-computer), [results](../checkpoints/2026-12-30-magdex-fill-and-merge.md))
+- [ ] A fill of several hours, and a merge into the index on the NAS
+
 ## Open
 
 - Storing IMDb's titles is slow on a NAS with busy disks and slows searches down while it runs ([measured](../checkpoints/2026-12-29-explore-from-magdex.md#on-the-nas)). Measure the next monthly download there; if it is as slow without BitMagnet, store only the titles that changed.

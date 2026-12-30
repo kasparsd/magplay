@@ -66,6 +66,10 @@ jobs:
           curl -fsS 'http://127.0.0.1:3333/torznab/api?t=caps' | grep '<caps>'
           docker stop magdex
           test "$(docker inspect -f '{{.State.ExitCode}}' magdex)" = 0
+      - name: Merge a copy of its index into it
+        run: |
+          mkdir from && docker cp magdex:/data/. from/
+          docker run --rm --init --volumes-from magdex -v "$PWD/from:/from:ro" magdex-server merge /from/index.db --json | grep '"read":0'
       - if: failure()
         run: docker logs magdex
 

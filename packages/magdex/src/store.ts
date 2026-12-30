@@ -11,7 +11,7 @@ import type { ImdbTitle } from 'title-matcher'
 import { MAX_ENTRIES, canonical, contentsOf, fileTexts, fileWords, searchText, searchable } from './text.ts'
 import { TITLE_SCHEMA, TitleStore } from './title-store.ts'
 import type { TitleState } from './title-store.ts'
-import type { BrowseQuery, Count, Hash, NewTorrent, SearchPage, SearchQuery, Title, TitleCounts, TitleFilter, TitlePage, Torrent, TorrentFile } from './types.ts'
+import type { BrowseQuery, Count, Hash, NewTorrent, SearchPage, SearchQuery, Swarm, Title, TitleCounts, TitleFilter, TitlePage, Torrent, TorrentFile } from './types.ts'
 import { now } from './types.ts'
 
 /** A query with at most this many matches is sorted by seeders exactly. That reads every matching row, and each may be
@@ -34,10 +34,10 @@ const TOKENIZER = 'unicode61 remove_diacritics 2'
 const PRIVATE_USE = /\p{Co}/gu
 const BLANK = /^\p{White_Space}*$/u
 /** node:sqlite refuses to read larger integers, which another writer may have stored as a size. */
-const COLUMNS = `hash, name, min(size, ${Number.MAX_SAFE_INTEGER}) AS size, files, category, seeders, leechers, added, checked,
+export const COLUMNS = `hash, name, min(size, ${Number.MAX_SAFE_INTEGER}) AS size, files, category, seeders, leechers, added, checked,
   videos, min(largest_video, ${Number.MAX_SAFE_INTEGER}) AS largest, flags, hash_v2 AS v2`
 
-interface Row {
+export interface Row {
   hash: Uint8Array
   name: string
   size: number
@@ -79,7 +79,7 @@ function matchExpr (words: string[], categories: number[]): string | null {
   return terms.length ? terms.join(' AND ') : null
 }
 
-function torrent (row: Row): Torrent {
+export function torrent (row: Row): Torrent {
   return {
     hash: Buffer.from(row.hash).toString('hex'),
     name: row.name,
@@ -131,6 +131,8 @@ const SCHEMA = `
  * large index: create a table, or add a column that is NULL or a constant. docs/plans/magdex.md says how to handle the rest.
  */
 const MIGRATIONS: readonly string[] = [TITLE_SCHEMA]
+/** The version of a database this one made or upgraded. */
+export const VERSION = BASELINE + MIGRATIONS.length
 
 /** Brings a database to the newest version in one transaction. */
 export function migrate (db: DatabaseSync, steps = MIGRATIONS): void {
@@ -195,7 +197,7 @@ function prepare (db: DatabaseSync) {
     findFiles: db.prepare('SELECT id, name, category, videos, largest_video AS largest, flags, entries FROM torrents WHERE hash = ?'),
     setFiles: write('UPDATE torrents SET videos = ?, largest_video = ?, flags = ?, entries = ? WHERE id = ?'),
     matchingFiles: db.prepare('SELECT rowid AS id FROM file_fts WHERE file_fts MATCH ? ORDER BY rowid DESC'),
-    find: db.prepare('SELECT id, seeders, leechers, category, name, title FROM torrents WHERE hash = ?'),
+    find: db.prepare('SELECT id, seeders, leechers, checked, category, name, title, videos, entries FROM torrents WHERE hash = ?'),
     update: write('UPDATE torrents SET seeders = ?, leechers = ?, checked = ? WHERE id = ?'),
     counted: db.prepare('SELECT seeders, checked FROM torrents WHERE hash = ?'),
     known: db.prepare('SELECT 1 FROM torrents WHERE hash = ?'),
@@ -208,6 +210,18 @@ function prepare (db: DatabaseSync) {
     addWords: write('INSERT INTO temp.words (rowid, text) VALUES (1, ?)'),
     words: db.prepare('SELECT term FROM temp.vocab ORDER BY "offset" LIMIT ?'),
   } satisfies Record<string, StatementSync>
+}
+
+/** A known torrent, as `find` reads it. */
+type Known = Pick<Row, 'seeders' | 'leechers' | 'checked' | 'category' | 'name' | 'videos'> & { id: number, title: number | null, entries: number }
+
+/** What a merge did to the index. */
+export interface Merged {
+  added: number
+  /** Known torrents that took the other index's count. */
+  counted: number
+  /** Known torrents that took the other index's file list. */
+  filesAdded: number
 }
 
 export class Store {
@@ -298,24 +312,7 @@ export class Store {
   insert (batch: NewTorrent[]): number {
     const added = this.#transaction('BEGIN IMMEDIATE', () => {
       let added = 0
-      for (const t of batch) {
-        const name = t.name.replace(PRIVATE_USE, '')
-        const category = clamp(t.category, 0xFFFF)
-        const seeders = t.swarm ? clamp(t.swarm.seeders, MAX_U32) : null
-        const texts = fileTexts(name, t.paths ?? [])
-        const { changes, lastInsertRowid } = this.#sql.insert.run(
-          blob(t.hash), clamp(t.size), clamp(t.files, MAX_U32), category,
-          seeders, t.swarm ? clamp(t.swarm.leechers, MAX_U32) : null,
-          clamp(t.added), clamp(t.checked), name,
-          ...facts(t.contents), texts.length, t.hashV2 === null ? null : blob(t.hashV2)
-        )
-        if (changes) {
-          this.#sql.index.run(lastInsertRowid, indexText(name, seeders, category))
-          this.#indexFiles(Number(lastInsertRowid), 0, texts, category)
-          this.#titles.assign(Number(lastInsertRowid), name, clamp(t.size), category, seeders)
-          added++
-        }
-      }
+      for (const t of batch) if (this.#add(t, name => fileTexts(name, t.paths ?? []))) added++
       return added
     })
     this.#count += added
@@ -327,21 +324,59 @@ export class Store {
     const checked = now()
     this.#transaction('BEGIN IMMEDIATE', () => {
       for (const { hash, swarm } of batch) {
-        const found = this.#sql.find.get(blob(hash)) as Pick<Row, 'seeders' | 'leechers' | 'category' | 'name'> & { id: number, title: number | null } | undefined
+        const found = this.#find(hash)
         if (!found) continue
         if (swarm.seeders === null) {
           this.#sql.update.run(found.seeders, Math.max(found.leechers ?? 0, clamp(swarm.leechers, MAX_U32)), checked, found.id)
-          continue
-        }
-        const seeders = clamp(swarm.seeders, MAX_U32)
-        this.#sql.update.run(seeders, clamp(swarm.leechers, MAX_U32), checked, found.id)
-        if (found.title !== null) this.#titles.counted(found.id, found.title, found.seeders, seeders)
-        if (tier(found.seeders) !== tier(seeders)) {
-          this.#sql.unindex.run(found.id)
-          this.#sql.index.run(found.id, indexText(found.name, seeders, found.category))
+        } else {
+          this.#setCount(found, swarm, checked)
         }
       }
     })
+  }
+
+  /**
+   * Adds a batch from another index, in one transaction. A known torrent takes a count that is newer than its own, or its first, and a file
+   * list when it has none. `textsOf` gives the file entries of those that need them, in the order of the batch; `hasFiles` says which have a list.
+   */
+  merge<T extends Torrent & { hasFiles: boolean }> (batch: T[], textsOf: (wanted: T[]) => Map<Hash, string[]>): Merged {
+    const known: Array<{ t: T, found: Known, count: boolean, fill: boolean }> = []
+    const fresh: T[] = []
+    const wanted: T[] = []
+    for (const t of batch) {
+      const found = this.#find(t.hash)
+      // A list without a searchable file has no entries, and is a list all the same.
+      const fill = t.hasFiles && (!found || (found.videos === null && found.entries === 0))
+      if (fill) wanted.push(t)
+      if (!found) fresh.push(t)
+      // Without a number of seeders there is no count to take, and none to keep, whatever its date. Imported counts have no date and lose
+      // to any that has one.
+      else known.push({ t, found, fill, count: t.swarm !== null && (found.seeders === null || t.checked > found.checked) })
+    }
+    const texts = textsOf(wanted)
+    // The full-text indexes write a segment to disk whenever an id is lower than the one before it. New torrents get the highest.
+    const changed = known.filter(k => k.count || k.fill).sort((a, b) => a.found.id - b.found.id)
+    if (!changed.length && !fresh.length) return { added: 0, counted: 0, filesAdded: 0 }
+
+    const merged = this.#transaction('BEGIN IMMEDIATE', () => {
+      const merged: Merged = { added: 0, counted: 0, filesAdded: 0 }
+      for (const { t, found, count, fill } of changed) {
+        if (count) {
+          this.#setCount(found, t.swarm!, t.checked)
+          merged.counted++
+        }
+        if (fill) {
+          const files = texts.get(t.hash) ?? []
+          this.#indexFiles(found.id, 0, files, found.category)
+          this.#sql.setFiles.run(...facts(t.contents), files.length, found.id)
+          merged.filesAdded++
+        }
+      }
+      for (const t of fresh) if (this.#add(t, () => texts.get(t.hash) ?? [])) merged.added++
+      return merged
+    })
+    this.#count += merged.added
+    return merged
   }
 
   /**
@@ -464,6 +499,41 @@ export class Store {
       // Some errors, like a full disk, have rolled back already.
       if (this.#db.isTransaction) this.#db.exec('ROLLBACK')
       throw error
+    }
+  }
+
+  #find (hash: Hash): Known | undefined {
+    return this.#sql.find.get(blob(hash)) as Known | undefined
+  }
+
+  /** Adds a torrent with its file entries, in the caller's transaction. False when it is known. */
+  #add (t: Torrent, textsOf: (name: string) => string[]): boolean {
+    const name = t.name.replace(PRIVATE_USE, '')
+    const category = clamp(t.category, 0xFFFF)
+    const seeders = t.swarm ? clamp(t.swarm.seeders, MAX_U32) : null
+    const texts = textsOf(name)
+    const { changes, lastInsertRowid } = this.#sql.insert.run(
+      blob(t.hash), clamp(t.size), clamp(t.files, MAX_U32), category,
+      seeders, t.swarm ? clamp(t.swarm.leechers, MAX_U32) : null,
+      clamp(t.added), clamp(t.checked), name,
+      ...facts(t.contents), texts.length, t.hashV2 === null ? null : blob(t.hashV2)
+    )
+    if (!changes) return false
+    const id = Number(lastInsertRowid)
+    this.#sql.index.run(id, indexText(name, seeders, category))
+    this.#indexFiles(id, 0, texts, category)
+    this.#titles.assign(id, name, clamp(t.size), category, seeders)
+    return true
+  }
+
+  /** Gives a torrent a count with seeders, in the caller's transaction. */
+  #setCount (found: Known, swarm: Swarm, checked: number): void {
+    const seeders = clamp(swarm.seeders, MAX_U32)
+    this.#sql.update.run(seeders, clamp(swarm.leechers, MAX_U32), checked, found.id)
+    if (found.title !== null) this.#titles.counted(found.id, found.title, found.seeders, seeders)
+    if (tier(found.seeders) !== tier(seeders)) {
+      this.#sql.unindex.run(found.id)
+      this.#sql.index.run(found.id, indexText(found.name, seeders, found.category))
     }
   }
 

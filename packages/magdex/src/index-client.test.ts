@@ -1,6 +1,7 @@
 import { after, afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -98,4 +99,16 @@ test('close finishes queued work', async () => {
   assert.deepEqual(await Promise.all(inserts), [1, 1, 1])
   assert.equal(failed, false)
   assert.equal(await (await open(file)).count(), 3)
+})
+
+test('a bulk index lets its log grow past what is usual', async () => {
+  const sizes = []
+  for (const bulk of [false, true]) {
+    const file = fresh()
+    const index = await open(file)
+    if (bulk) await index.bulk()
+    for (let batch = 0; batch < 20; batch++) await index.insert(Array.from({ length: 100 }, (_, i) => ({ ...torrent(batch * 100 + i), name: randomBytes(750).toString('base64') })))
+    sizes.push(statSync(`${file}-wal`).size)
+  }
+  assert.ok(sizes[1]! > 2 * sizes[0]!, `${sizes.join(' and ')} bytes`)
 })
