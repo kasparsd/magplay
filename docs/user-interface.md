@@ -277,7 +277,7 @@ Decided on 2026-11-30, replacing two toggle buttons (ⓘ Details and Performance
 **Design.** The [Stats panel](#player-details-and-stats) shows how much of the file is on the server, then three lanes on one 3-minute time axis:
 
 1. **Swarm:** download speed as an area, with the peer count as a label.
-2. **Transcoder:** ffmpeg speed as a line against a dashed 1× realtime line, with ffmpeg CPU as a faint area behind it and shaded spans where ffmpeg is paused 240 s ahead. CPU is a share of all cores, so 100% means the server is saturated. The label says when ffmpeg has finished.
+2. **Transcoder:** ffmpeg speed as a line against a dashed 1× realtime line, with ffmpeg CPU as a faint area behind it and shaded spans where ffmpeg is paused 240 s ahead. CPU is a share of all cores the server may use (a container's limit counts), so 100% means the server is saturated. The label says when ffmpeg has finished.
 3. **Buffer:** seconds converted ahead of the playhead as an area, and the browser buffer as a line. Its label counts the stalls and names what each waited on, such as “1 stall: browser”.
 
 A stall (`waiting` until `playing`) is a red span in the lane it waited on, as the wait panel diagnosed it: Swarm for the download, Transcoder for the conversion, Buffer for the browser or a cause that isn't known.

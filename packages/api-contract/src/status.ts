@@ -72,7 +72,8 @@ export interface DebugRuntime {
   windowS: number
   /** Processor cores in use; 1 is one full core. */
   cpuCores: number | null
-  hostCores: number
+  /** Those it may use: the host's, or the container's limit, which can be a part of one. */
+  availableCores: number
   residentBytes: number
   /** The main thread's JavaScript heap. */
   heapUsedBytes: number

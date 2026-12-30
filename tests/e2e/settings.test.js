@@ -207,7 +207,7 @@ test('environment labels stay beside source names and empty API keys remain inpu
 
 test('Debug shows processor and memory use, and crawler rates while the index runs', async ({ page, app }) => {
   const crawler = { queries: 8940.4, replies: 3933, lookups: 300, withPeers: 41, found: 12, metadataFailed: 0.4 }
-  const runtime = { windowS: 300, cpuCores: 0.08, hostCores: 2, residentBytes: 134e6, heapUsedBytes: 40e6, heapLimitBytes: 131e6, youngBytes: 3e6, fullCollectionsPerMin: 0.2, crawler }
+  const runtime = { windowS: 300, cpuCores: 0.08, availableCores: 2, residentBytes: 134e6, heapUsedBytes: 40e6, heapLimitBytes: 131e6, youngBytes: 3e6, fullCollectionsPerMin: 0.2, crawler }
   await page.route('**/api/debug', async route => {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...await response.json(), runtime } })

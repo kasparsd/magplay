@@ -77,9 +77,9 @@ Expose metrics through an optional management listener: `METRICS_ENABLED=false`,
 
 ## Figures in Debug and the busy warning
 
-`services/runtime-figures.ts` reads the CPU, full-collection and crawler counters every 10 seconds and keeps ten minutes of them in memory, whether or not metrics are enabled. `/api/debug` returns the current memory use and averages over the last five minutes as `runtime`. This answers “what is it doing now” on a server without a metrics collector; it is not a history, and rates are null rather than zero until there are two readings.
+`services/runtime-figures.ts` reads the CPU, full-collection and crawler counters every 10 seconds and keeps ten minutes of them in memory, whether or not metrics are enabled. `/api/debug` returns the current memory use and averages over the last five minutes as `runtime`. This answers “what is it doing now” on a server without a metrics collector; it is not a history, and rates are null rather than zero until there are two readings. The number of cores is the container's limit when it has one, read once at start: Node itself misses that limit under cgroups v1 and rounds it down under v2.
 
-The status menu warns when magplay has used at least 0.8 of a core on average for ten minutes, and still does, while there was no reason to at any reading: no torrent in use, loading or shared at over 1 MB/s, no conversion, probe or subtitle job, and no films and series being fetched or matched. Crawling alone takes a small part of a core. The check stays hidden otherwise. It exists because [garbage collection once kept an idle server busy for hours](checkpoints/2026-12-30-young-heap.md) without anything on the page showing it.
+The status menu warns when magplay has used at least 0.8 of a core (or of its limit, when that is less than one) on average for ten minutes, and still does, while there was no reason to at any reading: no torrent in use, loading or shared at over 1 MB/s, no conversion, probe or subtitle job, and no films and series being fetched or matched. Crawling alone takes a small part of a core. The check stays hidden otherwise. It exists because [garbage collection once kept an idle server busy for hours](checkpoints/2026-12-30-young-heap.md) without anything on the page showing it.
 
 Reading all of this takes microseconds, so it is always on.
 
