@@ -19,6 +19,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         node: [24, 26]
@@ -38,6 +39,7 @@ jobs:
   # Release notes (docs/releases.md): every PR adds a note. Release branches are the prepared version.
   changesets:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:

@@ -38,6 +38,7 @@ export function startTitleUpdater (index: Index, url: string, everyDays: () => n
   let working = false
 
   async function load (): Promise<void> {
+    signal.throwIfAborted() // A signal already aborted never fires the listener below
     const worker = new Worker(new URL('./title-worker.ts', import.meta.url), { workerData: { url }, resourceLimits })
     const stop = (): void => { worker.terminate().catch(() => {}) }
     signal.addEventListener('abort', stop, { once: true })
