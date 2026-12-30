@@ -1,6 +1,8 @@
 # magplay
 
-Paste a magnet link or info hash, or search an indexer (BitMagnet, Prowlarr…), and play a video from the torrent, either in the browser or in an external player such as VLC, IINA or Infuse. One small Node.js service, meant for a home server, homelab box or desktop computer on a private network. It has no login.
+Paste a magnet link or info hash, or search by name, and play a video from the torrent, either in the browser or in an external player such as VLC, IINA or Infuse. One small Node.js service, meant for a home server, homelab box or desktop computer on a private network. It has no login.
+
+Searching needs no other software: magplay has a built-in index that finds torrents by itself. It is off until you turn it on and takes days to fill. You can also connect indexers such as Prowlarr, Jackett or BitMagnet, instead of it or alongside it.
 
 ![magplay search results on desktop and mobile](docs/screenshots/search.png)
 
@@ -19,14 +21,14 @@ For sample media to try it with, Blender’s [Open Movies](https://studio.blende
 You can start in two ways, and magplay then plays the video or downloads the file:
 
 - **Search by torrent ID:** paste a magnet link, or the info hash on its own (40 characters for most torrents), into the search box. BitTorrent v2-only torrents are not supported.
-- **Search by title:** type a title or keyword. This needs an indexer, which returns matching torrents for you to pick from.
+- **Search by title:** type a title or keyword. The [built-in index](#searching-by-name), or an indexer you connect, returns matching torrents for you to pick from.
 
 ```mermaid
 flowchart TB
   magplay[magplay: watch or download]
   magplay --> id
   magplay --> title([Search by title])
-  title -->|what exists?| indexer[Indexer]
+  title -->|what exists?| indexer[Built-in index or your own indexer]
   indexer -->|pick a result| id([Search by torrent ID])
   id -->|who has it?| finders[Trackers and DHT]
   finders -->|send me the file| peers[Peers]
@@ -34,7 +36,7 @@ flowchart TB
 
 | Question | Answered by |
 |---|---|
-| **What exists?** (searching only) | An **indexer**, a search engine for torrents. You type a name and get back matching magnet links. It doesn't hold the videos. |
+| **What exists?** (searching only) | An **indexer**, a search engine for torrents. You type a name and get back matching magnet links. It doesn't hold the videos. magplay has one built in, and can search others too. |
 | **Who has it right now?** | **Trackers** and the **DHT**. |
 | **Send me the file.** | **Peers**, the other people sharing it. If none are online, nothing can be downloaded. |
 
@@ -56,16 +58,23 @@ Only magplay has to be installed.
 | **magplay** | Yes | Runs on a desktop or laptop with [Docker](https://docs.docker.com/get-started/get-docker/), which is enough to try it. To have it available all day, use something that stays on, such as a mini PC or NAS. |
 | **Peers** | Yes, to get a file | Other people's computers; nothing to set up. |
 | **DHT** or **trackers** | Usually one of these, to find peers | The DHT is built in and on by default. Adding your own trackers is optional. |
-| **Indexer** | Only to search by name | Without one, paste a torrent ID or magnet link into the search box. |
+| **Indexer** | Only to search by name | One is built in; turn it on in **Settings**. A separate one is optional. Without either, paste a torrent ID or magnet link into the search box. |
 
 magplay also needs disk space for downloaded video. It keeps up to 50 GB by default and deletes the least recently used (`CACHE_MAX_GB`).
 
-If you want to search by name, set up one indexer (more are optional):
+### Searching by name
+
+Pick at least one of these. magplay searches all that you set up together:
 
 | Indexer | How it finds torrents | Choose it when |
 |---|---|---|
+| **Built-in index** | Builds its own searchable list from the torrents it finds on the DHT. | You want nothing else to install and no dependence on outside sites. It can also fill **Explore**. It starts empty, takes days to fill, and uses the network and disk all the time. |
 | [Prowlarr](https://prowlarr.com/) or [Jackett](https://github.com/Jackett/Jackett) | Searches the sites you add to it. | You want results soon after setup, with little disk use. |
-| [BitMagnet](https://bitmagnet.io/) | Builds its own searchable list from the torrent IDs it sees on the DHT. | You want no dependence on outside sites. It can also fill **Explore**. It starts empty, needs a PostgreSQL database that grows to many gigabytes, and is best on an SSD. |
+| [BitMagnet](https://bitmagnet.io/) | Also builds its own list from the DHT, as a separate service. | You already run it. It can fill **Explore** while the built-in index doesn't. It starts empty, needs a PostgreSQL database that grows to many gigabytes, and is best on an SSD. |
+
+To turn on the built-in index, use the prompt on the home page, which shows while no search source is set up, or **Settings → Sources**. For quick results from the first day, connect Prowlarr or Jackett while it fills. [Indexer sources](#indexer-sources) has the details.
+
+### Network and privacy
 
 You don't need to open any ports on your router. Forwarding the torrent port (`6881`) lets more peers connect to you. Never expose the web page to the internet, because magplay has no login.
 
@@ -74,6 +83,8 @@ You don't need to open any ports on your router. Forwarding the torrent port (`6
 
 ## What it does
 
+- Finds torrents by itself with an optional built-in index, so no separate
+  indexer is required.
 - Searches every configured source in parallel and merges results, deduplicating
   by infohash.
 - Narrows release lists by whether they play on your device, quality and size.
@@ -85,8 +96,8 @@ You don't need to open any ports on your router. Forwarding the torrent port (`6
   router's container host: the browser repackages MKV and converts AC3/DTS
   audio itself.
 - Downloads individual files or whole torrents as a tar archive, with resume.
-- Resumes videos on any device and keeps a **Continue watching** list, shared
-  by default; each browser can keep its own instead.
+- Resumes videos on any device and keeps a **Continue watching** list for each
+  [user](docs/users.md). Users have no passwords.
 - Keeps a cache with LRU eviction; torrents in use are never evicted.
 - No login by design; only expose on a private network (WireGuard).
 
@@ -97,7 +108,7 @@ Released changes are listed in [CHANGELOG.md](CHANGELOG.md), starting with the f
 
 ## Quick start
 
-This runs magplay only, which is enough to open magnet links. Save this as `compose.yml`:
+This runs magplay only, which is enough to open magnet links and, with the built-in index turned on, to search by name. Save this as `compose.yml`:
 
 ```yaml
 services:
@@ -110,7 +121,10 @@ services:
       - "6881:6881/udp"   # peers over uTP
     environment:
       CACHE_MAX_GB: "50"
-      # To search by name, add one or more indexers you have set up:
+      # To search by name, turn on the built-in index in Settings. Setting it here
+      # instead makes that switch read-only:
+      # MAGDEX_ENABLED: "true"
+      # Or add indexers you have set up:
       # TORZNAB_URL: "http://bitmagnet:3333/torznab/api"   # BitMagnet
       # JACKETT_URL: "http://jackett:9117"
       # JACKETT_APIKEY: "…"
@@ -137,7 +151,7 @@ Start it:
 docker compose up -d
 ```
 
-Then open `http://localhost:3382/` on that computer, or `http://<its address>:3382/` from another device on your network, and paste a magnet link into the search box. To search by name, [set up an indexer](#what-you-need), then add it to `compose.yml` or under **Settings**; until then the status panel reports that no sources are set up. To build from a checkout instead of pulling the image, replace `image:` with `build: .`; the repository's own [compose.yml](compose.yml) does this and adds Jackett and Prowlarr (see [Local testing stack](#local-testing-stack-contributors)). There are two images, built from the same Dockerfile and published to GHCR:
+Then open `http://localhost:3382/` on that computer, or `http://<its address>:3382/` from another device on your network, and paste a magnet link into the search box. To search by name, click **Turn on the built-in index** on the home page, or [connect an indexer](#searching-by-name) in `compose.yml` or under **Settings**; until then the status panel reports that no sources are set up. To build from a checkout instead of pulling the image, replace `image:` with `build: .`; the repository's own [compose.yml](compose.yml) does this and adds Jackett and Prowlarr (see [Local testing stack](#local-testing-stack-contributors)). There are two images, built from the same Dockerfile and published to GHCR:
 
 - **`ghcr.io/kasparsd/magplay`**: the one to start with. Alpine with Node 24 plus an `ffmpeg` built for it (libx264, AAC, VAAPI and, on x86_64, Quick Sync; reads every common video and audio format), about 43 MB to download, for server-side remux, transcode and embedded subtitles.
 - **`ghcr.io/kasparsd/magplay-core`**: the same server without ffmpeg, about 40 MB to download. It plays MP4/WebM directly, repackages MKV and converts AC3/E-AC3/DTS audio **in the browser** (or in Node, for a browser that turns that off under Settings → Playback), converts `.srt` subtitle files itself, and hands everything else to an external player. Nothing is transcoded, and subtitles embedded in MKV need the full image. Meant for small hosts such as MikroTik RouterOS containers, where ffmpeg would not fit or run well. `magplay` is `magplay-core` plus the ffmpeg layer, so both behave identically apart from what ffmpeg adds. See [Running on a MikroTik router](docs/mikrotik.md).
@@ -180,6 +194,7 @@ such as "Jackett timed out after 30 s".
 
 | Source | Env vars | Protocol |
 |---|---|---|
+| **Built-in index** | `MAGDEX_ENABLED` | None, runs inside magplay |
 | **BitMagnet** | `TORZNAB_URL` | Torznab |
 | **Jackett** | `JACKETT_URL`, `JACKETT_APIKEY`, `JACKETT_INDEXER` | Torznab |
 | **Prowlarr** | `PROWLARR_URL`, `PROWLARR_APIKEY`, `PROWLARR_INDEXERS` | REST |
@@ -187,7 +202,7 @@ such as "Jackett timed out after 30 s".
 
 Sources can also be added in **Settings**. Each source is shown by the host name of its URL.
 
-magplay can also find torrents by itself: set `MAGDEX_ENABLED=true`, or turn on **Built-in index** in Settings. It crawls the BitTorrent DHT into `magdex/index.db` in the data folder and is searched with the other sources. It uses the network and disk all the time and starts empty, so results appear as it finds them. It runs only while the data folder's disk has `MIN_FREE_GB` free, and continues by itself once space is back. Turning it off keeps the database, which the cache limit never deletes. On a NAS, running [magdex-server](apps/magdex/README.md) in its own container keeps a crawler problem away from playback.
+With the **built-in index**, magplay finds torrents by itself: set `MAGDEX_ENABLED=true`, or turn it on in Settings. It crawls the BitTorrent DHT into `magdex/index.db` in the data folder and is searched with the other sources. It uses the network and disk all the time and starts empty, so results appear as it finds them. It runs only while the data folder's disk has `MIN_FREE_GB` free, and continues by itself once space is back. Turning it off keeps the database, which the cache limit never deletes. On a NAS, running [magdex-server](apps/magdex/README.md) in its own container keeps a crawler problem away from playback.
 
 - **BitMagnet**: for example `TORZNAB_URL=http://bitmagnet:3333/torznab/api`.
 - **Jackett**: for example `JACKETT_URL=http://jackett:9117`. magplay reads the feed at `/api/v2.0/indexers/<JACKETT_INDEXER>/results/torznab/api`. The default indexer `all` searches every configured tracker, and a filter such as `tag:video,!type:private` also works. A full feed URL in `JACKETT_URL` is used as is.
@@ -232,7 +247,7 @@ env vars are listed first and locked; sources added in Settings follow them.
 | Var | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | HTTP port |
-| `TORZNAB_URL` | — | Torznab feed. `TORZNAB_URL_2` … `_9` add more feeds. With no indexer env vars set, there are no sources and the server says so at startup. |
+| `TORZNAB_URL` | — | Torznab feed. `TORZNAB_URL_2` … `_9` add more feeds. With no source set here or in Settings, and the built-in index off, the server says so at startup. |
 | `TORZNAB_APIKEY` | empty | API key (sent as `apikey=`); also `_2` … `_9` |
 | `JACKETT_URL`, `JACKETT_APIKEY` | — | Jackett base URL and key |
 | `JACKETT_INDEXER` | `all` | Jackett indexer id, `all`, or a filter expression |
@@ -519,9 +534,11 @@ Node 24+, ES modules, npm workspaces. The server and packages use strict
 TypeScript. Architecture: [docs/architecture.md](docs/architecture.md).
 
 - `apps/server/src/`: the Node service.
+- `apps/magdex/`: magdex-server, the built-in index as a service of its own.
 - `apps/client/`: the HTML pages; `src/` has one script per page, the stylesheet and `lib/`.
 - `packages/`: api-contract, release-info, indexers, torrent-engine, playback,
-  seekable-tar, http-kit, observability.
+  seekable-tar, http-kit, observability, magdex (the built-in index),
+  title-matcher, release.
 
 Keep fast tests next to their modules as `*.test.js` or `*.test.ts`. Indexer
 adapters take `fetch` as a parameter and use recorded/synthetic responses in
