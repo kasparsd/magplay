@@ -1,5 +1,19 @@
 # magplay
 
+## 0.11.0
+
+### Minor
+
+- Plays music and audiobooks: albums and audiobooks play track by track on their own page, with covers and tags from the torrent, media keys and lock-screen controls, and resume for files of 10 minutes or more. MP3, AAC, M4A, M4B, FLAC and WAV play in every browser; Ogg, Opus and Apple Lossless depend on the browser. Continue watching on the home page is now called Continue. Playing a bonus track no longer marks the film it came with as watched in Jellyfin apps.
+- `magdex` 0.2.0, `magdex-server` 0.2.0: `magdex-server` has commands: `fill` finds torrents about ten times faster than serving does, on a computer with a connection to spare, and `merge` adds one index to another, such as the one on a NAS. Without a command it still serves. In its image, Node's memory flags are now in `NODE_OPTIONS`, so a container that sets that variable must include them.
+- Jellyfin apps get a Music library: cached albums and audiobooks with their tracks and covers, music search, playback of the files as they are, and positions, favorites and played marks per track.
+
+### Patch
+
+- The built-in index finds new torrents several times faster, asking other people's nodes fewer questions for each one. It also opens one connection at a time to each address, with a short rest between, and gives up on those that don't answer after 2 seconds instead of 4.
+- The built-in index saves new torrents once a minute instead of every 5 seconds, which writes about a third less to the disk. **Save interval** in Settings, or `MAGDEX_SAVE_INTERVAL_S`, changes it; for magdex-server it is `SAVE_INTERVAL_S`.
+- The built-in index keeps seeder counts fresher: torrents it already has are counted again when other nodes list them and their count is over 30 days old, starting with those that seemed to have no seeders. Debug shows how many were seen, recounted and found to have seeders again.
+
 ## 0.10.0
 
 ### Minor
